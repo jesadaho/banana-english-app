@@ -1,0 +1,1039 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../core/analytics/analytics_events.dart';
+import '../../../core/constants/app_constants.dart';
+import '../../../core/providers/app_providers.dart';
+import '../../../core/services/notification_service.dart';
+import '../../../core/theme/app_fonts.dart';
+import '../../english_level_survey/domain/english_level_landing.dart';
+import '../../journey/presentation/widgets/placement_rank_chip.dart';
+import '../../landing/presentation/widgets/ai_policy_dialog.dart';
+import '../../landing/presentation/widgets/welcome_sign_in.dart';
+import '../data/onboarding_v2_actions.dart';
+import '../domain/onboarding_v2_state.dart';
+import '../domain/onboarding_version.dart';
+import '../../learn/domain/selected_learn_course_tab.dart';
+import '../../learn/learn_navigation.dart';
+import 'debug_placement_preview.dart';
+import 'widgets/ov2_motion.dart';
+import 'widgets/ov2_widgets.dart';
+
+void _back(BuildContext context, String fallback) {
+  if (context.canPop()) {
+    context.pop();
+  } else {
+    context.go(fallback);
+  }
+}
+
+// ─── 01 · Landing ───────────────────────────────────────────────────────────
+
+class Ov2LandingScreen extends ConsumerStatefulWidget {
+  const Ov2LandingScreen({super.key, this.preview = false});
+
+  /// Opened from Settings → Debug: nothing is saved to the account.
+  final bool preview;
+
+  @override
+  ConsumerState<Ov2LandingScreen> createState() => _Ov2LandingScreenState();
+}
+
+class _Ov2LandingScreenState extends ConsumerState<Ov2LandingScreen> {
+  @override
+  void initState() {
+    super.initState();
+    Ov2Stepper.reset();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(analyticsServiceProvider).log(
+        AnalyticsEvents.onboardingStarted,
+        {AnalyticsParams.source: OnboardingVersion.v2.key},
+      );
+      OnboardingV2Actions.logStep(ref, 'landing');
+    });
+  }
+
+  Future<void> _onStart() async {
+    ref.read(analyticsServiceProvider).log(
+      AnalyticsEvents.onboardingStartClicked,
+      {AnalyticsParams.source: OnboardingVersion.v2.key},
+    );
+
+    // Same dialog as v1 (App Store). Always show on this CTA so the legal
+    // step is not skipped when the device already accepted in a past run.
+    final prefs = ref.read(sharedPreferencesProvider);
+    final accepted = await ensureAiPolicyAccepted(
+      context,
+      prefs: prefs,
+      force: true,
+    );
+    if (!mounted || !accepted) return;
+    final notifier = ref.read(onboardingV2Provider.notifier);
+    widget.preview ? notifier.startPreview() : notifier.reset();
+    context.push(OnboardingV2Routes.name);
+  }
+
+  Future<void> _onSignIn() async {
+    ref.read(analyticsServiceProvider).log(
+      AnalyticsEvents.onboardingSignInClicked,
+      {AnalyticsParams.source: OnboardingVersion.v2.key},
+    );
+    final profile = await showWelcomeSignInSheet(context);
+    if (!mounted || profile == null) return;
+    if (profile.onboardingCompleted) {
+      context.go(postOnboardingHomeRoute(ref.read(sharedPreferencesProvider)));
+      return;
+    }
+    await _onStart();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Ov2Scaffold(
+      showTopBar: false,
+      scrollBody: false,
+      body: Builder(
+        builder: (context) {
+          final m = Ov2Scale.of(context);
+          final titleStyle = m.text(Ov2Text.title);
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(height: m(14)),
+              Ov2Enter(
+                delay: Duration.zero,
+                duration: Ov2Motion.welcomeLogo,
+                translateY: 0,
+                child: Row(
+                  children: [
+                    Image.asset(
+                      Ov2Assets.logo,
+                      width: m(22),
+                      height: m(22),
+                    ),
+                    SizedBox(width: m(5)),
+                    Text(
+                      'Banana English',
+                      style: TextStyle(
+                        fontFamily: AppFonts.latin,
+                        fontSize: m(13),
+                        fontWeight: FontWeight.w800,
+                        color: Ov2Colors.ink,
+                        height: 1,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Spacer(flex: 2),
+              Ov2Enter(
+                delay: Ov2Motion.welcomeHeroDelay,
+                duration: Ov2Motion.welcomeHero,
+                translateY: Ov2Motion.welcomeHeroDy,
+                child: SizedBox(
+                  height: m(215),
+                  width: double.infinity,
+                  child: Image.asset(
+                    Ov2Assets.landingHeroes,
+                    fit: BoxFit.contain,
+                    alignment: Alignment.bottomCenter,
+                    filterQuality: FilterQuality.medium,
+                  ),
+                ),
+              ),
+              SizedBox(height: m(10)),
+              Ov2Enter(
+                delay: Ov2Motion.welcomeHeadlineDelay,
+                duration: Ov2Motion.headline,
+                translateY: Ov2Motion.headlineDy,
+                child: Text.rich(
+                  TextSpan(
+                    style: titleStyle,
+                    children: [
+                      const TextSpan(text: 'ออกเดินทางสู่การพูด\nภาษาอังกฤษ'),
+                      TextSpan(
+                        text: 'อย่างมั่นใจ',
+                        style: titleStyle.copyWith(color: Ov2Colors.gold),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              SizedBox(height: m(9)),
+              Ov2Enter(
+                delay: Ov2Motion.welcomeSubtitleDelay,
+                duration: Ov2Motion.headline,
+                translateY: Ov2Motion.subtitleDy,
+                child: Text(
+                  'เลิกท่องจำ แล้วออกมาพูดจริง',
+                  style: m.text(Ov2Text.body),
+                ),
+              ),
+              const Spacer(flex: 10),
+            ],
+          );
+        },
+      ),
+      bottom: Builder(
+        builder: (context) {
+          final m = Ov2Scale.of(context);
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Ov2PrimaryButton(label: 'เริ่มกันเลย', onPressed: _onStart),
+              SizedBox(height: m(8)),
+              WelcomeSignInLink(onPressed: () => unawaited(_onSignIn())),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+// ─── 05 · Mic permission ────────────────────────────────────────────────────
+
+class Ov2MicScreen extends ConsumerStatefulWidget {
+  const Ov2MicScreen({super.key});
+
+  @override
+  ConsumerState<Ov2MicScreen> createState() => _Ov2MicScreenState();
+}
+
+class _Ov2MicScreenState extends ConsumerState<Ov2MicScreen> {
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    OnboardingV2Actions.logStep(ref, 'mic');
+  }
+
+  Future<void> _onContinue() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    var granted = false;
+    try {
+      granted =
+          await ref.read(audioRecordingServiceProvider).requestPermission();
+    } catch (e) {
+      debugPrint('onboarding v2 mic request failed: $e');
+    }
+    OnboardingV2Actions.logStep(ref, granted ? 'mic_granted' : 'mic_denied');
+    if (!mounted) return;
+    setState(() => _busy = false);
+    // Denied is fine: lessons show the existing mic gate later.
+    context.push(OnboardingV2Routes.path);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Ov2Scaffold(
+      onBack: () => _back(context, OnboardingV2Routes.source),
+      scrollBody: false,
+      body: const Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Ov2Hero(Ov2Assets.mic),
+          Ov2Title(
+            'เปิดไมโครโฟน\nเพื่อฝึกพูด',
+            subtitle:
+                'Banana English ต้องใช้ไมโครโฟนเพื่อฟังเสียงของคุณ แล้ววิเคราะห์การออกเสียงภาษาอังกฤษ',
+            headlineDelay: Ov2Motion.flowHeadlineDelay,
+            subtitleDelay: Ov2Motion.flowDescDelay,
+            subtitleSpacing: 16,
+          ),
+          Spacer(),
+        ],
+      ),
+      bottom: Ov2PrimaryButton(
+        label: 'ไปต่อเลย',
+        loading: _busy,
+        onPressed: _onContinue,
+      ),
+    );
+  }
+}
+
+// ─── 06 · Choose path ───────────────────────────────────────────────────────
+
+class Ov2PathScreen extends ConsumerStatefulWidget {
+  const Ov2PathScreen({super.key});
+
+  @override
+  ConsumerState<Ov2PathScreen> createState() => _Ov2PathScreenState();
+}
+
+class _Ov2PathScreenState extends ConsumerState<Ov2PathScreen> {
+  @override
+  void initState() {
+    super.initState();
+    OnboardingV2Actions.logStep(ref, 'path');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Ov2Scaffold(
+      onBack: () => _back(context, OnboardingV2Routes.mic),
+      scrollBody: false,
+      body: const Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Ov2Hero(Ov2Assets.placement),
+          Ov2Title(
+            'ให้เราช่วยวัดระดับ\nภาษาอังกฤษของคุณไหม?',
+            subtitle:
+                'ลองคุยกันสั้น ๆ แล้วเราจะช่วยเลือกจุดเริ่มต้นที่เหมาะกับคุณ',
+            headlineDelay: Ov2Motion.flowHeadlineDelay,
+            subtitleDelay: Ov2Motion.flowDescDelay,
+            subtitleSpacing: 16,
+          ),
+          Spacer(),
+        ],
+      ),
+      bottom: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Ov2PrimaryButton(
+            label: 'วัดระดับของฉัน',
+            onPressed: () async {
+              final accepted = await ensureAiPolicyAccepted(
+                context,
+                prefs: ref.read(sharedPreferencesProvider),
+              );
+              if (!context.mounted || !accepted) return;
+              OnboardingV2Actions.logStep(ref, 'path_placement');
+              context.push(OnboardingV2Routes.placement);
+            },
+          ),
+          const SizedBox(height: 10),
+          Ov2PrimaryButton(
+            ghost: true,
+            label: 'ไม่เป็นไร ฉันต้องการเริ่มจากพื้นฐาน',
+            onPressed: () {
+              OnboardingV2Actions.logStep(ref, 'path_basics');
+              context.go(OnboardingV2Routes.notify);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ─── 07 · Placement result ──────────────────────────────────────────────────
+
+class Ov2PlacementResultScreen extends ConsumerStatefulWidget {
+  const Ov2PlacementResultScreen({
+    super.key,
+    this.fromGrowth = false,
+    this.fromDebug = false,
+  });
+
+  final bool fromGrowth;
+  final bool fromDebug;
+
+  @override
+  ConsumerState<Ov2PlacementResultScreen> createState() =>
+      _Ov2PlacementResultScreenState();
+}
+
+class _Ov2PlacementResultScreenState
+    extends ConsumerState<Ov2PlacementResultScreen> {
+  @override
+  void initState() {
+    super.initState();
+    OnboardingV2Actions.logStep(ref, 'placement_result');
+  }
+
+  void _finishPlacement(BuildContext context) {
+    ref.invalidate(userProfileProvider);
+    if (widget.fromDebug) {
+      final payload = ref.read(onboardingV2Provider).placementPayload;
+      if (payload?['debugPreview'] == true) {
+        unawaited(openDebugPlacementLanding(context, ref, payload!));
+        return;
+      }
+      context.go('/settings');
+      return;
+    }
+    if (widget.fromGrowth) {
+      context.go('/journey');
+      return;
+    }
+    context.go(OnboardingV2Routes.notify);
+  }
+
+  Future<void> _continueFromResult(
+    BuildContext context,
+    Map<String, dynamic>? payload,
+  ) async {
+    final needsFoundationStart = !widget.fromGrowth &&
+        !widget.fromDebug &&
+        '${payload?['publicResult'] ?? ''}'.trim().isEmpty;
+    if (needsFoundationStart) {
+      try {
+        await ref.read(userRepositoryProvider).syncProfile(
+              placementEntryPathId: 'foundation_v7',
+              placementEntryNodeId: 'v7_u01n01',
+            );
+      } catch (_) {}
+      if (!context.mounted) return;
+    }
+    _finishPlacement(context);
+  }
+
+  List<_PlacementDebugRow> _debugRows(Map<String, dynamic>? payload) {
+    final rows = payload?['questionResults'];
+    if (rows is List && rows.isNotEmpty) {
+      return [
+        for (final row in rows)
+          if (row is Map)
+            () {
+              final item = Map<String, dynamic>.from(row);
+              final evidence = item['evidence'];
+              final status = '${item['status'] ?? ''}';
+              final parsedScore =
+                  item['score'] is num ? (item['score'] as num).toInt() : null;
+              return _PlacementDebugRow(
+                id: '${item['questionId'] ?? ''}',
+                score: parsedScore ??
+                    (status == 'needs_review' || status == 'technical_retry'
+                        ? -1
+                        : null),
+                reason: '${item['reason'] ?? item['reasonCode'] ?? ''}'.trim(),
+                evidence: (evidence is List && evidence.isNotEmpty)
+                    ? '${evidence.first}'
+                    : '',
+              );
+            }(),
+      ];
+    }
+    final scores = payload?['progressScores'];
+    if (scores is! List) return const [];
+    return [
+      for (var i = 0; i < scores.length; i++)
+        _PlacementDebugRow(
+          id: 'Q${(i + 1).toString().padLeft(2, '0')}',
+          score: scores[i] is num ? (scores[i] as num).toInt() : null,
+          reason: '',
+          evidence: '',
+        ),
+    ];
+  }
+
+  Color _scoreColor(int? score) {
+    if (score == 2) return const Color(0xFF47A850);
+    if (score == 1) return const Color(0xFFFFD93D);
+    if (score == 0) return const Color(0xFF2E2E2E);
+    if (score == -1) return const Color(0xFF7C3AED);
+    return Ov2Colors.track;
+  }
+
+  String _startCopy(Map<String, dynamic>? payload) {
+    final notice = payload?['fallbackNoticeTh'] as String?;
+    if (notice != null && notice.trim().isNotEmpty) return notice;
+    final type = payload?['recommendationType'] as String?;
+    if (type == 'coming_soon') {
+      final next = payload?['intendedNextLevel'] as String? ?? 'B1';
+      return 'เส้นทาง $next กำลังจะมา ระหว่างนี้ไปฝึกพูดกับเกมต่างๆ กันก่อน';
+    }
+    return 'เราจะจัดหาเส้นทางการเรียนที่เหมาะสมให้คุณ';
+  }
+
+  String _resultBand(Map<String, dynamic>? payload, String fallback) {
+    final public = '${payload?['publicResult'] ?? ''}'.trim();
+    if (public.isNotEmpty) return public;
+    final label = fallback.trim();
+    if (label.contains(' · ')) return label.split(' · ').first;
+    if (label == 'เริ่มจากพื้นฐาน') return 'Seed';
+    return label.isNotEmpty ? label : 'ยังประเมินไม่ได้';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = ref.watch(onboardingV2Provider);
+    final payload = state.placementPayload;
+    final level = _resultBand(
+      payload,
+      state.placementLevel ??
+          (payload?['resultLabel'] as String?) ??
+          'ยังประเมินไม่ได้',
+    );
+    final debugRows = widget.fromDebug ? _debugRows(payload) : const [];
+    const summary = 'ทำครบ 20 ข้อแล้ว 🎉';
+    return PopScope(
+      canPop: false,
+      child: Ov2Scaffold(
+        showTopBar: false,
+        scrollBody: true,
+        body: Builder(
+          builder: (context) {
+            final m = Ov2Scale.of(context);
+            return Column(
+              children: [
+                SizedBox(height: m(12)),
+                const Ov2Hero(Ov2Assets.result),
+                SizedBox(height: m(10)),
+                Ov2Enter(
+                  delay: Ov2Motion.resultDoneDelay,
+                  duration: Ov2Motion.subtitle,
+                  translateY: 0,
+                  child: Text(
+                    summary,
+                    textAlign: TextAlign.center,
+                    style:
+                        m.text(Ov2Text.label).copyWith(color: Ov2Colors.muted),
+                  ),
+                ),
+                SizedBox(height: m(10)),
+                Ov2Enter(
+                  delay: Ov2Motion.resultHeadlineDelay,
+                  duration: Ov2Motion.headline,
+                  translateY: Ov2Motion.headlineDy,
+                  child: Text(
+                    'ระดับภาษาอังกฤษของคุณคือ',
+                    textAlign: TextAlign.center,
+                    style: m.text(Ov2Text.title),
+                  ),
+                ),
+                SizedBox(height: m(16)),
+                Ov2Enter(
+                  delay: Ov2Motion.resultCardDelay,
+                  duration: Ov2Motion.resultCard,
+                  translateY: Ov2Motion.resultCardDy,
+                  child: Container(
+                    width: double.infinity,
+                    padding: EdgeInsets.symmetric(
+                      horizontal: m(16),
+                      vertical: level.length <= 5 ? m(28) : m(16),
+                    ),
+                    decoration: BoxDecoration(
+                      color: Ov2Colors.selectedFill,
+                      borderRadius: BorderRadius.circular(m(18)),
+                    ),
+                    child: Column(
+                      children: [
+                        Ov2Enter(
+                          delay: Ov2Motion.resultLevelDelay,
+                          duration: Ov2Motion.subtitle,
+                          translateY: 0,
+                          scaleFrom: Ov2Motion.heroScale,
+                          child: Text(
+                            level,
+                            textAlign: TextAlign.center,
+                            style: m.text(Ov2Text.title).copyWith(
+                                  fontSize: level.length > 6 ? m(28) : m(42),
+                                  height: 1.15,
+                                ),
+                          ),
+                        ),
+                        _PlacementRankLine(band: level),
+                      ],
+                    ),
+                  ),
+                ),
+                SizedBox(height: m(16)),
+                Ov2Enter(
+                  delay: Ov2Motion.resultDescDelay,
+                  duration: Ov2Motion.subtitle,
+                  translateY: 0,
+                  child: Text(
+                    _startCopy(payload),
+                    textAlign: TextAlign.center,
+                    style: m.text(Ov2Text.body),
+                  ),
+                ),
+                if (debugRows.isNotEmpty) ...[
+                  SizedBox(height: m(12)),
+                  Text(
+                    'debug คะแนน',
+                    style: m.text(Ov2Text.body).copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: Ov2Colors.ink,
+                        ),
+                  ),
+                  SizedBox(height: m(8)),
+                  Row(
+                    children: [
+                      for (var i = 0; i < debugRows.length; i++) ...[
+                        if (i > 0) const SizedBox(width: 3),
+                        Expanded(
+                          child: Container(
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: _scoreColor(debugRows[i].score),
+                              borderRadius: BorderRadius.circular(99),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  SizedBox(height: m(10)),
+                  for (final row in debugRows)
+                    if (row.score != null || row.reason.isNotEmpty)
+                      Padding(
+                        padding: EdgeInsets.only(bottom: m(6)),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            [
+                              row.id,
+                              row.score == -1
+                                  ? 'ประเมินไม่ได้'
+                                  : (row.score?.toString() ?? '-'),
+                              row.reason,
+                              if (row.evidence.isNotEmpty) '“${row.evidence}”',
+                            ].where((part) => part.isNotEmpty).join(' · '),
+                            style: m.text(Ov2Text.body).copyWith(
+                                  fontSize: m(10),
+                                  height: 1.35,
+                                  color: Ov2Colors.ink,
+                                ),
+                          ),
+                        ),
+                      ),
+                ],
+                SizedBox(height: m(12)),
+              ],
+            );
+          },
+        ),
+        bottom: Ov2PrimaryButton(
+          label: widget.fromDebug ? 'กลับไปตั้งค่า' : 'ไปต่อ',
+          onPressed: () => _continueFromResult(context, payload),
+        ),
+      ),
+    );
+  }
+}
+
+class _PlacementDebugRow {
+  const _PlacementDebugRow({
+    required this.id,
+    required this.score,
+    required this.reason,
+    required this.evidence,
+  });
+
+  final String id;
+  final int? score;
+  final String reason;
+  final String evidence;
+}
+
+// ─── 08 · Notifications (skippable) ─────────────────────────────────────────
+
+/// Also persisted to the API as `reminderSlot` when notifications are granted.
+
+class Ov2NotifyScreen extends ConsumerStatefulWidget {
+  const Ov2NotifyScreen({super.key});
+
+  @override
+  ConsumerState<Ov2NotifyScreen> createState() => _Ov2NotifyScreenState();
+}
+
+class _Ov2NotifyScreenState extends ConsumerState<Ov2NotifyScreen> {
+  static const _slots = [
+    ('morning', '🌅', 'ช่วงเช้า', '08:00'),
+    ('noon', '☀️', 'ช่วงเที่ยง', '12:00'),
+    ('evening', '🌙', 'ช่วงค่ำ', '20:00'),
+  ];
+  static const _requestTimeout = Duration(seconds: 20);
+  static const _syncTimeout = Duration(seconds: 10);
+
+  String _slot = 'evening';
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    OnboardingV2Actions.logStep(ref, 'notify');
+  }
+
+  void _later() {
+    OnboardingV2Actions.logStep(ref, 'notify_later');
+    context.go(OnboardingV2Routes.ready);
+  }
+
+  Future<void> _enable() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+
+    final prefs = ref.read(sharedPreferencesProvider);
+    await prefs.setString(AppConstants.reminderSlotKey, _slot);
+
+    final service = ref.read(notificationServiceProvider);
+    NotificationPermissionResult result;
+    try {
+      result = await service.requestPermission().timeout(_requestTimeout);
+    } catch (e) {
+      debugPrint('onboarding v2 notification request failed: $e');
+      result = const NotificationPermissionResult(
+        outcome: NotificationPermissionOutcome.error,
+      );
+    }
+    if (!result.isGranted &&
+        result.outcome == NotificationPermissionOutcome.error) {
+      // Timeout can land after the user already tapped Allow.
+      try {
+        result = await service.checkPermission();
+      } catch (_) {}
+    }
+
+    final token = result.fcmToken;
+    if (result.isGranted && token != null) {
+      try {
+        await ref
+            .read(userRepositoryProvider)
+            .syncProfile(
+              fcmToken: token,
+              platform: defaultTargetPlatform.name,
+              reminderSlot: _slot,
+            )
+            .timeout(_syncTimeout);
+      } catch (e) {
+        debugPrint('onboarding v2 FCM sync failed: $e');
+      }
+    }
+    OnboardingV2Actions.logStep(
+      ref,
+      result.isGranted ? 'notify_granted_$_slot' : 'notify_denied',
+    );
+    if (!mounted) return;
+    // Denied or not, the flow continues (this step is optional).
+    context.go(OnboardingV2Routes.ready);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: false,
+      child: Ov2Scaffold(
+        onSkip: _busy ? null : _later,
+        skipLabel: 'ไว้ทีหลัง',
+        scrollBody: true,
+        body: Builder(
+          builder: (context) {
+            final m = Ov2Scale.of(context);
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Ov2Hero(Ov2Assets.bell),
+                const Ov2Title(
+                  'คนที่ฝึกทุกวัน\nพูดคล่องเร็วกว่านะ',
+                  subtitle: 'ให้เราช่วยแจ้งเตือนคุณไหม? เลือกเวลาที่สะดวก',
+                  showAccentBar: true,
+                  headlineDelay: Ov2Motion.flowHeadlineDelay,
+                  subtitleDelay: Ov2Motion.flowDescDelay,
+                  subtitleSpacing: 16,
+                ),
+                SizedBox(height: m(14)),
+                Row(
+                  children: [
+                    for (var i = 0; i < _slots.length; i++) ...[
+                      if (i > 0) SizedBox(width: m(7)),
+                      Expanded(
+                        child: Ov2TimePill(
+                          emoji: _slots[i].$2,
+                          label: _slots[i].$3,
+                          time: _slots[i].$4,
+                          selected: _slot == _slots[i].$1,
+                          enterDelay: Ov2Motion.timeCardDelay +
+                              Ov2Motion.timeCardStagger * i,
+                          onTap: () => setState(() => _slot = _slots[i].$1),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            );
+          },
+        ),
+        bottom: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Ov2PrimaryButton(
+              label: 'เปิดแจ้งเตือน',
+              loading: _busy,
+              onPressed: _enable,
+            ),
+            const SizedBox(height: 10),
+            Center(
+              child: TextButton(
+                onPressed: _busy ? null : _later,
+                child: Text(
+                  'ไว้ทีหลัง',
+                  style: Ov2Text.button.copyWith(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: Ov2Colors.muted,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ─── 09 · Ready ─────────────────────────────────────────────────────────────
+
+class Ov2ReadyScreen extends ConsumerStatefulWidget {
+  const Ov2ReadyScreen({super.key});
+
+  @override
+  ConsumerState<Ov2ReadyScreen> createState() => _Ov2ReadyScreenState();
+}
+
+class _Ov2ReadyScreenState extends ConsumerState<Ov2ReadyScreen> {
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    OnboardingV2Actions.logStep(ref, 'ready');
+  }
+
+  Future<void> _finish() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final s = ref.read(onboardingV2Provider);
+    final publicResult = s.placementPayload?['publicResult'] as String?;
+    final surveyLevel = switch (publicResult) {
+      'B1' => 'advanced',
+      'A2' || 'A2+' => 'intermediate',
+      'A1' || 'A1+' => 'elementary',
+      _ => 'beginner',
+    };
+    String next;
+    try {
+      next = await OnboardingV2Actions.complete(
+        ref,
+        displayName: s.displayName,
+        surveyLevel: surveyLevel,
+      );
+    } catch (e, st) {
+      debugPrint('onboarding v2 complete failed: $e\n$st');
+      next = '/train';
+    }
+    if (!mounted) return;
+    final pathId = s.placementPayload?['recommendedPathId'] as String?;
+    final startRoute = s.placementPayload?['recommendedAppRoute'] as String?;
+    ref.read(onboardingV2Provider.notifier).reset();
+    if (pathId == 'adventure_a2') {
+      await ref.read(selectedLearnCourseTabProvider.notifier).select(
+            'everyday_english',
+          );
+    }
+    if (!mounted) return;
+    if (startRoute == '/games') {
+      // A2 / B1: show the "above our course" card once on Games.
+      try {
+        await ref
+            .read(sharedPreferencesProvider)
+            .setBool(AppConstants.gamesAboveCourseIntroPendingKey, true);
+      } catch (_) {}
+      if (!mounted) return;
+    }
+    if (startRoute != null && startRoute.isNotEmpty && startRoute != '/train') {
+      goLearnPathRoute(context, startRoute);
+      return;
+    }
+    context.go(next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: false,
+      child: Ov2Scaffold(
+        showTopBar: false,
+        scrollBody: false,
+        body: Builder(
+          builder: (context) {
+            final m = Ov2Scale.of(context);
+            final body = m.text(Ov2Text.body).copyWith(
+                  height: 1.55,
+                  color: Ov2Colors.ink,
+                );
+            final title = m.text(Ov2Text.title);
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SizedBox(height: 28),
+                Expanded(
+                  flex: 8,
+                  child: Ov2Enter(
+                    delay: Ov2Motion.heroDelay,
+                    duration: Ov2Motion.readyHero,
+                    translateY: 0,
+                    scaleFrom: Ov2Motion.heroScale,
+                    scaleAlignment: Alignment.bottomCenter,
+                    child: SizedBox.expand(
+                      child: Image.asset(
+                        Ov2Assets.letsGo,
+                        fit: BoxFit.contain,
+                        alignment: Alignment.bottomCenter,
+                        gaplessPlayback: true,
+                        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                      ),
+                    ),
+                  ),
+                ),
+                SizedBox(height: m(16)),
+                Ov2Enter(
+                  delay: Ov2Motion.readyHeadlineDelay,
+                  duration: Ov2Motion.headline,
+                  translateY: Ov2Motion.headlineDy,
+                  child: Text.rich(
+                    TextSpan(
+                      style: title,
+                      children: [
+                        const TextSpan(
+                          text: 'อยากพูดภาษาอังกฤษได้\nต้องฝึก ',
+                        ),
+                        TextSpan(
+                          text: '“พูด”',
+                          style: title.copyWith(color: Ov2Colors.gold),
+                        ),
+                        const TextSpan(text: ' จริง'),
+                      ],
+                    ),
+                  ),
+                ),
+                SizedBox(height: m(10)),
+                Ov2RuleDraw(
+                  child: Container(
+                    width: m(43),
+                    height: m(3),
+                    decoration: BoxDecoration(
+                      color: Ov2Colors.yellow,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                ),
+                SizedBox(height: m(14)),
+                Ov2Enter(
+                  delay: Ov2Motion.readyBodyDelay,
+                  duration: Ov2Motion.subtitle,
+                  translateY: Ov2Motion.subtitleDy,
+                  child: Text.rich(
+                    TextSpan(
+                      style: body,
+                      children: [
+                        const TextSpan(
+                          text: 'Banana English ออกแบบทุกบทเรียนให้คุณได้ ',
+                        ),
+                        TextSpan(
+                          text: 'ฝึกพูดจริงกับ AI ตั้งแต่วันแรก',
+                          style: body.copyWith(fontWeight: FontWeight.w800),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                SizedBox(height: m(14)),
+                Ov2Enter(
+                  delay: Ov2Motion.readyCloseDelay,
+                  duration: Ov2Motion.subtitle,
+                  translateY: Ov2Motion.subtitleDy,
+                  child: Text(
+                    'พร้อมออกเดินทางไปกับเราหรือยัง?',
+                    style: body.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ),
+                const Spacer(flex: 2),
+              ],
+            );
+          },
+        ),
+        bottom: Ov2PrimaryButton(
+          label: 'ฉันพร้อมแล้ว  →',
+          loading: _busy,
+          onPressed: _finish,
+        ),
+      ),
+    );
+  }
+}
+
+/// "Top X%" under the result band; hidden for Seed and until the API has a rank.
+class _PlacementRankLine extends ConsumerWidget {
+  const _PlacementRankLine({required this.band});
+
+  final String band;
+
+  static const _brown = Color(0xFF4A3A2A);
+  static const _trophy = Color(0xFFC8922A);
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final m = Ov2Scale.of(context);
+    final betterThan = showsPlacementRank(band)
+        ? ref.watch(latestPlacementBetterThanPercentProvider).valueOrNull
+        : null;
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+      child: betterThan == null
+          ? const SizedBox(width: double.infinity)
+          : Ov2Enter(
+              duration: Ov2Motion.subtitle,
+              translateY: 0,
+              child: Padding(
+                padding: EdgeInsets.only(top: m(14)),
+                child: Column(
+                  children: [
+                    Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: m(18),
+                        vertical: m(8),
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.emoji_events_outlined,
+                            size: m(20),
+                            color: _trophy,
+                          ),
+                          SizedBox(width: m(8)),
+                          Text(
+                            'Top ${(100 - betterThan).clamp(1, 100)}%',
+                            style: m.text(Ov2Text.title).copyWith(
+                                  fontSize: m(20),
+                                  color: _brown,
+                                  letterSpacing: -0.3,
+                                ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    SizedBox(height: m(8)),
+                    Text(
+                      'ของผู้เข้าสอบ Banana English',
+                      textAlign: TextAlign.center,
+                      style: m.text(Ov2Text.body).copyWith(fontSize: m(13)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+    );
+  }
+}

@@ -1,0 +1,6 @@
+# Default dev server for `flutter run` on web.
+# Keeps origin stable at http://localhost:8080 so localStorage keys match
+# between runs.
+server:
+  host: localhost
+  port: 8080

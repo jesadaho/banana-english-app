@@ -1,0 +1,1564 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../core/analytics/analytics_events.dart';
+import '../../../core/analytics/app_error_reporter.dart';
+import '../../../core/config/api_config.dart';
+import '../../../core/config/content_locale.dart';
+import '../../../core/constants/app_constants.dart';
+import '../../../core/constants/session_routing.dart';
+import '../../../core/debug/onboarding_debug.dart';
+import '../../../core/providers/app_providers.dart';
+import '../../../core/router/app_router.dart';
+import '../../../core/services/mic_permission_dialog.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_spacing.dart';
+import '../../../core/widgets/banana_bounce_loading.dart';
+import '../../../domain/simulation_display.dart';
+import '../../learn/domain/around_town_progress.dart';
+import '../../learn/domain/foundation_path.dart' show markLearnPathNodeCompleted;
+import '../../learn/domain/learn_chapters.dart';
+import '../../learn/domain/lesson_briefings.dart';
+import '../../learn/domain/lesson_teaching_language.dart';
+import '../../learn/learn_navigation.dart';
+import '../../learn/presentation/lesson_leave_sheet.dart';
+import '../../settings/domain/rate_app.dart';
+import '../domain/chat_character_state.dart';
+import '../domain/intro_script.dart';
+import '../domain/lesson_talking_teacher.dart';
+import '../../intro_result/presentation/intro_result_screen.dart';
+import '../../mission_result/presentation/mission_result_screen.dart';
+import '../../onboarding_v2/domain/onboarding_v2_state.dart';
+import '../../onboarding_v2/domain/onboarding_version.dart';
+import '../providers/chat_room_provider.dart';
+import 'widgets/mouth_sync_debug_overlay.dart';
+import 'widgets/teacher_banana_avatar.dart';
+import 'widgets/chat_scene_header.dart';
+import 'widgets/chat_scene_section.dart';
+import 'widgets/chat_history_sheet.dart';
+import 'widgets/chat_transcript_panel.dart';
+import 'widgets/hint_bottom_sheet.dart';
+import 'widgets/mission_bottom_sheet.dart';
+import 'widgets/placement_question_progress_bar.dart';
+import 'widgets/scenario_goal_chips_row.dart';
+import 'widgets/roleplay_intro_scaffold.dart';
+import 'widgets/savior_buttons.dart';
+
+class ChatRoomScreen extends ConsumerStatefulWidget {
+  const ChatRoomScreen({
+    super.key,
+    required this.topicId,
+    this.launchKey = 'default',
+    this.fromOnboarding = false,
+    this.fromGrowth = false,
+    this.fromDebug = false,
+  });
+
+  final String topicId;
+  final String launchKey;
+  final bool fromOnboarding;
+  final bool fromGrowth;
+  final bool fromDebug;
+
+  @override
+  ConsumerState<ChatRoomScreen> createState() => _ChatRoomScreenState();
+}
+
+class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
+  bool _navigatedToReport = false;
+  String? _lastShownError;
+  String? _lastShownTtsError;
+  ScaffoldMessengerState? _scaffoldMessenger;
+
+  bool get _usesChatBgm =>
+      widget.topicId == AppConstants.freeTalkTopicId ||
+      IntroScript.isIntroTopic(widget.topicId) ||
+      isLessonChatKey(widget.topicId) ||
+      isScenarioChatKey(widget.topicId);
+
+  void _stopChatBgm() {
+    unawaited(ref.read(freeTalkBgmServiceProvider).stop());
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref.read(chatRoomProvider(widget.topicId).notifier).startSession(
+            widget.launchKey,
+            placementEntrySource: OnboardingV2Routes.placementEntrySource(
+              fromDebug: widget.fromDebug,
+              fromGrowth: widget.fromGrowth,
+              fromOnboarding: widget.fromOnboarding,
+            ),
+          );
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Cache before dispose — looking up InheritedWidgets in dispose() asserts
+    // `_elements.contains(element)` once this route is deactivated.
+    _scaffoldMessenger = ScaffoldMessenger.maybeOf(context);
+  }
+
+  @override
+  void dispose() {
+    if (_usesChatBgm) {
+      _stopChatBgm();
+    }
+    _scaffoldMessenger?.hideCurrentSnackBar();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final chatState = ref.watch(chatRoomProvider(widget.topicId));
+    final isFreeTalk = widget.topicId == AppConstants.freeTalkTopicId;
+    final isIntro = IntroScript.isIntroTopic(widget.topicId);
+    if (_usesChatBgm) {
+      ref.listen(
+        chatRoomProvider(widget.topicId).select((s) => s.characterState),
+        (previous, next) {
+          ref.read(freeTalkBgmServiceProvider).updateForCharacterState(next);
+        },
+      );
+      ref.listen(
+        chatRoomProvider(widget.topicId).select(
+          (s) =>
+              s.isEndingSession ||
+              s.isFetchingReport ||
+              s.simulationSessionComplete,
+        ),
+        (previous, ending) {
+          if (ending) _stopChatBgm();
+        },
+      );
+      ref.listen<bool>(lessonBgmEnabledProvider, (previous, enabled) {
+        if (!enabled) {
+          _stopChatBgm();
+          return;
+        }
+        final chat = ref.read(chatRoomProvider(widget.topicId));
+        if (chat.isEndingSession ||
+            chat.isFetchingReport ||
+            chat.simulationSessionComplete) {
+          return;
+        }
+        unawaited(() async {
+          final bgm = ref.read(freeTalkBgmServiceProvider);
+          await bgm.start();
+          if (!mounted) return;
+          bgm.updateForCharacterState(
+            ref.read(chatRoomProvider(widget.topicId)).characterState,
+          );
+        }());
+      });
+    }
+    final notifier = ref.read(chatRoomProvider(widget.topicId).notifier);
+    final sttConfigured = ref.watch(groqSttServiceProvider).isConfigured;
+    final useMock = ref.watch(useMockProvider);
+    final showDebugLogs = ref.watch(chatDebugLogsProvider);
+    final ttsMode = ref.watch(ttsModeProvider);
+    final profile = ref.watch(homeProfileProvider);
+    final isSimulation = isSimulationChatKey(widget.topicId);
+    final isScenario = isScenarioChatKey(widget.topicId);
+    final isLesson = isLessonChatKey(widget.topicId);
+    final isPlacement = isScenario &&
+        scenarioIdFromChatKey(widget.topicId) ==
+            OnboardingV2Routes.placementScenarioId;
+    final showTeacherAvatar = isFreeTalk || isIntro || isLesson || isScenario;
+    final teacherHeroBackgroundAsset = _teacherHeroBackgroundAsset(
+      isFreeTalk: isFreeTalk,
+      isIntro: isIntro,
+      isLesson: isLesson,
+      isScenario: isScenario,
+    );
+    final isEnglishTeaching = isLesson &&
+        ref.watch(lessonTeachingLanguageProvider) ==
+            LessonTeachingLanguage.english;
+    final englishTeacher = ref.watch(englishTalkingTeacherProvider);
+    final scenarioTeacher =
+        chatState.scenarioConfig?.teacher.trim().toLowerCase();
+    final talkingTeacher = isScenario
+        ? switch (scenarioTeacher) {
+            'john' => LessonTalkingTeacher.john,
+            'minnie' => LessonTalkingTeacher.minnie,
+            'nina' => LessonTalkingTeacher.nina,
+            'banana' => LessonTalkingTeacher.banana,
+            _ => LessonTalkingTeacher.john,
+          }
+        : isEnglishTeaching
+            ? englishTeacher
+            : LessonTalkingTeacher.banana;
+    final lessonSubtitlesLocked = isLesson && !isEnglishTeaching;
+    final isPronunciationLesson = LessonBriefings.isPronunciationLessonId(
+      lessonIdFromChatKey(widget.topicId) ?? '',
+    );
+    final hasSceneDialogue =
+        chatState.currentTurn?.scene?.lines.isNotEmpty == true;
+    final englishPrimaryWithThaiSubFlag = englishPrimaryWithThaiSub(
+      chatState.currentTurn,
+    );
+    // Thai teaching mode normally locks EN→TH subtitles (tutor text is already Thai),
+    // but Watch & Listen Scene lines and English AI Conversation turns allow the toggle.
+    final allowThaiSubtitleToggle =
+        hasSceneDialogue || englishPrimaryWithThaiSubFlag;
+    final showTranslationEffective =
+        (lessonSubtitlesLocked && !allowThaiSubtitleToggle)
+            ? false
+            : chatState.showTranslation;
+    final subtitleToggleEnabled =
+        !lessonSubtitlesLocked || allowThaiSubtitleToggle;
+
+    ref.listen(chatRoomProvider(widget.topicId), (previous, next) {
+      if (!context.mounted) return;
+
+      if (next.error != null && next.error != _lastShownError) {
+        _lastShownError = next.error;
+        final message = next.error!;
+        final isDebugError = message.contains('\n');
+        final showMicDialog =
+            !kIsWeb && !isDebugError && isMicAccessError(message);
+        AppErrorReporter.shown(
+          showMicDialog
+              ? 'mic'
+              : next.sessionId == null
+                  ? 'chat_start'
+                  : 'chat_room',
+          message: message,
+        );
+        WidgetsBinding.instance.addPostFrameCallback((_) async {
+          if (!context.mounted) return;
+          if (showMicDialog) {
+            await showMicBlockedDialog(
+              context: context,
+              locale: ref.read(contentLocaleProvider),
+            );
+            if (!context.mounted) return;
+            _lastShownError = null;
+            notifier.clearError();
+            return;
+          }
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(message),
+              backgroundColor: AppColors.listeningRed,
+              duration: Duration(seconds: isDebugError ? 20 : 8),
+              behavior: SnackBarBehavior.floating,
+              action: SnackBarAction(
+                label: 'ปิด',
+                textColor: AppColors.white,
+                onPressed: () {
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                  _lastShownError = null;
+                  notifier.clearError();
+                },
+              ),
+            ),
+          );
+        });
+      }
+
+      if (next.ttsDebugMessage != null &&
+          next.ttsDebugMessage != _lastShownTtsError) {
+        _lastShownTtsError = next.ttsDebugMessage;
+        final message = next.ttsDebugMessage!;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!context.mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(message),
+              backgroundColor: AppColors.landingBrown,
+              duration: const Duration(seconds: 12),
+              behavior: SnackBarBehavior.floating,
+              action: SnackBarAction(
+                label: 'ปิด',
+                textColor: AppColors.white,
+                onPressed: () {
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                  _lastShownTtsError = null;
+                  notifier.clearTtsDebugMessage();
+                },
+              ),
+            ),
+          );
+        });
+      }
+
+      if (_navigatedToReport) return;
+
+      final isIntro = IntroScript.isIntroTopic(widget.topicId);
+      final isSimulation = isSimulationChatKey(widget.topicId);
+      final isScenario = isScenarioChatKey(widget.topicId);
+      final isLesson = isLessonChatKey(widget.topicId);
+      final isFreeTalk = widget.topicId == AppConstants.freeTalkTopicId;
+
+      // Free Talk: explicit report signal after server session end (stable 2nd+ runs).
+      if (isFreeTalk && next.reportNavigationSessionId != null) {
+        _navigatedToReport = true;
+        final sessionId = next.reportNavigationSessionId!;
+        notifier.logFreeTalkCompleted();
+        ref.invalidate(userProfileProvider);
+        unawaited(_openMissionReport(sessionId));
+        return;
+      }
+
+      if (next.sessionId == null) return;
+      final shouldEndIntro =
+          isIntro && (next.introSessionComplete || next.isSessionExpired);
+      final shouldEndSimulation =
+          isSimulation && next.simulationSessionComplete;
+      final shouldEndScenario = isScenario && next.simulationSessionComplete;
+      final shouldEndLesson = isLesson && next.simulationSessionComplete;
+      final shouldEndDaily = !isIntro &&
+          !isSimulation &&
+          !isScenario &&
+          !isLesson &&
+          !isFreeTalk &&
+          next.isSessionExpired;
+
+      if (!shouldEndIntro &&
+          !shouldEndDaily &&
+          !shouldEndSimulation &&
+          !shouldEndScenario &&
+          !shouldEndLesson) {
+        return;
+      }
+
+      _navigatedToReport = true;
+      final sessionId = next.sessionId!;
+
+      if (shouldEndSimulation) {
+        notifier.logMissionCompleted();
+      }
+
+      if (shouldEndScenario) {
+        notifier.logScenarioCompleted();
+      }
+
+      if (shouldEndLesson) {
+        notifier.logLessonCompleted();
+      }
+
+      if (shouldEndDaily || shouldEndSimulation || shouldEndScenario) {
+        ref.invalidate(userProfileProvider);
+      }
+
+      if (isIntro) {
+        unawaited(_endAndPrefetchIntroReport(notifier, sessionId));
+        return;
+      }
+
+      if (shouldEndScenario) {
+        _stopChatBgm();
+        if (isPlacement) {
+          unawaited(_endOnboardingPlacement(notifier));
+        } else {
+          unawaited(_endAndPrefetchReport(notifier, sessionId));
+        }
+        return;
+      }
+
+      if (shouldEndLesson) {
+        _stopChatBgm();
+        ref.read(pendingLessonSessionIdProvider.notifier).state = sessionId;
+        final lessonId = lessonIdFromChatKey(widget.topicId);
+        if (!context.mounted) return;
+        if (lessonId != null) {
+          // Pronunciation: drill first, then rating (once) right before result.
+          if (LessonBriefings.isPronunciationLessonId(lessonId)) {
+            context.go('/learn/lesson/$lessonId/vocab-drill');
+            return;
+          }
+          final prefs = ref.read(sharedPreferencesProvider);
+          context.go(
+            lessonRatingOrResultLocation(
+              prefs: prefs,
+              lessonId: lessonId,
+              sessionId: sessionId,
+            ),
+          );
+        } else {
+          goLearnBasics(context);
+        }
+        return;
+      }
+
+      unawaited(_endAndPrefetchReport(notifier, sessionId));
+    });
+
+    if (chatState.isLoading) {
+      return Scaffold(
+        body: SafeArea(
+          child: Column(
+            children: [
+              Expanded(
+                child: Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const BananaBounceLoading(size: 120),
+                      const SizedBox(height: AppSpacing.lg),
+                      const Text('กำลังเตรียมห้องสนทนา...'),
+                      const SizedBox(height: AppSpacing.sm),
+                      Text(
+                        'อาจใช้เวลาสักครู่',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (kDebugMode)
+                _ChatRoomInitDebugPanel(
+                  topicId: widget.topicId,
+                  state: chatState,
+                ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (chatState.error != null && chatState.sessionId == null) {
+      return Scaffold(
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.lg),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  'เริ่มภารกิจไม่สำเร็จ',
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  chatState.error!,
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                FilledButton(
+                  onPressed: () {
+                    final retryKey =
+                        DateTime.now().millisecondsSinceEpoch.toString();
+                    ref
+                        .read(chatRoomProvider(widget.topicId).notifier)
+                        .startSession(
+                          retryKey,
+                          placementEntrySource:
+                              OnboardingV2Routes.placementEntrySource(
+                            fromDebug: widget.fromDebug,
+                            fromGrowth: widget.fromGrowth,
+                            fromOnboarding: widget.fromOnboarding,
+                          ),
+                        );
+                  },
+                  child: const Text('ลองอีกครั้ง'),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                TextButton(
+                  onPressed: () => context.go('/missions'),
+                  child: const Text('กลับหน้าภารกิจ'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final roleplayStart = isRoleplayStartContinueTurn(
+      roleplayIntro: chatState.roleplayIntro,
+      expectsUserSpeech: chatState.expectsUserSpeech,
+      aiText: chatState.currentTurn?.textEn,
+    );
+
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop || chatState.isEndingSession || chatState.isFetchingReport)
+          return;
+        _leaveChatRoom(isIntro);
+      },
+      child: Scaffold(
+        backgroundColor: AppColors.chatPageBackground,
+        body: Stack(
+          children: [
+            SafeArea(
+              child: Column(
+                children: [
+                  ChatSceneHeader(
+                    missionTitle: _missionTitle(
+                      isIntro: isIntro,
+                      isSimulation: isSimulation,
+                      isScenario: isScenario,
+                      isLesson: isLesson,
+                      chatState: chatState,
+                    ),
+                    remainingTime:
+                        (isIntro || isSimulation || isLesson || isScenario)
+                            ? null
+                            : chatState.remainingTime,
+                    turnLabel: showDebugLogs &&
+                            isSimulation &&
+                            chatState.maxTurns > 0
+                        ? 'รอบ ${chatState.simulationCurrentTurn}/${chatState.maxTurns}'
+                        : null,
+                    checkpointLabel: showDebugLogs &&
+                            isSimulation &&
+                            chatState.checkpointStates.isNotEmpty
+                        ? '${chatState.completedCheckpointCount}/${chatState.checkpointStates.length}'
+                        : null,
+                    isEndingSession: chatState.isEndingSession,
+                    endSessionLabel: isLesson
+                        ? ContentLocaleResolver.lessonEndButton(
+                            ref.read(contentLocaleProvider),
+                          )
+                        : 'จบการสนทนา',
+                    onHistoryTap: chatState.isEndingSession
+                        ? null
+                        : () => _showChatHistorySheet(context, chatState),
+                    onEndSession: isLesson
+                        ? () => unawaited(_confirmLessonLeave(notifier))
+                        : notifier.requestEndSession,
+                    onMissionTap: isSimulation &&
+                            chatState.simulationConfig != null &&
+                            !chatState.isEndingSession
+                        ? () => _showMissionSheet(context, chatState)
+                        : null,
+                  ),
+                  if (showDebugLogs)
+                    ValueListenableBuilder<String?>(
+                      valueListenable: ref
+                          .watch(audioPlaybackServiceProvider)
+                          .debugAudioSource,
+                      builder: (context, source, _) {
+                        if (source == null || source.isEmpty) {
+                          return const SizedBox.shrink();
+                        }
+                        return Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.fromLTRB(
+                            AppSpacing.md,
+                            AppSpacing.xs,
+                            AppSpacing.md,
+                            0,
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.sm,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color:
+                                AppColors.bananaYellow.withValues(alpha: 0.35),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            'เสียง: $source',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontFamily: 'monospace',
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  if (isPlacement)
+                    PlacementQuestionProgressBar(
+                      step: _lessonTeachingProgressStep(
+                            isLesson: false,
+                            isScenario: true,
+                            chatState: chatState,
+                          ) ??
+                          (chatState.isClosingTurn ||
+                                  chatState.simulationSessionComplete
+                              ? _lessonTeachingProgressMax(chatState)
+                              : 1),
+                      stepMax: _lessonTeachingProgressMax(chatState),
+                      scores: chatState.progressScores,
+                      debug: (widget.fromDebug || showDebugLogs)
+                          ? chatState.placementDebug
+                          : null,
+                    )
+                  else if (isScenario && chatState.scenarioConfig != null)
+                    ScenarioGoalChipsRow(
+                      scenario: chatState.scenarioConfig!,
+                      checkpointStates: chatState.checkpointStates,
+                      locale: ref.watch(contentLocaleProvider),
+                      introAnswered: chatState.simulationCurrentTurn > 0,
+                    ),
+                  if (showDebugLogs &&
+                      isSimulation &&
+                      chatState.grammarTip != null)
+                    Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.md,
+                      ),
+                      padding: const EdgeInsets.all(AppSpacing.sm),
+                      decoration: BoxDecoration(
+                        color: AppColors.bananaYellow.withValues(alpha: 0.25),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppColors.cardBorder),
+                      ),
+                      child: Text(
+                        chatState.grammarTip!,
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  if (showDebugLogs &&
+                      isFreeTalk &&
+                      chatState.currentTurn?.suggestionDebug != null)
+                    Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.fromLTRB(
+                        AppSpacing.md,
+                        AppSpacing.xs,
+                        AppSpacing.md,
+                        0,
+                      ),
+                      padding: const EdgeInsets.all(AppSpacing.sm),
+                      decoration: BoxDecoration(
+                        color: AppColors.bananaYellow.withValues(alpha: 0.25),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppColors.cardBorder),
+                      ),
+                      child: Text(
+                        chatState.currentTurn!.suggestionDebug!.displayText,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontFamily: 'monospace',
+                          height: 1.35,
+                        ),
+                      ),
+                    ),
+                  if (!sttConfigured && !useMock)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.md,
+                        vertical: AppSpacing.sm,
+                      ),
+                      color: AppColors.bananaYellow.withValues(alpha: 0.3),
+                      child: const Text(
+                        'รอโหลด Groq API key จาก backend — ตรวจสอบ GROQ_API_KEY ใน .env',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        const minTranscriptHeight = 270.0;
+                        // Teacher B hero — 10% shorter than prior 82 / 247 caps.
+                        const minSceneHeight = 74.0;
+                        const maxSceneHeight = 222.0;
+
+                        final leftover =
+                            (constraints.maxHeight - minTranscriptHeight)
+                                .clamp(minSceneHeight, double.infinity);
+                        final sceneHeight =
+                            leftover.clamp(minSceneHeight, maxSceneHeight);
+                        // Level Test: sit the teacher + picture in the middle
+                        // of the leftover space above the transcript.
+                        final sceneTop = isPlacement
+                            ? ((leftover - sceneHeight) / 2)
+                                .clamp(0.0, double.infinity)
+                            : 0.0;
+
+                        return Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Positioned(
+                              top: sceneTop,
+                              left: 0,
+                              right: 0,
+                              height: sceneHeight,
+                              child: ChatSceneSection(
+                                bannerAsset: _sceneBannerAsset(
+                                  isIntro: isIntro,
+                                  isSimulation: isSimulation,
+                                  isScenario: isScenario,
+                                  isLesson: isLesson,
+                                  chatState: chatState,
+                                ),
+                                coverSimulationId: isSimulation
+                                    ? simulationIdFromChatKey(widget.topicId)
+                                    : null,
+                                visual: chatState.turnVisual,
+                                onReturnToTeacher: isScenario
+                                    ? notifier.returnToTeacherVisual
+                                    : null,
+                                fallbackEmoji: _sceneFallbackEmoji(
+                                  isSimulation: isSimulation,
+                                  isLesson: isLesson,
+                                  chatState: chatState,
+                                ),
+                                isSpeaking: chatState.characterState ==
+                                    ChatCharacterState.speaking,
+                                isPreparingTts: chatState.characterState ==
+                                    ChatCharacterState.preparingSpeech,
+                                roleplayIntro: chatState.roleplayIntro,
+                                roleplayNpc: chatState.simulationSessionComplete
+                                    ? null
+                                    : chatState.roleplayNpc,
+                                lessonProgressStep: isPlacement
+                                    ? null
+                                    : isIntro
+                                        ? _introTeachingProgressStep(chatState)
+                                        : _lessonTeachingProgressStep(
+                                            isLesson: isLesson,
+                                            isScenario: isScenario,
+                                            chatState: chatState,
+                                          ),
+                                lessonProgressMax: isIntro
+                                    ? 3
+                                    : _lessonTeachingProgressMax(chatState),
+                                progressScores: isPlacement
+                                    ? null
+                                    : chatState.progressScores,
+                                placementDebug: isPlacement
+                                    ? null
+                                    : chatState.placementDebug,
+                                heroBackgroundAsset: showTeacherAvatar &&
+                                        AppConstants.freeTalkUseHeroBgImage
+                                    ? teacherHeroBackgroundAsset
+                                    : null,
+                                animatedTeacher: showTeacherAvatar
+                                    ? Consumer(
+                                        builder: (context, ref, _) {
+                                          final sync = ref.watch(
+                                            mouthSyncControllerProvider(
+                                              widget.topicId,
+                                            ),
+                                          );
+                                          return TeacherBananaAvatar(
+                                            controller: sync,
+                                            teacher: talkingTeacher,
+                                          );
+                                        },
+                                      )
+                                    : null,
+                                mouthSyncDebug: showTeacherAvatar &&
+                                        showDebugLogs
+                                    ? Consumer(
+                                        builder: (context, ref, _) {
+                                          final sync = ref.watch(
+                                            mouthSyncControllerProvider(
+                                              widget.topicId,
+                                            ),
+                                          );
+                                          return MouthSyncDebugOverlay(
+                                            snapshot: sync.snapshot,
+                                            characterState:
+                                                chatState.characterState.name,
+                                            ttsMode: ttsMode.name,
+                                            aiDebug:
+                                                chatState.currentTurn?.aiDebug,
+                                          );
+                                        },
+                                      )
+                                    : null,
+                              ),
+                            ),
+                            Positioned(
+                              left: AppSpacing.md,
+                              right: AppSpacing.md,
+                              bottom: 0,
+                              top: sceneTop + sceneHeight - AppSpacing.sm,
+                              child: ChatTranscriptPanel(
+                                turn: chatState.currentTurn,
+                                showTranslation: showTranslationEffective,
+                                timedCaptions:
+                                    isIntro && chatState.currentTurn != null
+                                        ? _introTimedCaptions(chatState)
+                                        : null,
+                                onReplay: notifier.replayCurrentTurn,
+                                isSpeaking: chatState.characterState ==
+                                    ChatCharacterState.speaking,
+                                isPreparingTts: chatState.characterState ==
+                                    ChatCharacterState.preparingSpeech,
+                                isThinking: chatState.characterState ==
+                                    ChatCharacterState.thinking,
+                                isListening: chatState.characterState ==
+                                        ChatCharacterState.listening ||
+                                    chatState.characterState ==
+                                        ChatCharacterState.preparingMic,
+                                isProcessingSpeech: chatState.characterState ==
+                                        ChatCharacterState.thinking &&
+                                    chatState.lastTranscript == null &&
+                                    chatState.expectsUserSpeech,
+                                userTranscript: chatState.lastTranscript,
+                                showTutorCategoryDebug:
+                                    showDebugLogs && isLesson,
+                                apiTurnNumber: chatState.simulationCurrentTurn,
+                                isLessonComplete:
+                                    chatState.simulationSessionComplete,
+                                expectsUserSpeech: chatState.expectsUserSpeech,
+                                speakerName: _speakerName(
+                                  isSimulation: isSimulation,
+                                  isScenario: isScenario,
+                                  talkingTeacher: talkingTeacher,
+                                ),
+                                emojiSpeak: chatState.emojiSpeak,
+                                emojiSpeakRevealed:
+                                    chatState.emojiSpeakRevealed,
+                                emojiSpeakNeedsRetry:
+                                    chatState.emojiSpeakNeedsRetry,
+                                emojiSpeakFailCount:
+                                    chatState.emojiSpeakFailCount,
+                                onRevealEmojiSpeak: chatState.isEndingSession
+                                    ? null
+                                    : notifier.revealEmojiSpeakAnswer,
+                                emojiChoice: chatState.emojiChoice,
+                                selectedEmojiChoiceIndex:
+                                    chatState.selectedEmojiChoiceIndex,
+                                onSelectEmojiChoice: chatState.isEndingSession
+                                    ? null
+                                    : notifier.selectEmojiChoice,
+                                guidedSpeaking: chatState.guidedSpeaking,
+                                revealedLessonAnswer:
+                                    chatState.lessonAnswerRevealed
+                                        ? chatState.revealableLessonAnswer
+                                        : null,
+                                roleplayIntro: chatState.roleplayIntro,
+                                roleplayNpc: chatState.roleplayNpc,
+                                cueText: isSimulation
+                                    ? notifier.nextGoalCueTh
+                                    : null,
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                  SaviorButtonsRow(
+                    onHintsTap: chatState.isEndingSession
+                        ? () {}
+                        : () => _showHintsSheet(context, chatState, notifier),
+                    showHintsButton: !isLesson ||
+                        (chatState.roleplayNpc != null &&
+                            chatState.expectsUserSpeech &&
+                            chatState.revealableLessonAnswer == null),
+                    showRevealAnswerButton: isLesson &&
+                        chatState.expectsUserSpeech &&
+                        chatState.revealableLessonAnswer != null,
+                    onRevealAnswer: chatState.isEndingSession
+                        ? null
+                        : notifier.revealLessonAnswer,
+                    revealedAnswerLabel: (chatState.lessonAnswerRevealed ||
+                            chatState.emojiSpeakRevealed)
+                        ? chatState.revealableLessonAnswer
+                        : null,
+                    showTranslation: showTranslationEffective,
+                    onSubtitleToggle: notifier.toggleTranslation,
+                    subtitleToggleEnabled: subtitleToggleEnabled,
+                    micState: chatState.characterState,
+                    onMicStart: chatState.isEndingSession
+                        ? () {}
+                        : notifier.startListening,
+                    onMicEnd: chatState.isEndingSession
+                        ? () {}
+                        : notifier.stopListening,
+                    selectedHintLabel: chatState.selectedHint?.label,
+                    expectsUserSpeech: chatState.expectsUserSpeech,
+                    onContinue: chatState.isEndingSession
+                        ? null
+                        : notifier.continueWithoutSpeaking,
+                    onSkip: chatState.canSkipTurn && !chatState.isEndingSession
+                        ? () => unawaited(notifier.skipRepeatTurn())
+                        : null,
+                    continueLabel: roleplayStart ? '🎭 เริ่ม Roleplay' : null,
+                    continueColor: roleplayStart ? RoleplayColors.purple : null,
+                    continueHelperText: roleplayStart
+                        ? 'พร้อมแล้วแตะเพื่อเริ่ม Roleplay'
+                        : null,
+                    isClosingTurn: chatState.isClosingTurn,
+                    onEndLesson: chatState.isEndingSession
+                        ? null
+                        : notifier.endLessonNow,
+                    closingLabel: isPlacement
+                        ? 'ไปต่อ'
+                        : isPronunciationLesson
+                            ? 'ไปฝึกออกเสียง'
+                            : (isSimulation ? 'ไปดูผลภารกิจ' : null),
+                    closingHelperText: isPlacement
+                        ? 'สอบครบแล้ว — แตะเพื่อดูผล'
+                        : isPronunciationLesson
+                            ? 'จบบทแล้ว — แตะเพื่อไปฝึกออกเสียงต่อ'
+                            : (isSimulation
+                                ? 'ภารกิจจบแล้ว — แตะเพื่อดูผล'
+                                : null),
+                    micNotice: chatState.micNotice,
+                  ),
+                ],
+              ),
+            ),
+            if (chatState.isEndingSession || chatState.isFetchingReport)
+              _SessionOverlay(
+                message: chatState.isFetchingReport
+                    ? (isIntro ? 'กำลังวิเคราะห์ผล...' : 'กำลังสรุป feedback')
+                    : 'กำลังจบการสนทนา...',
+              ),
+            if (isIntro)
+              DebugSkipOnboardButton(
+                beforeNavigate: () async {
+                  await ref
+                      .read(chatRoomProvider(widget.topicId).notifier)
+                      .abandonSession();
+                  ref.invalidate(chatRoomProvider(widget.topicId));
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _endAndPrefetchIntroReport(
+    ChatRoomNotifier notifier,
+    String sessionId,
+  ) async {
+    notifier.setFetchingReport(true);
+    try {
+      final result = await notifier.endSession();
+      final introReport = result.introReport;
+      if (introReport != null) {
+        ref.read(pendingIntroReportProvider.notifier).state = introReport;
+      }
+
+      try {
+        await ref
+            .read(introReportProvider(sessionId).future)
+            .timeout(const Duration(seconds: 15));
+      } catch (_) {
+        // Result screen will retry if prefetch fails.
+      }
+
+      if (!context.mounted) return;
+      await markOnboardingCompleted(ref.read(sharedPreferencesProvider));
+      if (!context.mounted) return;
+      context.go('/intro-result/$sessionId');
+    } finally {
+      notifier.setFetchingReport(false);
+    }
+  }
+
+  Future<void> _openMissionReport(String sessionId) async {
+    final notifier = ref.read(chatRoomProvider(widget.topicId).notifier);
+    notifier.setFetchingReport(true);
+    try {
+      try {
+        await ref
+            .read(missionResultProvider(sessionId).future)
+            .timeout(const Duration(seconds: 15));
+      } catch (_) {
+        // Result screen will retry if prefetch fails.
+      }
+
+      if (!context.mounted) return;
+      notifier.clearReportNavigation();
+      goFeedbackPromptOrResult(
+        context,
+        ref,
+        prefs: ref.read(sharedPreferencesProvider),
+        contentId: _feedbackContentId(),
+        resultPath: '/mission-result/$sessionId',
+        sessionId: sessionId,
+      );
+    } finally {
+      if (context.mounted) {
+        notifier.setFetchingReport(false);
+      }
+    }
+  }
+
+  Future<void> _endOnboardingPlacement(ChatRoomNotifier notifier) async {
+    final existing = ref.read(onboardingV2Provider);
+    final fromChat = ref.read(chatRoomProvider(widget.topicId)).placementResult;
+    if (fromChat != null &&
+        (existing.placementPayload == null ||
+            existing.placementPayload!.isEmpty)) {
+      ref.read(onboardingV2Provider.notifier).setPlacementResult(
+            '${fromChat['publicResult'] ?? existing.placementLevel ?? fromChat['resultLabel'] ?? 'Seed'}',
+            payload: fromChat,
+          );
+    } else if (existing.placementLevel == null ||
+        existing.placementLevel!.isEmpty) {
+      final payload = existing.placementPayload;
+      ref.read(onboardingV2Provider.notifier).setPlacementResult(
+            '${payload?['publicResult'] ?? payload?['resultLabel'] ?? 'Seed'}',
+            payload: payload,
+          );
+    }
+    try {
+      await ref.read(analyticsServiceProvider).log(
+        AnalyticsEvents.placementTestCompleted,
+        {
+          AnalyticsParams.level:
+              ref.read(onboardingV2Provider).placementLevel ?? '',
+          AnalyticsParams.source: OnboardingVersion.v2.key,
+        },
+      );
+    } catch (_) {}
+    try {
+      await notifier.endSession();
+    } catch (e) {
+      debugPrint('onboarding placement end failed: $e');
+    }
+    if (!mounted) return;
+    context.go(
+      widget.fromDebug
+          ? '${OnboardingV2Routes.placementResult}?from=debug'
+          : widget.fromGrowth
+              ? '${OnboardingV2Routes.placementResult}?from=growth'
+              : OnboardingV2Routes.placementResult,
+    );
+  }
+
+  Future<void> _endAndPrefetchReport(
+    ChatRoomNotifier notifier,
+    String sessionId,
+  ) async {
+    notifier.setFetchingReport(true);
+    try {
+      await notifier.endSession();
+
+      // Pre-warm the Riverpod provider cache so the result screen has data ready.
+      try {
+        await ref
+            .read(missionResultProvider(sessionId).future)
+            .timeout(const Duration(seconds: 15));
+      } catch (_) {
+        // Result screen will retry if prefetch fails.
+      }
+
+      if (!context.mounted) return;
+      goFeedbackPromptOrResult(
+        context,
+        ref,
+        prefs: ref.read(sharedPreferencesProvider),
+        contentId: _feedbackContentId(),
+        resultPath: '/mission-result/$sessionId',
+        sessionId: sessionId,
+      );
+    } finally {
+      notifier.setFetchingReport(false);
+    }
+  }
+
+  List<TimedCaption>? _introTimedCaptions(ChatRoomState chatState) {
+    final turn = chatState.currentTurn!;
+    return IntroScript.timedCaptionsForTurnText(turn.textEn);
+  }
+
+  int? _introTeachingProgressStep(ChatRoomState chatState) {
+    if (chatState.introSessionComplete) return 3;
+    return (chatState.introUserTurnCount + 1).clamp(1, 3);
+  }
+
+  /// Teaching-only beat for the hero progress bar.
+  /// Lessons with [progressMax] use API Core Flow beats (retry/soft-teach skipped).
+  /// Around Town never uses session maxTurns (that ceiling made coffee look 4/24).
+  int _lessonTeachingProgressMax(ChatRoomState chatState) {
+    final isPlacement = scenarioIdFromChatKey(widget.topicId) ==
+        OnboardingV2Routes.placementScenarioId;
+    final scores = chatState.progressScores;
+    if (scores != null && scores.isNotEmpty) return scores.length;
+    if (isPlacement) return chatState.progressMax ?? 20;
+    final progressMax = chatState.progressMax;
+    if (progressMax != null && progressMax > 0) return progressMax;
+    final aroundTown = aroundTownProgressMaxFor(
+      lessonIdFromChatKey(widget.topicId),
+    );
+    if (aroundTown != null) return aroundTown;
+    final max = chatState.maxTurns;
+    return max > 0 ? max : 8;
+  }
+
+  int? _lessonTeachingProgressStep({
+    required bool isLesson,
+    required bool isScenario,
+    required ChatRoomState chatState,
+  }) {
+    final isPlacement = isScenario &&
+        (scenarioIdFromChatKey(widget.topicId) ==
+                OnboardingV2Routes.placementScenarioId ||
+            chatState.progressScores != null);
+    if ((!isLesson && !isPlacement) || chatState.simulationSessionComplete) {
+      return null;
+    }
+    final progressMax = _lessonTeachingProgressMax(chatState);
+    // Celebrate / lesson-complete beat — fill the bar (don't stay mid-roleplay).
+    if (chatState.isClosingTurn) return progressMax;
+
+    final apiProgressMax = chatState.progressMax ?? (isPlacement ? 20 : null);
+    if (apiProgressMax != null && apiProgressMax > 0) {
+      final scoredCount =
+          chatState.progressScores?.where((score) => score != null).length ?? 0;
+      final step = chatState.progressTurn ??
+          (scoredCount < progressMax ? scoredCount + 1 : progressMax);
+      return (step <= 0 ? 1 : step).clamp(1, progressMax);
+    }
+
+    final inActiveRoleplay =
+        chatState.roleplayNpc != null && chatState.roleplayIntro == null;
+    final aroundTownMax = aroundTownProgressMaxFor(
+      lessonIdFromChatKey(widget.topicId),
+    );
+    if (aroundTownMax != null) {
+      return aroundTownFallbackProgressStep(
+        progressMax: aroundTownMax,
+        currentTurn: chatState.simulationCurrentTurn,
+        extraTurns: chatState.roleplayProgressExtraTurns,
+        isClosingTurn: chatState.isClosingTurn,
+        hasRoleplayIntro: chatState.roleplayIntro != null,
+        inActiveRoleplay: inActiveRoleplay,
+      );
+    }
+
+    if (inActiveRoleplay) return null;
+    final raw = chatState.simulationCurrentTurn;
+    final compressed = raw - chatState.roleplayProgressExtraTurns;
+    return (compressed <= 0 ? 1 : compressed).clamp(1, progressMax);
+  }
+
+  String _missionTitle({
+    required bool isIntro,
+    required bool isSimulation,
+    required bool isScenario,
+    required bool isLesson,
+    required ChatRoomState chatState,
+  }) {
+    if (isIntro) return 'แนะนำตัว 👋';
+    if (widget.topicId == AppConstants.freeTalkTopicId) {
+      final locale = ref.read(contentLocaleProvider);
+      return ContentLocaleResolver.freeTalkChatTitle(locale);
+    }
+    if (isSimulation) {
+      final simulation = chatState.simulationConfig?.withBriefing;
+      if (simulation != null) {
+        return '${simulation.displayMissionTitle} ${simulation.bannerEmoji}';
+      }
+    }
+    if (isScenario) {
+      final scenario = chatState.scenarioConfig;
+      if (scenario != null) {
+        final locale = ref.read(contentLocaleProvider);
+        final en = ContentLocaleResolver.isEnglish(locale);
+        return '${en ? scenario.titleEn : scenario.titleTh} 🎓';
+      }
+    }
+    if (isLesson) {
+      final lessonId = lessonIdFromChatKey(widget.topicId);
+      if (lessonId != null) {
+        final briefing = LessonBriefings.byId(lessonId);
+        if (briefing != null) {
+          final locale = ref.read(contentLocaleProvider);
+          final title = LearnChapters.lessonTitleFor(lessonId, locale);
+          return '${briefing.emoji} $title';
+        }
+      }
+    }
+    return 'บทสนทนา 💬';
+  }
+
+  /// Header name for the AI speaker. Missions use their in-fiction character
+  /// (e.g. Mia, Sam); English lessons use T. John / T. Minnie; Thai lessons /
+  /// free talk stay as Teacher B (null → ครูพี่บี).
+  String? _speakerName({
+    required bool isSimulation,
+    required bool isScenario,
+    required LessonTalkingTeacher talkingTeacher,
+  }) {
+    if (isScenario || talkingTeacher.isEnglishNative) {
+      return talkingTeacher.displayName;
+    }
+    if (!isSimulation) return null;
+    final simulationId = simulationIdFromChatKey(widget.topicId);
+    if (simulationId == null) return null;
+    return SimulationBriefings.speakerNameFor(simulationId);
+  }
+
+  String _feedbackContentId() {
+    if (widget.topicId == AppConstants.freeTalkTopicId) {
+      return AppConstants.freeTalkTopicId;
+    }
+    return simulationIdFromChatKey(widget.topicId) ?? widget.topicId;
+  }
+
+  String _teacherHeroBackgroundAsset({
+    required bool isFreeTalk,
+    required bool isIntro,
+    required bool isLesson,
+    required bool isScenario,
+  }) {
+    if (isScenario) {
+      final scenarioId = scenarioIdFromChatKey(widget.topicId);
+      if (scenarioId == 'a2_c08n10') {
+        return AppConstants.scenarioNinaBgAsset;
+      }
+      if (scenarioId == 'final_interview_minnie') {
+        return AppConstants.scenarioMinnieBgAsset;
+      }
+      return AppConstants.scenarioRooftopBgAsset;
+    }
+    if (isFreeTalk || isIntro) return AppConstants.freeTalkHeroBgAsset;
+    if (isLesson) {
+      final lessonId = lessonIdFromChatKey(widget.topicId);
+      final custom = lessonId != null
+          ? LessonBriefings.sceneHeroBgAssetFor(lessonId)
+          : null;
+      if (custom != null) return custom;
+    }
+    return AppConstants.lessonClassroomBgAsset;
+  }
+
+  String? _sceneBannerAsset({
+    required bool isIntro,
+    required bool isSimulation,
+    required bool isScenario,
+    required bool isLesson,
+    required ChatRoomState chatState,
+  }) {
+    if (isIntro) return AppConstants.onboardingBannerAsset;
+    if (widget.topicId == AppConstants.freeTalkTopicId) {
+      return AppConstants.freeTalkCoverAsset;
+    }
+    if (isLesson) {
+      final lessonId = lessonIdFromChatKey(widget.topicId);
+      return lessonId != null ? LessonBriefings.coverAssetFor(lessonId) : null;
+    }
+    if (isScenario) return null;
+    if (!isSimulation) return null;
+    return chatState.simulationConfig?.bannerAsset;
+  }
+
+  String _sceneFallbackEmoji({
+    required bool isSimulation,
+    required bool isLesson,
+    required ChatRoomState chatState,
+  }) {
+    if (widget.topicId == AppConstants.freeTalkTopicId) return '💬';
+    if (isLesson) {
+      final lessonId = lessonIdFromChatKey(widget.topicId);
+      return LessonBriefings.byId(lessonId ?? '')?.emoji ?? '👋';
+    }
+    if (isSimulation) {
+      return chatState.simulationConfig?.bannerEmoji ?? '🍌';
+    }
+    return '👋';
+  }
+
+  Future<void> _confirmLessonLeave(ChatRoomNotifier notifier) async {
+    final chatState = ref.read(chatRoomProvider(widget.topicId));
+    if (chatState.isEndingSession || chatState.sessionId == null) {
+      return;
+    }
+    final choice = await showLessonLeaveSheet(
+      context: context,
+      locale: ref.read(contentLocaleProvider),
+    );
+    if (!mounted || choice == null || choice == LessonLeaveChoice.stay) {
+      return;
+    }
+    if (choice == LessonLeaveChoice.understood) {
+      // "I already know this" = finished: the path must move past it.
+      // Mark locally right away too, so the map never waits on the API.
+      final lessonId = lessonIdFromChatKey(widget.topicId);
+      if (lessonId != null) markLearnPathNodeCompleted(lessonId);
+      notifier.requestEndSession(markComplete: true);
+      return;
+    }
+    _leaveChatRoom(false);
+  }
+
+  void _leaveChatRoom(bool isIntro) {
+    final notifier = ref.read(chatRoomProvider(widget.topicId).notifier);
+    final isSimulation = isSimulationChatKey(widget.topicId);
+    final isScenario = isScenarioChatKey(widget.topicId);
+    final isLesson = isLessonChatKey(widget.topicId);
+    final isFreeTalk = widget.topicId == AppConstants.freeTalkTopicId;
+    // Ensure audio is fully stopped before navigating away.
+    unawaited(() async {
+      if (isSimulation) {
+        notifier.logMissionAbandoned();
+      }
+      if (isScenario) {
+        notifier.logScenarioAbandoned();
+      }
+      if (isLesson) {
+        notifier.logLessonAbandoned();
+      }
+      if (isFreeTalk) {
+        notifier.logFreeTalkAbandoned();
+      }
+      if (_usesChatBgm) _stopChatBgm();
+      await notifier.abandonSession();
+      ref.invalidate(chatRoomProvider(widget.topicId));
+      if (!context.mounted) return;
+      if (isIntro) {
+        ref.read(pendingIntroReportProvider.notifier).state = null;
+        context.go('/welcome');
+        return;
+      }
+      if (isLesson) {
+        final lessonId = lessonIdFromChatKey(widget.topicId);
+        if (lessonId != null) {
+          goLearnChapterForLesson(context, lessonId);
+        } else {
+          goLearnBasics(context);
+        }
+        return;
+      }
+      if (isFreeTalk) {
+        context.go('/learn/free-talk');
+        return;
+      }
+      if (isSimulation) {
+        context.go('/missions');
+        return;
+      }
+      if (isScenario) {
+        if (widget.fromDebug) {
+          context.go('/settings');
+        } else if (widget.fromGrowth) {
+          context.go('/journey');
+        } else {
+          goLearnBasics(context);
+        }
+        return;
+      }
+      context.go('/train');
+    }());
+  }
+
+  Future<void> _showChatHistorySheet(
+    BuildContext context,
+    ChatRoomState state,
+  ) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (_) => ChatHistorySheet(turns: state.conversationHistory),
+    );
+  }
+
+  Future<void> _showMissionSheet(
+    BuildContext context,
+    ChatRoomState state,
+  ) async {
+    final simulation = state.simulationConfig;
+    if (simulation == null) return;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (context) => MissionBottomSheet(
+        simulation: simulation,
+        checkpointStates: state.checkpointStates,
+      ),
+    );
+  }
+
+  Future<void> _showHintsSheet(
+    BuildContext context,
+    ChatRoomState state,
+    ChatRoomNotifier notifier,
+  ) async {
+    ref.read(analyticsServiceProvider).log(AnalyticsEvents.hintClicked);
+
+    // Open immediately; the sheet shows a skeleton while it loads hints.
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (sheetContext) => HintBottomSheet(
+        topicId: widget.topicId,
+        selectedHint: state.selectedHint,
+        onSelect: (hint) {
+          Navigator.pop(sheetContext);
+          notifier.selectHint(hint);
+        },
+      ),
+    );
+  }
+}
+
+class _SessionOverlay extends StatelessWidget {
+  const _SessionOverlay({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Positioned.fill(
+      child: ColoredBox(
+        color: AppColors.charcoal.withValues(alpha: 0.35),
+        child: Center(
+          child: Container(
+            margin: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.lg,
+              vertical: AppSpacing.lg,
+            ),
+            decoration: BoxDecoration(
+              color: AppColors.white,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: AppColors.cardBorder),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(
+                  width: 32,
+                  height: 32,
+                  child: CircularProgressIndicator(strokeWidth: 3),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                Text(
+                  message,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Visible only in debug builds while the chat room is opening.
+class _ChatRoomInitDebugPanel extends StatefulWidget {
+  const _ChatRoomInitDebugPanel({
+    required this.topicId,
+    required this.state,
+  });
+
+  final String topicId;
+  final ChatRoomState state;
+
+  @override
+  State<_ChatRoomInitDebugPanel> createState() =>
+      _ChatRoomInitDebugPanelState();
+}
+
+class _ChatRoomInitDebugPanelState extends State<_ChatRoomInitDebugPanel> {
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final started = widget.state.initStartedAt;
+    final elapsed =
+        started == null ? Duration.zero : DateTime.now().difference(started);
+    final elapsedLabel =
+        '${elapsed.inSeconds}.${(elapsed.inMilliseconds % 1000).toString().padLeft(3, '0')}s';
+    final logText = widget.state.initDebugLog.isEmpty
+        ? '(no steps yet)'
+        : widget.state.initDebugLog.join('\n');
+    final summary = StringBuffer()
+      ..writeln('phase: ${widget.state.initDebugPhase}')
+      ..writeln('elapsed: $elapsedLabel')
+      ..writeln('topicId: ${widget.topicId}')
+      ..writeln('api: ${ApiConfig.baseUrl}')
+      ..writeln('receiveTimeout: ${ApiConfig.receiveTimeoutMs}ms')
+      ..writeln('---')
+      ..write(logText);
+
+    return Material(
+      color: const Color(0xFF1E1E1E),
+      child: SafeArea(
+        top: false,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 240),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 8, 4),
+                child: Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'DEBUG · chat room init',
+                        style: TextStyle(
+                          color: Color(0xFFFFD54F),
+                          fontWeight: FontWeight.w700,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () async {
+                        await Clipboard.setData(
+                          ClipboardData(text: summary.toString()),
+                        );
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Copied init debug log'),
+                            duration: Duration(seconds: 1),
+                          ),
+                        );
+                      },
+                      child: const Text(
+                        'Copy',
+                        style: TextStyle(color: Colors.white70, fontSize: 12),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                  child: SelectableText(
+                    summary.toString(),
+                    style: const TextStyle(
+                      color: Color(0xFFE0E0E0),
+                      fontSize: 11,
+                      height: 1.35,
+                      fontFamily: 'monospace',
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

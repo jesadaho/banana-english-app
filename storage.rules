@@ -1,0 +1,32 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /bug-reports/{userId}/{fileName} {
+      allow create: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.size < 8 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+      allow update, delete, read: if false;
+    }
+    match /articles/{allPaths=**} {
+      allow read: if true;
+      allow write: if false;
+    }
+    match /describe-it/{allPaths=**} {
+      allow read: if true;
+      allow write: if false;
+    }
+    match /tts/{allPaths=**} {
+      allow read: if true;
+      allow write: if false;
+    }
+    match /conversation-covers/{allPaths=**} {
+      allow read: if true;
+      allow write: if false;
+    }
+    match /events/{allPaths=**} {
+      allow read: if true;
+      allow write: if false;
+    }
+  }
+}

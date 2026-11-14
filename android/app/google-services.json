@@ -12,7 +12,36 @@
           "package_name": "com.bananaenglish.app"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "598297643087-1mm57f3q6r5okis0dstc71unu9bnjsdi.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.bananaenglish.app",
+            "certificate_hash": "696302f812d19529f1547f31f91c5339ac86edfe"
+          }
+        },
+        {
+          "client_id": "598297643087-g40l0ksgec73eihbucn7hkb0hurpd3s6.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.bananaenglish.app",
+            "certificate_hash": "bed11f37c5fd843ce3a08c8e876572fd344cb058"
+          }
+        },
+        {
+          "client_id": "598297643087-o1jb7r20sqn1cudg507m4h5m3i7iqokq.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.bananaenglish.app",
+            "certificate_hash": "1caf0754278c013f7f31cbb90917312cd28ec7ac"
+          }
+        },
+        {
+          "client_id": "598297643087-836jnk1a9ernvg6h3r2gk4lico6t8mmu.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyALoqgmob7XhBpT_EdDBP54jQmB-svYenk"
@@ -20,7 +49,19 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "598297643087-836jnk1a9ernvg6h3r2gk4lico6t8mmu.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "598297643087-8u2in33237pf5uk6enhc6a4ics6sqnv3.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.bananaenglish.app"
+              }
+            }
+          ]
         }
       }
     }

@@ -1,0 +1,4151 @@
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+} from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js';
+
+const cfg = window.ADMIN_CONFIG;
+const app = initializeApp(cfg.firebase);
+const auth = getAuth(app);
+const provider = new GoogleAuthProvider();
+
+const els = {
+  loginView: document.getElementById('login-view'),
+  appView: document.getElementById('app-view'),
+  loginError: document.getElementById('login-error'),
+  btnGoogle: document.getElementById('btn-google'),
+  btnSignout: document.getElementById('btn-signout'),
+  btnRefresh: document.getElementById('btn-refresh'),
+  fromDate: document.getElementById('from-date'),
+  toDate: document.getElementById('to-date'),
+  page: document.getElementById('page'),
+  status: document.getElementById('status-bar'),
+  nav: document.getElementById('nav'),
+};
+
+const FILTER_KEY = 'banana_admin_filters_v1';
+
+const filterEls = {
+  onboarding: document.getElementById('f-onboarding'),
+  appOpen: document.getElementById('f-app-open'),
+  signedIn: document.getElementById('f-signed-in'),
+  unsetSource: document.getElementById('f-unset-source'),
+};
+
+function loadSavedFilters() {
+  try {
+    const raw = localStorage.getItem(FILTER_KEY);
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    if (typeof saved.requireOnboarding === 'boolean') {
+      filterEls.onboarding.checked = saved.requireOnboarding;
+    }
+    if (typeof saved.requireAppOpen === 'boolean') {
+      filterEls.appOpen.checked = saved.requireAppOpen;
+    }
+    if (typeof saved.requireSignedIn === 'boolean') {
+      filterEls.signedIn.checked = saved.requireSignedIn;
+    }
+    if (typeof saved.excludeUnsetSource === 'boolean') {
+      filterEls.unsetSource.checked = saved.excludeUnsetSource;
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+function currentFilters() {
+  return {
+    requireOnboarding: filterEls.onboarding.checked,
+    requireAppOpen: filterEls.appOpen.checked,
+    requireSignedIn: filterEls.signedIn.checked,
+    excludeUnsetSource: filterEls.unsetSource.checked,
+  };
+}
+
+function saveFilters() {
+  localStorage.setItem(FILTER_KEY, JSON.stringify(currentFilters()));
+}
+
+loadSavedFilters();
+
+Object.values(filterEls).forEach((el) => {
+  el.addEventListener('change', () => {
+    saveFilters();
+    state.cache.clear();
+    loadPage();
+  });
+});
+
+const state = {
+  page: 'overview',
+  user: null,
+  cache: new Map(),
+  acqView: localStorage.getItem('banana_admin_acq_view') || 'total',
+  videosMode: localStorage.getItem('banana_admin_videos_mode') || 'all',
+  contentCourse: (() => {
+    const saved = localStorage.getItem('banana_admin_content_course') || 'all';
+    return saved === 'basic' ? 'foundation' : saved;
+  })(),
+  ledgerQuery: '',
+  ledgerUserId: '',
+  usersSortKey: 'xp',
+  usersSortDir: 'desc',
+  bugStatus: localStorage.getItem('banana_admin_bug_status') || 'open',
+  articleEditId: '',
+  articleSlugDirty: false,
+  eventEditId: '',
+  eventBoard: 'live',
+  grantUserId: '',
+  grantUserLabel: '',
+  userInfoQuery: '',
+  userInfoUserId: '',
+  ttsSource: localStorage.getItem('banana_admin_tts_source') || 'all',
+  ttsWindow: localStorage.getItem('banana_admin_tts_window') || 'range',
+  ttsSince: '',
+  ttsUntil: '',
+  presaleStatus: 'all',
+  presaleQuery: '',
+  presalePage: 1,
+  /** Invite admin tab: Invite V2 is the default; banana_v1 is legacy. */
+  inviteProgram: localStorage.getItem('banana_admin_invite_program') || 'invite_v2',
+};
+
+const TTS_WINDOW_HOURS = { '1h': 1, '6h': 6, '24h': 24 };
+
+function isoDate(d) {
+  return d.toISOString().slice(0, 10);
+}
+
+function setRangeDays(days) {
+  const to = new Date();
+  const from = new Date(to.getTime() - (days - 1) * 86_400_000);
+  els.toDate.value = isoDate(to);
+  els.fromDate.value = isoDate(from);
+  document.querySelectorAll('.presets .chip').forEach((c) => {
+    c.classList.toggle('active', Number(c.dataset.days) === days);
+  });
+}
+
+setRangeDays(30);
+
+/** The header date range is the default Live TTS window; picking it drops the hour window. */
+function useHeaderRangeForTts() {
+  state.ttsWindow = 'range';
+  localStorage.setItem('banana_admin_tts_window', 'range');
+}
+
+els.btnGoogle.addEventListener('click', async () => {
+  els.loginError.hidden = true;
+  try {
+    await signInWithPopup(auth, provider);
+  } catch (err) {
+    els.loginError.hidden = false;
+    els.loginError.textContent = err?.message || 'Sign-in failed';
+  }
+});
+
+els.btnSignout.addEventListener('click', () => signOut(auth));
+els.btnRefresh.addEventListener('click', () => {
+  state.cache.clear();
+  loadPage();
+});
+
+els.fromDate.addEventListener('change', () => {
+  useHeaderRangeForTts();
+  state.cache.clear();
+  loadPage();
+});
+els.toDate.addEventListener('change', () => {
+  useHeaderRangeForTts();
+  state.cache.clear();
+  loadPage();
+});
+
+document.querySelectorAll('.presets .chip').forEach((chip) => {
+  chip.addEventListener('click', () => {
+    setRangeDays(Number(chip.dataset.days));
+    useHeaderRangeForTts();
+    state.cache.clear();
+    loadPage();
+  });
+});
+
+els.nav.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-page]');
+  if (!btn) return;
+  state.page = btn.dataset.page;
+  els.nav.querySelectorAll('.nav-btn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.page === state.page);
+  });
+  loadPage();
+});
+
+els.page.addEventListener('click', (e) => {
+  const ttsFilter = e.target.closest('[data-tts-source]');
+  if (ttsFilter) {
+    state.ttsSource = ttsFilter.dataset.ttsSource;
+    localStorage.setItem('banana_admin_tts_source', state.ttsSource);
+    loadPage();
+    return;
+  }
+  const ttsWindow = e.target.closest('[data-tts-window]');
+  if (ttsWindow) {
+    state.ttsWindow = ttsWindow.dataset.ttsWindow;
+    if (state.ttsWindow !== 'custom') {
+      localStorage.setItem('banana_admin_tts_window', state.ttsWindow);
+    }
+    loadPage();
+    return;
+  }
+  const ttsExport = e.target.closest('[data-tts-export]');
+  if (ttsExport) {
+    exportLiveTtsCsv(ttsExport);
+    return;
+  }
+  const ttsApply = e.target.closest('[data-tts-apply]');
+  if (ttsApply) {
+    state.ttsSince = document.getElementById('tts-since')?.value || '';
+    state.ttsUntil = document.getElementById('tts-until')?.value || '';
+    state.ttsWindow = 'custom';
+    loadPage();
+    return;
+  }
+  const presaleStatus = e.target.closest('[data-presale-status]');
+  if (presaleStatus) {
+    state.presaleStatus = presaleStatus.dataset.presaleStatus;
+    state.presalePage = 1;
+    loadPage();
+    return;
+  }
+  const presalePage = e.target.closest('[data-presale-page]');
+  if (presalePage) {
+    state.presalePage = Math.max(1, Number(presalePage.dataset.presalePage) || 1);
+    loadPage();
+    return;
+  }
+  const presaleSearch = e.target.closest('[data-presale-search]');
+  if (presaleSearch) {
+    state.presaleQuery = document.getElementById('presale-q')?.value.trim() || '';
+    state.presalePage = 1;
+    loadPage();
+    return;
+  }
+  const presaleExport = e.target.closest('[data-presale-export]');
+  if (presaleExport) {
+    exportPresaleCsv(presaleExport);
+    return;
+  }
+  const bugFilter = e.target.closest('[data-bug-filter]');
+  if (bugFilter) {
+    state.bugStatus = bugFilter.dataset.bugFilter;
+    localStorage.setItem('banana_admin_bug_status', state.bugStatus);
+    loadPage();
+    return;
+  }
+  const bugReply = e.target.closest('[data-bug-reply]');
+  if (bugReply) {
+    e.preventDefault();
+    sendBugReply(bugReply.dataset.bugReply, bugReply);
+    return;
+  }
+  const bugStatus = e.target.closest('[data-bug-status]');
+  if (bugStatus) {
+    e.preventDefault();
+    updateBugStatus(bugStatus.dataset.bugId, bugStatus.dataset.bugStatus);
+    return;
+  }
+  const acqBtn = e.target.closest('[data-acq-view]');
+  if (acqBtn) {
+    state.acqView = acqBtn.dataset.acqView;
+    localStorage.setItem('banana_admin_acq_view', state.acqView);
+    loadPage();
+    return;
+  }
+  const inviteProgBtn = e.target.closest('[data-invite-program]');
+  if (inviteProgBtn) {
+    state.inviteProgram = inviteProgBtn.dataset.inviteProgram;
+    localStorage.setItem('banana_admin_invite_program', state.inviteProgram);
+    state.cache.clear();
+    loadPage();
+    return;
+  }
+  const videosBtn = e.target.closest('[data-videos-mode]');
+  if (videosBtn) {
+    state.videosMode = videosBtn.dataset.videosMode;
+    localStorage.setItem('banana_admin_videos_mode', state.videosMode);
+    loadPage();
+    return;
+  }
+  const courseBtn = e.target.closest('[data-content-course]');
+  if (courseBtn) {
+    state.contentCourse = courseBtn.dataset.contentCourse;
+    localStorage.setItem('banana_admin_content_course', state.contentCourse);
+    loadPage();
+    return;
+  }
+  const hostLevelBtn = e.target.closest('[data-set-host-level]');
+  if (hostLevelBtn) {
+    setHostLevel(hostLevelBtn);
+    return;
+  }
+  const communityAdminBtn = e.target.closest('[data-community-admin]');
+  if (communityAdminBtn) {
+    e.preventDefault();
+    e.stopPropagation();
+    toggleCommunityAdmin(communityAdminBtn);
+    return;
+  }
+  const grantOpen = e.target.closest('[data-grant-user]');
+  if (grantOpen) {
+    e.preventDefault();
+    state.grantUserId = grantOpen.dataset.grantUser || '';
+    state.grantUserLabel = grantOpen.dataset.grantLabel || state.grantUserId;
+    loadPage();
+    return;
+  }
+  const grantCancel = e.target.closest('[data-grant-cancel]');
+  if (grantCancel) {
+    state.grantUserId = '';
+    state.grantUserLabel = '';
+    loadPage();
+    return;
+  }
+  const grantSubmit = e.target.closest('[data-grant-submit]');
+  if (grantSubmit) {
+    submitSubscriptionGrant(grantSubmit);
+    return;
+  }
+  const revokeBtn = e.target.closest('[data-revoke-user]');
+  if (revokeBtn) {
+    revokeSubscription(revokeBtn.dataset.revokeUser, revokeBtn);
+    return;
+  }
+  const resetPlacementBtn = e.target.closest('[data-reset-placement]');
+  if (resetPlacementBtn) {
+    resetPlacement(resetPlacementBtn.dataset.resetPlacement, resetPlacementBtn);
+    return;
+  }
+  const userInfoOpen = e.target.closest('[data-open-user-info]');
+  if (userInfoOpen) {
+    e.preventDefault();
+    openUserInfo(userInfoOpen.dataset.openUserInfo || '');
+    return;
+  }
+  const userInfoSearch = e.target.closest('[data-user-info-search]');
+  if (userInfoSearch) {
+    state.userInfoQuery = document.getElementById('user-info-q')?.value.trim() || '';
+    state.userInfoUserId = '';
+    loadPage();
+    return;
+  }
+  const sortBtn = e.target.closest('[data-users-sort]');
+  if (sortBtn) {
+    const key = sortBtn.dataset.usersSort;
+    if (state.usersSortKey === key) {
+      state.usersSortDir = state.usersSortDir === 'desc' ? 'asc' : 'desc';
+    } else {
+      state.usersSortKey = key;
+      state.usersSortDir = key === 'user' || key === 'lastOnline' ? 'asc' : 'desc';
+    }
+    loadPage();
+    return;
+  }
+  const ledgerUser = e.target.closest('[data-open-ledger]');
+  if (ledgerUser) {
+    openLedger(ledgerUser.dataset.openLedger);
+    return;
+  }
+  const articleNew = e.target.closest('[data-article-new]');
+  if (articleNew) {
+    state.articleEditId = '';
+    state.articleSlugDirty = false;
+    loadPage();
+    return;
+  }
+  const articleEdit = e.target.closest('[data-article-edit]');
+  if (articleEdit) {
+    state.articleEditId = articleEdit.dataset.articleEdit;
+    state.articleSlugDirty = true;
+    loadPage();
+    return;
+  }
+  const articleDelete = e.target.closest('[data-article-delete]');
+  if (articleDelete) {
+    deleteArticle(articleDelete.dataset.articleDelete, articleDelete.dataset.articleTitle);
+    return;
+  }
+  const eventNew = e.target.closest('[data-event-new]');
+  if (eventNew) {
+    state.eventEditId = '';
+    loadPage();
+    return;
+  }
+  const eventEdit = e.target.closest('[data-event-edit]');
+  if (eventEdit) {
+    state.eventEditId = eventEdit.dataset.eventEdit;
+    loadPage();
+    return;
+  }
+  const eventDelete = e.target.closest('[data-event-delete]');
+  if (eventDelete) {
+    deleteEvent(eventDelete.dataset.eventDelete, eventDelete.dataset.eventName);
+    return;
+  }
+  const eventHold = e.target.closest('[data-event-hold]');
+  if (eventHold) {
+    setEventHold(eventHold.dataset.eventHold, eventHold.dataset.hold === 'true');
+    return;
+  }
+  const eventApprove = e.target.closest('[data-event-approve]');
+  if (eventApprove) {
+    approveEventRewards(eventApprove.dataset.eventApprove);
+    return;
+  }
+  const eventSnapshot = e.target.closest('[data-event-snapshot]');
+  if (eventSnapshot) {
+    snapshotEvent(eventSnapshot.dataset.eventSnapshot);
+    return;
+  }
+  const eventBoard = e.target.closest('[data-event-board]');
+  if (eventBoard) {
+    state.eventBoard = eventBoard.dataset.eventBoard;
+    loadPage();
+    return;
+  }
+  const eventAddTier = e.target.closest('[data-event-add-tier]');
+  if (eventAddTier) {
+    addEventTierRow(eventAddTier.closest('form'));
+    return;
+  }
+  const eventBg = e.target.closest('[data-event-bg]');
+  if (eventBg) {
+    const row = eventBg.closest('.event-tier');
+    const input = row?.querySelector('[name="avatarBgColor"]');
+    if (input) {
+      input.value = eventBg.dataset.eventBg || '';
+      syncEventTierBg(row);
+    }
+    return;
+  }
+  const eventRemoveTier = e.target.closest('[data-event-remove-tier]');
+  if (eventRemoveTier) {
+    eventRemoveTier.closest('.event-tier')?.remove();
+  }
+});
+
+els.page.addEventListener('submit', (e) => {
+  const form = e.target.closest('#ledger-search-form');
+  if (form) {
+    e.preventDefault();
+    const q = form.querySelector('[name="q"]')?.value?.trim() || '';
+    state.ledgerQuery = q;
+    state.ledgerUserId = '';
+    loadPage();
+    return;
+  }
+  const credit = e.target.closest('#ledger-credit-form');
+  if (credit) {
+    e.preventDefault();
+    submitLedgerCredit(credit);
+    return;
+  }
+  const articleForm = e.target.closest('#article-form');
+  if (articleForm) {
+    e.preventDefault();
+    submitArticleForm(articleForm);
+    return;
+  }
+  const eventForm = e.target.closest('#event-form');
+  if (eventForm) {
+    e.preventDefault();
+    submitEventForm(eventForm);
+  }
+});
+
+els.page.addEventListener('input', (e) => {
+  const picker = e.target.closest?.('[data-color-for]');
+  if (picker) {
+    const text = picker.closest('form')?.querySelector(`[name="${picker.dataset.colorFor}"]`);
+    if (text) text.value = picker.value.toUpperCase();
+    return;
+  }
+  if (e.target.matches?.('#event-form [name="themeColor"], #event-form [name="accentColor"]')) {
+    const hex = normalizeHexColor(e.target.value);
+    const pickerFor = e.target.closest('form')?.querySelector(`[data-color-for="${e.target.name}"]`);
+    if (hex && pickerFor) pickerFor.value = hex;
+    return;
+  }
+  if (e.target.matches?.('[name="avatarBgColor"]')) {
+    syncEventTierBg(e.target.closest('.event-tier'));
+  }
+  const title = e.target.closest('#article-form [name="title"]');
+  const slug = e.target.closest('#article-form [name="slug"]');
+  const form = e.target.closest('#article-form');
+  if (slug) {
+    state.articleSlugDirty = true;
+    return;
+  }
+  if (title && form && !state.articleSlugDirty && !state.articleEditId) {
+    const slugInput = form.querySelector('[name="slug"]');
+    if (slugInput) slugInput.value = slugifyArticle(title.value);
+  }
+});
+
+onAuthStateChanged(auth, (user) => {
+  state.user = user;
+  if (!user) {
+    els.loginView.classList.remove('hidden');
+    els.appView.classList.add('hidden');
+    return;
+  }
+  els.loginView.classList.add('hidden');
+  els.appView.classList.remove('hidden');
+  loadPage();
+});
+
+async function apiGet(path, extra = {}) {
+  const from = els.fromDate.value;
+  const to = els.toDate.value;
+  const f = currentFilters();
+  const qs = new URLSearchParams({
+    from,
+    to,
+    requireOnboarding: f.requireOnboarding ? '1' : '0',
+    requireAppOpen: f.requireAppOpen ? '1' : '0',
+    requireSignedIn: f.requireSignedIn ? '1' : '0',
+    excludeUnsetSource: f.excludeUnsetSource ? '1' : '0',
+    ...extra,
+  });
+  const url = `${cfg.apiBaseUrl}${path}?${qs.toString()}`;
+  const cacheKey = url;
+  if (state.cache.has(cacheKey)) return state.cache.get(cacheKey);
+
+  const token = await state.user.getIdToken();
+  const res = await fetch(url, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`${res.status}: ${text || res.statusText}`);
+  }
+  const json = await res.json();
+  state.cache.set(cacheKey, json);
+  return json;
+}
+
+async function apiSend(path, { method = 'GET', body, search } = {}) {
+  const qs = search ? `?${new URLSearchParams(search)}` : '';
+  const token = await state.user.getIdToken();
+  const res = await fetch(`${cfg.apiBaseUrl}${path}${qs}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`${res.status}: ${text || res.statusText}`);
+  }
+  if (res.status === 204) return null;
+  return res.json();
+}
+
+async function apiUpload(path, file) {
+  const token = await state.user.getIdToken();
+  const body = new FormData();
+  body.append('file', file);
+  const res = await fetch(`${cfg.apiBaseUrl}${path}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body,
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`${res.status}: ${text || res.statusText}`);
+  }
+  return res.json();
+}
+
+function openUserInfo(userId) {
+  state.page = 'userinfo';
+  state.userInfoUserId = userId || '';
+  els.nav.querySelectorAll('.nav-btn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.page === 'userinfo');
+  });
+  loadPage();
+}
+
+function openLedger(userId) {
+  state.page = 'ledger';
+  state.ledgerUserId = userId;
+  els.nav.querySelectorAll('.nav-btn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.page === 'ledger');
+  });
+  loadPage();
+}
+
+async function healthCheck() {
+  try {
+    const res = await fetch(`${cfg.apiBaseUrl}/health`);
+    if (!res.ok) return { ok: false, label: `HTTP ${res.status}` };
+    const json = await res.json();
+    return {
+      ok: json.status === 'ok',
+      label: `${json.status} · db ${json.database || '?'}`,
+    };
+  } catch {
+    return { ok: false, label: 'unreachable' };
+  }
+}
+
+function fmt(n, opts) {
+  if (n == null || Number.isNaN(n)) return '—';
+  return new Intl.NumberFormat('en-US', opts).format(n);
+}
+
+function fmtThb(n) {
+  return `฿${fmt(n, { maximumFractionDigits: 0 })}`;
+}
+
+function deltaHtml(deltaPct) {
+  if (deltaPct === false) return '';
+  if (deltaPct == null) return `<span class="delta flat">vs prior —</span>`;
+  const cls = deltaPct > 0 ? 'up' : deltaPct < 0 ? 'down' : 'flat';
+  const sign = deltaPct > 0 ? '+' : '';
+  return `<span class="delta ${cls}">${sign}${deltaPct}% vs prior</span>`;
+}
+
+function kpiCard(label, value, deltaPct, sub) {
+  return `<div class="kpi"><div class="label">${label}</div><div class="value">${value}</div>${deltaHtml(deltaPct)}${sub ? `<div class="sub">${sub}</div>` : ''}</div>`;
+}
+
+function niceCeil(value) {
+  if (value <= 5) return 5;
+  const magnitude = 10 ** Math.floor(Math.log10(value));
+  const step = [1, 2, 2.5, 5, 10].find((s) => s * magnitude >= value);
+  return step * magnitude;
+}
+
+function sparkline(points, color = '#d4a017') {
+  if (!points.length) return '<p class="empty">No data</p>';
+  const values = points.map((p) => p.value);
+  const max = niceCeil(Math.max(...values, 1));
+  const w = 600;
+  const h = 160;
+  const step = values.length > 1 ? w / (values.length - 1) : w;
+  const yOf = (v) => h - (v / max) * h;
+  const coords = values.map((v, i) => `${i * step},${yOf(v)}`).join(' ');
+  const area = `0,${h} ${coords} ${w},${h}`;
+  const ticks = [max, max * 0.75, max * 0.5, max * 0.25, 0];
+  const grid = ticks
+    .map(
+      (t) =>
+        `<line x1="0" x2="${w}" y1="${yOf(t)}" y2="${yOf(t)}" stroke="#e8e0d4" stroke-width="1" vector-effect="non-scaling-stroke"></line>`,
+    )
+    .join('');
+  const labels = ticks
+    .map((t) => `<span style="top:${(1 - t / max) * 100}%">${fmt(Math.round(t))}</span>`)
+    .join('');
+  const first = points[0]?.day;
+  const last = points[points.length - 1]?.day;
+  const tooltip = points
+    .map((p) => (p.day ? `${p.day}: ${fmt(p.value)}` : fmt(p.value)))
+    .join('\n');
+  return `<div class="spark-chart" title="${tooltip}">
+    <div class="spark-y">${labels}</div>
+    <div class="spark-plot">
+      <svg class="sparkline" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+        ${grid}
+        <polygon points="${area}" fill="${color}" opacity="0.18"></polygon>
+        <polyline points="${coords}" fill="none" stroke="${color}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"></polyline>
+      </svg>
+      ${first ? `<div class="spark-x"><span>${first}</span><span>${last}</span></div>` : ''}
+    </div>
+  </div>`;
+}
+
+function barChart(items, valueKey = 'count', labelKey = 'label') {
+  if (!items.length) return '<p class="empty">No data</p>';
+  const max = Math.max(...items.map((i) => i[valueKey] || 0), 1);
+  return `<div class="bars">${items
+    .map((item) => {
+      const v = item[valueKey] || 0;
+      const h = Math.max(4, Math.round((v / max) * 140));
+      return `<div class="bar-col" title="${item[labelKey]}: ${v}">
+        <div class="bar-value">${fmt(v)}</div>
+        <div class="bar" style="height:${h}px"></div>
+        <div class="bar-label">${item[labelKey]}</div>
+      </div>`;
+    })
+    .join('')}</div>`;
+}
+
+const PLATFORM_COLORS = {
+  ios: '#5b7cfa',
+  android: '#3ddc84',
+  other: '#c9956a',
+  unknown: '#b0a48f',
+};
+
+function donutChart(slices, { size = 180 } = {}) {
+  const items = (slices || []).filter((s) => (s.count || 0) > 0);
+  if (!items.length) return '<p class="empty">No data</p>';
+  const total = items.reduce((sum, s) => sum + s.count, 0);
+  if (total <= 0) return '<p class="empty">No data</p>';
+
+  const r = 64;
+  const c = 2 * Math.PI * r;
+  let offset = 0;
+  const rings = items
+    .map((s) => {
+      const pct = s.count / total;
+      const dash = pct * c;
+      const color =
+        s.color ||
+        PLATFORM_COLORS[String(s.label || s.platform || '').toLowerCase()] ||
+        '#d4a017';
+      const circle = `<circle cx="90" cy="90" r="${r}" fill="none" stroke="${color}" stroke-width="28" stroke-dasharray="${dash} ${c - dash}" stroke-dashoffset="${-offset}" transform="rotate(-90 90 90)"></circle>`;
+      offset += dash;
+      return circle;
+    })
+    .join('');
+
+  const legend = items
+    .map((s) => {
+      const label = s.label || s.platform;
+      const color =
+        s.color ||
+        PLATFORM_COLORS[String(label).toLowerCase()] ||
+        '#d4a017';
+      const pct = Math.round((s.count / total) * 1000) / 10;
+      return `<div class="donut-legend-row"><span class="swatch" style="background:${color}"></span><span>${label}</span><strong>${fmt(s.count)}</strong><span class="muted">${pct}%</span></div>`;
+    })
+    .join('');
+
+  return `<div class="donut-wrap">
+    <svg class="donut" width="${size}" height="${size}" viewBox="0 0 180 180" aria-hidden="true">
+      <circle cx="90" cy="90" r="${r}" fill="none" stroke="#efe4cf" stroke-width="28"></circle>
+      ${rings}
+      <text x="90" y="86" text-anchor="middle" class="donut-total">${fmt(total)}</text>
+      <text x="90" y="106" text-anchor="middle" class="donut-total-label">total</text>
+    </svg>
+    <div class="donut-legend">${legend}</div>
+  </div>`;
+}
+
+function table(headers, rows) {
+  if (!rows.length) return '<p class="empty">No rows</p>';
+  return `<table class="data"><thead><tr>${headers
+    .map((h) => `<th>${h}</th>`)
+    .join('')}</tr></thead><tbody>${rows
+    .map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`)
+    .join('')}</tbody></table>`;
+}
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function starsHtml(n) {
+  const stars = Math.max(0, Math.min(5, Number(n) || 0));
+  return `<span class="stars" aria-label="${stars} stars">${'★'.repeat(stars)}${'☆'.repeat(5 - stars)}</span>`;
+}
+
+function lessonCell(row) {
+  const id = escapeHtml(row.lessonId || row.simulationId || '');
+  const title = escapeHtml(row.titleEn || id);
+  if (row.titleEn && row.titleEn !== (row.lessonId || row.simulationId)) {
+    return `${title}<div class="cell-id">${id}</div>`;
+  }
+  return title;
+}
+
+function courseLabel(course) {
+  if (course === 'foundation' || course === 'basic') return 'Foundation';
+  if (course === 'adventure_a2') return 'Adventure A2';
+  if (course === 'everyday') return 'Adventure (old)';
+  if (course === 'pronunciation') return 'Pronunciation';
+  if (course === 'minigame') return 'Minigames';
+  if (course === 'other') return 'Other';
+  return 'All';
+}
+
+const CONTENT_COURSE_IDS = [
+  'foundation',
+  'adventure_a2',
+  'everyday',
+  'pronunciation',
+  'minigame',
+  'other',
+];
+
+function mergeCourseSlices(a, b) {
+  if (!a) return b || {};
+  if (!b) return a;
+  const ratingCount = (a.ratings || 0) + (b.ratings || 0);
+  const avgStars =
+    ratingCount > 0
+      ? Math.round(
+          (((a.avgStars || 0) * (a.ratings || 0) +
+            (b.avgStars || 0) * (b.ratings || 0)) /
+            ratingCount) *
+            100,
+        ) / 100
+      : null;
+  const byCompletions = (x, y) => (y.completions || 0) - (x.completions || 0);
+  const lessons = [...(a.topLessons || []), ...(b.topLessons || [])].sort(
+    byCompletions,
+  );
+  return {
+    completions: (a.completions || 0) + (b.completions || 0),
+    ratings: ratingCount,
+    avgStars,
+    withFeedback: (a.withFeedback || 0) + (b.withFeedback || 0),
+    topLessons: lessons.slice(0, 15),
+    bottomLessons: [...lessons]
+      .sort((x, y) => (x.completions || 0) - (y.completions || 0))
+      .slice(0, 10),
+    topMissions: [...(a.topMissions || []), ...(b.topMissions || [])]
+      .sort(byCompletions)
+      .slice(0, 20),
+    lowRatedLessons: [
+      ...(a.lowRatedLessons || []),
+      ...(b.lowRatedLessons || []),
+    ]
+      .sort((x, y) => (x.avgStars || 0) - (y.avgStars || 0))
+      .slice(0, 10),
+    writtenFeedback: [
+      ...(a.writtenFeedback || []),
+      ...(b.writtenFeedback || []),
+    ].slice(0, 80),
+  };
+}
+
+function ratingCell(rating) {
+  return rating ? `${rating.avgStars}★ (${fmt(rating.count)})` : '—';
+}
+
+function stageScoreKindLabel(kind) {
+  const labels = {
+    lesson: 'Lesson',
+    conversation: 'Conversation',
+    say_it: 'Say It',
+    describe_it: 'Describe It',
+    emoji_speak: 'Emoji Speak',
+    new_words: 'New Words',
+    pronunciation: 'Pronunciation',
+    interactive_scenario: 'Scenario',
+    skip_quiz: 'Skip Quiz',
+    word_cards: 'Word Cards',
+    speak_challenge: 'Speak Challenge',
+    word_choice: 'Word Choice',
+    story_builder: 'Story Builder',
+    whats_happen: "What's Happen",
+  };
+  return labels[kind] || kind || '—';
+}
+
+function stageChapterOf(row) {
+  if (Number.isInteger(row.chapterNumber)) return row.chapterNumber;
+  if (row.pathCode) {
+    const n = Number(String(row.pathCode).split('.')[0]);
+    if (Number.isInteger(n)) return n;
+  }
+  return null;
+}
+
+function stageNodeNumber(row) {
+  if (Number.isInteger(row.nodeOrder)) return row.nodeOrder;
+  if (row.pathCode) {
+    const part = Number(String(row.pathCode).split('.')[1]);
+    if (Number.isInteger(part) && part > 0) return part;
+  }
+  return null;
+}
+
+function stageScoreRowsHtml(rows) {
+  return table(
+    ['#', 'Stage', 'Kind', 'Attempts', 'Players', 'Avg ★', 'Avg score', 'Avg %', 'Pass %'],
+    rows.map((s) => {
+      const played = (s.scoredAttempts ?? s.attempts) > 0;
+      const nodeNumber = stageNodeNumber(s);
+      return [
+        nodeNumber == null ? '—' : fmt(nodeNumber),
+        `<div><strong>${s.pathCode ? `<span class="mono">${escapeHtml(s.pathCode)}</span> · ` : ''}${escapeHtml(s.titleEn || s.gameId)}</strong><div class="dim mono">${escapeHtml(s.gameId)}</div></div>`,
+        stageScoreKindLabel(s.kind),
+        fmt(s.attempts),
+        fmt(s.users),
+        ratingCell(s.rating),
+        played ? `${fmt(s.avgCorrect)} / ${fmt(s.avgTotal)}` : '—',
+        played ? `${s.avgPct}%` : '—',
+        s.passRate == null ? '—' : `${s.passRate}%`,
+      ];
+    }),
+  );
+}
+
+function stageScoresHtml(stageScores, courseFilter) {
+  const rows = (stageScores || []).filter((row) =>
+    !courseFilter || courseFilter === 'all'
+      ? true
+      : row.course === courseFilter ||
+        (courseFilter === 'foundation' && row.course === 'basic'),
+  );
+  const groups = new Map();
+  const loose = [];
+  for (const row of rows) {
+    const chapter = stageChapterOf(row);
+    if (chapter == null) {
+      loose.push(row);
+      continue;
+    }
+    let group = groups.get(chapter);
+    if (!group) {
+      group = { chapter, title: '', rows: [] };
+      groups.set(chapter, group);
+    }
+    if (!group.title && row.chapterTitleEn) group.title = row.chapterTitleEn;
+    group.rows.push(row);
+  }
+  const sections = [...groups.values()]
+    .sort((a, b) => a.chapter - b.chapter)
+    .map((group) => {
+      const title = group.title
+        ? `Chapter ${group.chapter} · ${escapeHtml(group.title)}`
+        : `Chapter ${group.chapter}`;
+      return `<div class="stage-chapter"><h3>${title}</h3>${stageScoreRowsHtml(group.rows)}</div>`;
+    });
+  if (loose.length) {
+    sections.push(
+      `<div class="stage-chapter"><h3>Other</h3>${stageScoreRowsHtml(loose)}</div>`,
+    );
+  }
+  return `<section class="panel">
+    <h2>Stage scores</h2>
+    <p class="chart-note dim">ทุกโหนดบนแผนที่ของบทนั้น เรียงเหมือนในแอป · # คือลำดับในบท ไม่ใช่ลำดับทั้งเส้นทาง · Skip Quiz ไม่ได้อยู่บนแผนที่ · บทเรียนกับ conversation ไม่มีคะแนนด่านจึงขึ้น — · Avg ★ คือดาวที่ user ให้ในช่วงวันที่ที่เลือก</p>
+    ${sections.join('') || '<p class="empty">No stage scores in this range</p>'}
+  </section>`;
+}
+
+function lessonTablesHtml(topLessons, bottomLessons) {
+  return `<div class="grid-2">
+    <section class="panel">
+      <h2>Top lessons</h2>
+      ${table(
+        ['Lesson', 'Completions', 'Rating'],
+        (topLessons || []).map((l) => [
+          lessonCell(l),
+          fmt(l.completions),
+          ratingCell(l.rating),
+        ]),
+      )}
+    </section>
+    <section class="panel">
+      <h2>Bottom lessons (by completions)</h2>
+      ${table(
+        ['Lesson', 'Completions', 'Rating'],
+        (bottomLessons || []).map((l) => [
+          lessonCell(l),
+          fmt(l.completions),
+          ratingCell(l.rating),
+        ]),
+      )}
+    </section>
+  </div>`;
+}
+
+function missionTablesHtml(topMissions, lowRated) {
+  return `<div class="grid-2">
+    <section class="panel">
+      <h2>Top missions</h2>
+      ${table(
+        ['Mission', 'Completions'],
+        (topMissions || []).map((m) => [lessonCell(m), fmt(m.completions)]),
+      )}
+    </section>
+    <section class="panel">
+      <h2>Low-rated lessons (≤2★, ≥2 reviews)</h2>
+      ${table(
+        ['Lesson', 'Avg ★', 'Reviews'],
+        (lowRated || []).map((l) => [lessonCell(l), l.avgStars, fmt(l.count)]),
+      )}
+    </section>
+  </div>`;
+}
+
+function feedbackListHtml(rows, emptyText) {
+  if (!rows?.length) return `<p class="empty">${emptyText}</p>`;
+  return `<div class="feedback-list">${rows
+    .map((row) => {
+      const when = row.createdAt ? new Date(row.createdAt).toLocaleString() : '';
+      return `<article class="feedback-card">
+        <div class="feedback-meta">
+          <strong>${escapeHtml(row.titleEn || row.lessonId)}</strong>
+          ${starsHtml(row.stars)}
+          <span class="muted">${courseLabel(row.course)}${when ? ` · ${escapeHtml(when)}` : ''}</span>
+        </div>
+        <p class="feedback-text">${escapeHtml(row.feedback)}</p>
+        <div class="cell-id">${escapeHtml(row.lessonId)}</div>
+      </article>`;
+    })
+    .join('')}</div>`;
+}
+
+function courseKpiCard(id, slice) {
+  return kpiCard(
+    `${courseLabel(id)} avg ★`,
+    slice?.avgStars != null ? `${slice.avgStars}★` : '—',
+    null,
+    `${fmt(slice?.ratings)} ratings · ${fmt(slice?.completions)} done · ${fmt(slice?.withFeedback)} comments`,
+  );
+}
+
+async function loadPage() {
+  if (!state.user) return;
+  els.status.textContent = 'Loading…';
+  els.page.innerHTML = '';
+  try {
+    const health = await healthCheck();
+    const healthHtml = `<span class="health-pill ${health.ok ? '' : 'bad'}">API ${health.label}</span>`;
+    let body = '';
+    if (state.page === 'overview') body = await renderOverview();
+    else if (state.page === 'acquisition') body = await renderAcquisition();
+    else if (state.page === 'survey') body = await renderSurvey();
+    else if (state.page === 'placement') body = await renderPlacement();
+    else if (state.page === 'retention') body = await renderRetention();
+    else if (state.page === 'content') body = await renderContent();
+    else if (state.page === 'economy') body = await renderEconomy();
+    else if (state.page === 'invite') body = await renderInvite();
+    else if (state.page === 'users') body = await renderUsers();
+    else if (state.page === 'userinfo') body = await renderUserInfo();
+    else if (state.page === 'subscriptions') body = await renderSubscriptions();
+    else if (state.page === 'presale') body = await renderPresale();
+    else if (state.page === 'bugs') body = await renderBugs();
+    else if (state.page === 'articles') body = await renderArticles();
+    else if (state.page === 'events') body = await renderEvents();
+    else if (state.page === 'livetalk') body = await renderLiveTalk();
+    else if (state.page === 'videos') body = await renderVideos();
+    else if (state.page === 'ledger') body = await renderLedger();
+    else if (state.page === 'tts') body = await renderLiveTts();
+    els.page.innerHTML = body;
+    document.getElementById('presale-q')?.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      state.presaleQuery = event.target.value.trim();
+      state.presalePage = 1;
+      loadPage();
+    });
+    document.getElementById('user-info-q')?.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      state.userInfoQuery = event.target.value.trim();
+      state.userInfoUserId = '';
+      loadPage();
+    });
+    els.status.innerHTML = `${healthHtml} · signed in as ${state.user.email} · range ${els.fromDate.value} → ${els.toDate.value}`;
+  } catch (err) {
+    els.status.textContent = '';
+    els.page.innerHTML = `<div class="panel"><h2>Could not load</h2><p class="error">${err.message}</p><p class="muted">Ensure your email is in ADMIN_EMAILS on the API and Firebase Auth is enabled for this web app.</p></div>`;
+  }
+}
+
+function liveTtsSearch() {
+  const source = state.ttsSource || 'all';
+  const hours = TTS_WINDOW_HOURS[state.ttsWindow];
+  if (hours) {
+    const since = new Date(Date.now() - hours * 3_600_000).toISOString();
+    return { search: { since, source }, label: `last ${hours}h` };
+  }
+  if (state.ttsWindow === 'custom' && state.ttsSince) {
+    const since = new Date(state.ttsSince).toISOString();
+    const search = { since, source };
+    if (state.ttsUntil) search.until = new Date(state.ttsUntil).toISOString();
+    const until = state.ttsUntil ? state.ttsUntil.replace('T', ' ') : 'now';
+    return { search, label: `${state.ttsSince.replace('T', ' ')} → ${until}` };
+  }
+  const from = els.fromDate.value;
+  const to = els.toDate.value;
+  return { search: { from, to, source }, label: `${from} → ${to} (ช่วงวันที่ด้านบน)` };
+}
+
+function liveTtsWindowControls() {
+  const presets = [
+    ['1h', '1 ชม.'],
+    ['6h', '6 ชม.'],
+    ['24h', '24 ชม.'],
+  ]
+    .map(
+      ([id, label]) =>
+        `<button type="button" class="chip ${state.ttsWindow === id ? 'active' : ''}" data-tts-window="${id}">${label}</button>`,
+    )
+    .join('');
+  return `<div class="tts-window">
+    <div class="presets">${presets}${
+      state.ttsWindow === 'range'
+        ? ''
+        : '<button type="button" class="chip" data-tts-window="range">ล้าง → ใช้ช่วงวันที่ด้านบน</button>'
+    }</div>
+    <label class="field">ตั้งแต่<input type="datetime-local" id="tts-since" value="${escapeHtml(state.ttsSince)}" /></label>
+    <label class="field">ถึง (ว่าง = ตอนนี้)<input type="datetime-local" id="tts-until" value="${escapeHtml(state.ttsUntil)}" /></label>
+    <button type="button" class="chip ${state.ttsWindow === 'custom' ? 'active' : ''}" data-tts-apply>ใช้ช่วงเวลานี้</button>
+  </div>`;
+}
+
+const TTS_KNOWN_NAMES = new Set([
+  'Bogy', 'John', 'Mali', 'Max', 'May', 'Minnie', 'Nina', 'Teacher',
+  'Banana', 'English', 'Thai', 'Thailand', 'Bangkok', 'I',
+]);
+
+/** Best guess only: the admin API has no user list to match against. */
+function ttsNameGuess(text) {
+  const hasLatin = /[A-Za-z]/.test(text);
+  if (hasLatin && /[\u0E00-\u0E7F]/.test(text)) return 'thai-in-english';
+  const patterns = [
+    /,\s*([A-Z][\p{L}'-]+)\s*[!.?,]/u,
+    /\b(?:Hi|Hello|Hey|Bye|Thanks|Thank you|Good job|Well done|Great job),?\s+([A-Z][\p{L}'-]+)/u,
+    /\b(?:name is|I am|I'm|call me)\s+([A-Z][\p{L}'-]+)/u,
+  ];
+  for (const re of patterns) {
+    const m = re.exec(text);
+    if (m && !TTS_KNOWN_NAMES.has(m[1])) return m[1];
+  }
+  return '';
+}
+
+function csvCell(value) {
+  const s = String(value ?? '');
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+async function exportLiveTtsCsv(button) {
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = 'Exporting…';
+  try {
+    const { search } = liveTtsSearch();
+    const overview = await apiSend('/admin/tts-live-lines', {
+      search: { ...search, source: 'all' },
+    });
+    // The API caps each response at 200 lines, so fetch per source.
+    const sources = (overview.sources || []).map((row) => row.source);
+    const results = await Promise.all(
+      sources.map((source) =>
+        apiSend('/admin/tts-live-lines', { search: { ...search, source } }),
+      ),
+    );
+    const rows = results
+      .flatMap((data) => data.lines || [])
+      .map((row) => ({ ...row, nameGuess: ttsNameGuess(row.text) }))
+      .sort(
+        (a, b) =>
+          Number(Boolean(a.nameGuess)) - Number(Boolean(b.nameGuess)) ||
+          b.hitCount - a.hitCount,
+      );
+    const header = ['bank', 'hits', 'source', 'text', 'name_guess', 'first_seen', 'last_seen'];
+    const lines = rows.map((row) =>
+      [
+        row.nameGuess ? '' : 'yes',
+        row.hitCount,
+        row.source,
+        row.text,
+        row.nameGuess,
+        row.firstSeenAt,
+        row.lastSeenAt,
+      ]
+        .map(csvCell)
+        .join(','),
+    );
+    const csv = `\uFEFF${[header.join(','), ...lines].join('\n')}\n`;
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = `live-tts-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.csv`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  } catch (err) {
+    alert(`Export failed: ${err.message}`);
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
+  }
+}
+
+async function renderLiveTts() {
+  const { search, label: windowLabel } = liveTtsSearch();
+  const data = await apiSend('/admin/tts-live-lines', { search });
+  const sources = data.sources || [];
+  const chips = [['all', 'All', data.totalLines, data.totalHits]]
+    .concat(sources.map((row) => [row.source, row.source, row.lines, row.hits]))
+    .map(
+      ([id, label, lines, hits]) =>
+        `<button type="button" class="chip ${state.ttsSource === id ? 'active' : ''}" data-tts-source="${escapeHtml(id)}">${escapeHtml(label)} ${fmt(lines)} · ${fmt(hits)}</button>`,
+    )
+    .join('');
+  const rows = data.lines || [];
+  const body = rows.length
+    ? `<div class="table-scroll"><table class="data">
+        <thead><tr>
+          <th>Hits</th>
+          <th>Source</th>
+          <th>Sentence</th>
+          <th>First</th>
+          <th>Last</th>
+        </tr></thead>
+        <tbody>${rows
+          .map(
+            (row) => `<tr>
+              <td>${fmt(row.hitCount)}</td>
+              <td>${escapeHtml(row.source)}</td>
+              <td class="tts-text">${escapeHtml(row.text)}</td>
+              <td class="cell-id">${escapeHtml(fmtWhen(row.firstSeenAt))}</td>
+              <td class="cell-id">${escapeHtml(fmtWhen(row.lastSeenAt))}</td>
+            </tr>`,
+          )
+          .join('')}</tbody>
+      </table></div>`
+    : '<p class="empty">No live TTS lines in this range yet</p>';
+
+  return `
+    <p class="chart-note dim">Sentences the server sent without a banked clip, so the app still calls live TTS. One row per sentence. Hits are the lifetime count. The time window keeps lines last spoken in that window. Say It is not included.</p>
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Live TTS</h2>
+        <div class="seg">${chips}</div>
+      </div>
+      ${liveTtsWindowControls()}
+      <p class="muted">Window: ${escapeHtml(windowLabel)}
+        <button type="button" class="chip" data-tts-export>Export CSV</button></p>
+      <div class="kpis">
+        ${kpiCard('Lines', fmt(data.totalLines), null, 'distinct sentences in range')}
+        ${kpiCard('Hits', fmt(data.totalHits), null, 'lifetime plays of those lines')}
+      </div>
+      ${body}
+    </section>
+  `;
+}
+
+async function renderOverview() {
+  const data = await apiGet('/admin/metrics/overview');
+  const k = data.kpis;
+  const installs = k.newUsers.installs ?? k.newUsers.rawUnfiltered;
+  const newSub =
+    installs != null
+      ? `onboarded · installs ${fmt(installs)}`
+      : 'onboardingCompleted only';
+  return `
+    <div class="kpi-row">
+      ${kpiCard(
+        'Total users',
+        fmt(k.totalUsers?.value),
+        null,
+        k.totalUsers?.all != null && k.totalUsers.all !== k.totalUsers.value
+          ? `filtered · all ${fmt(k.totalUsers.all)}`
+          : 'lifetime (filters apply)',
+      )}
+      ${kpiCard(
+        'DAU',
+        fmt(k.dau.value),
+        k.dau.deltaPct,
+        k.dau.asOf ? `yesterday ${k.dau.asOf} UTC` : 'yesterday (complete day)',
+      )}
+      ${kpiCard(
+        'WAU',
+        fmt(k.wau.value),
+        k.wau.deltaPct,
+        k.wau.asOf ? `7d ending ${k.wau.asOf}` : '7d through yesterday',
+      )}
+      ${kpiCard(
+        'MAU',
+        fmt(k.mau.value),
+        k.mau.deltaPct,
+        k.mau.asOf ? `30d ending ${k.mau.asOf}` : '30d through yesterday',
+      )}
+      ${kpiCard('New users', fmt(k.newUsers.value), k.newUsers.deltaPct, newSub)}
+      ${kpiCard('Activation %', `${k.activationRate.value}%`, k.activationRate.deltaPct, 'onboarded ÷ installs')}
+      ${kpiCard('Lessons done', fmt(k.lessonCompletions.value), k.lessonCompletions.deltaPct)}
+      ${kpiCard('Missions done', fmt(k.missionCompletions.value), k.missionCompletions.deltaPct)}
+      ${kpiCard(
+        'Est. revenue',
+        fmtThb(k.estRevenueThb.value),
+        k.estRevenueThb.deltaPct,
+        [
+          k.estRevenueThb.allTime != null
+            ? `all-time ${fmtThb(k.estRevenueThb.allTime)}`
+            : null,
+          `${fmt(k.estRevenueThb.packs ?? 0)} packs + ${fmt(k.estRevenueThb.subscriptions ?? 0)} subs + ${fmt(k.estRevenueThb.beam ?? 0)} beam`,
+          k.estRevenueThb.sandboxExcluded
+            ? `excl. ${fmt(k.estRevenueThb.sandboxExcluded)} sandbox/test`
+            : 'excl. sandbox/test',
+          'admin comps out · ignores Filters',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      )}
+      ${kpiCard('Paying / conv.', `${fmt(k.payingUsers.value)} · ${k.payingUsers.conversionRate}%`, null)}
+    </div>
+    <div class="grid-2">
+      <section class="panel">
+        <h2>Daily active users</h2>
+        <p class="chart-note dim">${(() => {
+          const pts = data.charts.activeUsersProxyByDay || [];
+          const first = pts.find((d) => d.exact);
+          if (!first) return 'Users by last open day (UTC) — each user counted once on their most recent open, so older days look lower.';
+          if (pts[0]?.exact) return 'Users who opened the app each UTC day.';
+          return `Real DAU from ${first.day} · earlier days = users by last open day (undercounts).`;
+        })()}</p>
+        <div class="chart-wrap">${sparkline(
+          (data.charts.activeUsersProxyByDay || []).map((d) => ({
+            day: d.day,
+            value: d.value,
+          })),
+        )}</div>
+      </section>
+      <section class="panel">
+        <h2>iOS / Android mix</h2>
+        <p class="chart-note dim">From latest FCM token platform · no token: ${fmt(data.charts.platformMix?.withoutToken ?? 0)}</p>
+        ${
+          data.charts.platformMix
+            ? donutChart(
+                (data.charts.platformMix.slices || []).map((s) => ({
+                  label: s.platform,
+                  count: s.count,
+                })),
+              )
+            : '<p class="empty">Need API deploy</p>'
+        }
+      </section>
+    </div>
+    <div class="grid-2">
+      <section class="panel">
+        <h2>Completions by day</h2>
+        <div class="chart-wrap">${sparkline(
+          (data.charts.completionsByDay || []).map((d) => ({
+            day: d.day,
+            value: (d.lessons || 0) + (d.missions || 0),
+          })),
+          '#8b5a2b',
+        )}</div>
+      </section>
+      <section class="panel">
+        <h2>Revenue by product (est.)</h2>
+        ${barChart(
+          (data.charts.revenueByProduct || []).map((p) => ({
+            label: p.productId
+              .replace('banana_tickets_', 'pack ')
+              .replace('promax_yearly_earlybird', 'early bird')
+              .replace('beam_presale', 'beam presale')
+              .replace(/_/g, ' '),
+            count: p.thb,
+          })),
+          'count',
+          'label',
+        )}
+      </section>
+    </div>
+    <section class="panel">
+      <h2>Daily activity</h2>
+      <p class="chart-note dim">UTC days · <b>count (people)</b> · Speakers = unique users who spoke in any lesson, mission, chat, mini-game or Daily Speak · Times spoken = every spoken turn (lessons, missions, chat, all sessions) + mini-game utterances from Sep 28; earlier days = turns in completed sessions only · Daily Speak = Speak Today finishes incl. replays (people; finishes tracked from Sep 28)</p>
+      ${
+        (data.charts.completionsByDay || []).some((d) => d.dailySpeak != null)
+          ? `<div class="table-scroll">${table(
+              ['Day', 'Speakers', 'Times spoken', 'Daily Speak', 'Lessons', 'Missions', 'Mini-games'],
+              (data.charts.completionsByDay || [])
+                .slice()
+                .reverse()
+                .map((d) => {
+                  const withUsers = (count, users) =>
+                    users == null ? fmt(count) : `${fmt(count)} (${fmt(users)})`;
+                  return [
+                    d.day,
+                    d.speakers == null ? '—' : fmt(d.speakers),
+                    d.timesSpoken != null
+                      ? fmt(d.timesSpoken)
+                      : d.spokenSessions == null
+                        ? '—'
+                        : fmt(d.spokenSessions),
+                    d.dailySpeakCompletions == null
+                      ? fmt(d.dailySpeak)
+                      : `${fmt(Math.max(d.dailySpeakCompletions, d.dailySpeak || 0))} (${fmt(d.dailySpeak)})`,
+                    withUsers(d.lessons, d.lessonUsers),
+                    withUsers(d.missions, d.missionUsers),
+                    withUsers(d.miniGames, d.miniGameUsers),
+                  ];
+                }),
+            )}</div>`
+          : '<p class="empty">Need API deploy</p>'
+      }
+    </section>
+    <section class="panel">
+      <h2>Recent purchases</h2>
+      ${table(
+        ['When', 'Product', 'Platform', 'Est. ฿'],
+        (data.recentPurchases || []).map((p) => [
+          new Date(p.createdAt).toLocaleString(),
+          p.productId,
+          p.platform || '—',
+          fmt(p.thb),
+        ]),
+      )}
+    </section>
+  `;
+}
+
+async function renderAcquisition() {
+  const data = await apiGet('/admin/metrics/acquisition');
+  const f = data.funnel;
+  const max = Math.max(f.signedUp, 1);
+  const steps = [
+    ['Signed up', f.signedUp],
+    ['Onboarded', f.onboardingCompleted],
+    ['First lesson', f.firstLessonCompleted],
+    ['First mission', f.firstMissionCompleted],
+  ];
+
+  const hideUnknown = currentFilters().excludeUnsetSource;
+  const allSources = data.sources || [];
+  const allLevels = data.levels || [];
+  const unknownSourceCount =
+    allSources.find((s) => s.source === 'unknown')?.count ?? 0;
+  const unknownLevelCount =
+    allLevels.find((s) => s.level === 'unknown')?.count ?? 0;
+  const sourceBars = allSources
+    .filter((s) => !(hideUnknown && s.source === 'unknown'))
+    .map((s) => ({ label: s.source, count: s.count }));
+  const levelBars = allLevels
+    .filter((s) => !(hideUnknown && s.level === 'unknown'))
+    .map((s) => ({ label: s.level, count: s.count }));
+  const sourceTotal = sourceBars.reduce((sum, s) => sum + s.count, 0);
+  const levelTotal = levelBars.reduce((sum, s) => sum + s.count, 0);
+  const cohortTotal = allSources.reduce((sum, s) => sum + s.count, 0);
+
+  const sourceCols = sourceBars.map((s) => s.label);
+  const view = state.acqView;
+  const seg = `
+    <div class="seg">
+      <button type="button" class="seg-btn ${view === 'total' ? 'active' : ''}" data-acq-view="total">Total</button>
+      <button type="button" class="seg-btn ${view === 'day' ? 'active' : ''}" data-acq-view="day">By day</button>
+      <button type="button" class="seg-btn ${view === 'week' ? 'active' : ''}" data-acq-view="week">By week</button>
+    </div>`;
+
+  let sourceBody = '';
+  if (view === 'day' || view === 'week') {
+    const rows = view === 'day' ? data.sourcesByDay : data.sourcesByWeek;
+    if (!rows) {
+      sourceBody = `<p class="empty">Need API deploy for day/week breakdown</p>`;
+    } else {
+      sourceBody = sourcesTrendTable(rows, sourceCols, hideUnknown);
+    }
+  } else {
+    sourceBody = barChart(sourceBars);
+  }
+
+  const sourceNote = `<p class="chart-note">Total in chart: <strong>${fmt(sourceTotal)}</strong>${
+    hideUnknown && unknownSourceCount > 0
+      ? ` · excluded unknown: <strong>${fmt(unknownSourceCount)}</strong>`
+      : ''
+  } · cohort: <strong>${fmt(cohortTotal)}</strong></p>
+  <p class="chart-note dim">Bucketed by user createdAt (UTC). Source survey may come later.</p>`;
+
+  const levelNote = `<p class="chart-note">Total in chart: <strong>${fmt(levelTotal)}</strong>${
+    hideUnknown && unknownLevelCount > 0
+      ? ` · excluded unknown: <strong>${fmt(unknownLevelCount)}</strong>`
+      : ''
+  }</p>`;
+
+  const crossTable = sourceLevelMatrixTable(
+    data.sourceLevelMatrix,
+    data.levelKeys,
+    hideUnknown,
+  );
+
+  const avatarBars = (data.avatars || []).map((a) => ({
+    label: avatarLabel(a.avatar),
+    count: a.count,
+  }));
+  const avatarTotal = avatarBars.reduce((sum, s) => sum + s.count, 0);
+  const avatarNote = data.avatars
+    ? `<p class="chart-note">Total: <strong>${fmt(avatarTotal)}</strong> · นับตามตัวละครที่ user เลือกจริง (ยังไม่เลือก = unset)</p>`
+    : '';
+
+  const onboardedTotal = (data.onboardedByDay || []).reduce(
+    (sum, d) => sum + (d.value || 0),
+    0,
+  );
+
+  return `
+    <section class="panel">
+      <h2>New onboarded</h2>
+      <p class="chart-note dim">${
+        data.onboardedByDay
+          ? `คนที่ onboard เสร็จ ต่อวัน (UTC) · นับวันที่สร้างบัญชี · รวม <strong>${fmt(onboardedTotal)}</strong>`
+          : 'Need API deploy'
+      }</p>
+      <div class="chart-wrap">${
+        data.onboardedByDay
+          ? sparkline(
+              data.onboardedByDay.map((d) => ({
+                day: d.day,
+                value: d.value,
+              })),
+              '#2f6f4e',
+            )
+          : '<p class="empty">Need API deploy</p>'
+      }</div>
+    </section>
+    <div class="grid-2">
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Acquisition sources</h2>
+          ${seg}
+        </div>
+        ${sourceNote}
+        ${sourceBody}
+      </section>
+      <section class="panel">
+        <h2>Self-reported level</h2>
+        ${levelNote}
+        ${barChart(levelBars)}
+      </section>
+    </div>
+    <div class="grid-2">
+      <section class="panel">
+        <h2>Source × level</h2>
+        <p class="chart-note dim">แต่ละช่อง = คนจาก source นั้นที่เลือกระดับนั้น (cohort ในช่วงที่เลือก)</p>
+        ${crossTable}
+      </section>
+      <section class="panel">
+        <h2>Selected avatar</h2>
+        ${avatarNote}
+        ${
+          data.avatars
+            ? barChart(avatarBars)
+            : '<p class="empty">Need API deploy for avatar mix</p>'
+        }
+      </section>
+    </div>
+    <section class="panel">
+      <h2>Activation funnel (new cohort in range)</h2>
+      <div class="funnel">
+        ${steps
+          .map(([label, value]) => {
+            const pct = Math.round((value / max) * 100);
+            return `<div class="funnel-step">
+              <div>${label}</div>
+              <div class="funnel-track"><div class="funnel-fill" style="width:${pct}%"></div></div>
+              <div><strong>${fmt(value)}</strong></div>
+            </div>`;
+          })
+          .join('')}
+      </div>
+    </section>
+  `;
+}
+
+const SURVEY_GENDER_LABELS = {
+  female: 'Female',
+  male: 'Male',
+  prefer_not_say: 'Prefer not to say',
+  unknown: 'Unknown',
+};
+
+const SURVEY_AGE_LABELS = {
+  under_18: 'Under 18',
+  '18_24': '18–24',
+  '25_34': '25–34',
+  '35_44': '35–44',
+  '45_plus': '45+',
+  unknown: 'Unknown',
+};
+
+function surveyGenderLabel(id) {
+  return SURVEY_GENDER_LABELS[id] || id;
+}
+
+function surveyAgeLabel(id) {
+  return SURVEY_AGE_LABELS[id] || id;
+}
+
+async function renderSurvey() {
+  const data = await apiGet('/admin/metrics/survey');
+  const t = data.totals || {};
+  const genderBars = (data.genders || []).map((g) => ({
+    label: surveyGenderLabel(g.gender),
+    count: g.count,
+  }));
+  const ageBars = (data.ages || []).map((a) => ({
+    label: surveyAgeLabel(a.ageRange),
+    count: a.count,
+  }));
+  const genderTotal = genderBars.reduce((sum, s) => sum + s.count, 0);
+  const ageTotal = ageBars.reduce((sum, s) => sum + s.count, 0);
+
+  const matrix = data.genderAgeMatrix || [];
+  const ageKeys = data.ageKeys || [];
+  const crossTable = genderAgeMatrixTable(matrix, ageKeys);
+
+  return `
+    <div class="kpi-row">
+      ${kpiCard('Signed up', fmt(t.signedUp), null, 'new users in range')}
+      ${kpiCard('Onboarded', fmt(t.onboardingCompleted), null, 'completed onboarding')}
+      ${kpiCard('Answered', fmt(t.answered), null, 'picked gender or age')}
+      ${kpiCard('Unset', fmt(t.unset), null, 'no survey yet')}
+    </div>
+    <div class="grid-2">
+      <section class="panel">
+        <h2>Gender</h2>
+        <p class="chart-note">Total: <strong>${fmt(genderTotal)}</strong></p>
+        ${barChart(genderBars)}
+      </section>
+      <section class="panel">
+        <h2>Age range</h2>
+        <p class="chart-note">Total: <strong>${fmt(ageTotal)}</strong></p>
+        ${barChart(ageBars)}
+      </section>
+    </div>
+    <section class="panel">
+      <h2>Gender × age</h2>
+      <p class="chart-note dim">แต่ละช่อง = คนใน cohort ที่เลือกเพศนั้นและช่วงอายุดังกล่าว</p>
+      ${crossTable}
+    </section>
+  `;
+}
+
+const PLACEMENT_PROMPTS = {
+  Q01: 'Where are you from?',
+  Q02: 'Tell me about one person in your family or a friend.',
+  Q03: 'My bag is blue. Is this my bag?',
+  Q04: "What's inside the bag?",
+  Q05: 'Tell me what you can see in this picture.',
+  Q06: 'Look at the table. How many apples are there?',
+  Q07: "This is May's morning. Tell me about it.",
+  Q08: 'What is Max doing now?',
+  Q09: 'You want this red shirt. Ask me the price.',
+  Q10: 'I need to get to that door. Which way do I go?',
+  Q11: "We're going to Old Town. What time is the next bus?",
+  Q12: 'You ordered tea, but I brought you coffee. What would you say to me?',
+  Q13: 'What did you do last weekend?',
+  Q14: 'What are you going to do this weekend?',
+  Q15: 'Invite me to do something with you this weekend.',
+  Q16: "Tell me what's happening in this picture.",
+  Q17: 'Would you prefer the beach or the mountains? Why?',
+  Q18: "Our bus is late, and we're getting hungry. What should we do?",
+  Q19: 'The bus costs twenty baht. The taxi costs one hundred baht. Tell me which is cheaper.',
+  Q20: 'It might rain this afternoon. What will you do if it rains?',
+  Q21: 'Tell me about a day you remember well.',
+  Q22: 'Tell me about a time a plan changed and how you handled it.',
+  Q23: 'Is it better to plan a day out or decide as you go? Explain your opinion.',
+  Q24: "You booked a quiet hotel room, but it's very noisy. Explain the problem and ask for a solution.",
+  Q25: 'You want a quiet day, but your friend wants lots of activities. How could you plan a day you both enjoy?',
+};
+
+const PLACEMENT_STOP_LABELS = {
+  completed: 'Completed',
+  early_zero_streak: 'Early exit · zeros',
+  band_not_confirmed: 'Band not confirmed',
+  skipped: 'Skipped',
+};
+
+const PLACEMENT_ENTRY_LABELS = {
+  onboarding: 'Onboarding',
+  profile_settings: 'Profile settings',
+  growth: 'Growth',
+  debug: 'Debug',
+};
+
+function rankedBars(rows, labels = {}) {
+  return barChart(
+    (rows || []).map((row) => ({
+      label: labels[row.key] || row.key,
+      count: row.count,
+    })),
+  );
+}
+
+async function renderPlacement() {
+  const data = await apiGet('/admin/metrics/placement');
+  const t = data.totals || {};
+  const gates = data.gates || {};
+  const questions = data.questions || [];
+  const recent = data.recent || [];
+  const questionRows = questions.map((q) => [
+    q.questionId,
+    escapeHtml(PLACEMENT_PROMPTS[q.questionId] || ''),
+    fmt(q.asked),
+    fmt(q.score2),
+    fmt(q.score1),
+    fmt(q.score0),
+    fmt(q.skip),
+    fmt(q.uneval),
+    q.avgScore == null ? '—' : q.avgScore,
+  ]);
+  const recentRows = recent.map((row) => [
+    `<div><strong>${escapeHtml(row.displayName || 'Guest')}</strong><div class="cell-id">${escapeHtml(row.userId)}</div></div>`,
+    escapeHtml(row.publicResult || '—'),
+    escapeHtml(PLACEMENT_STOP_LABELS[row.stopReason] || row.stopReason || '—'),
+    escapeHtml(PLACEMENT_ENTRY_LABELS[row.entrySource] || row.entrySource || '—'),
+    escapeHtml(row.startNode || '—'),
+    `${fmt(row.scoreSum)} / ${fmt(row.asked)}`,
+    escapeHtml(fmtDateTime(row.at)),
+    `<button type="button" class="btn ghost" data-reset-placement="${escapeHtml(row.userId)}">ปลดล็อก</button>`,
+  ]);
+
+  return `
+    <p class="chart-note dim">ผู้ใช้ที่ทำ Level Test ในช่วงวันที่ที่เลือก (ดูจาก lastPlacementTestAt). เก่าที่ยังไม่มี stamp ใช้วันสมัครแทนถ้ามีผลใน JSON.</p>
+    <div class="kpi-row">
+      ${kpiCard('In range', fmt(t.inRange), null, 'มี stamp หรือผลในช่วงนี้')}
+      ${kpiCard('Completed', fmt(t.completed), null, 'มี placementResult')}
+      ${kpiCard('Started only', fmt(t.startedOnly), null, 'เริ่มแล้วยังไม่มีผล')}
+      ${kpiCard('No band', fmt(t.inconclusive), null, 'มีผลแต่ไม่มี publicResult')}
+    </div>
+    <div class="grid-2">
+      <section class="panel">
+        <h2>Public band</h2>
+        ${rankedBars(data.publicResults)}
+      </section>
+      <section class="panel">
+        <h2>Entry source</h2>
+        ${rankedBars(data.entrySources, PLACEMENT_ENTRY_LABELS)}
+      </section>
+    </div>
+    <div class="grid-2">
+      <section class="panel">
+        <h2>Stop reason</h2>
+        ${rankedBars(data.stopReasons, PLACEMENT_STOP_LABELS)}
+      </section>
+      <section class="panel">
+        <h2>Gates passed</h2>
+        ${barChart([
+          { label: 'Entry', count: gates.entry || 0 },
+          { label: 'A1', count: gates.a1 || 0 },
+          { label: 'A1+', count: gates.a1Plus || 0 },
+          { label: 'A2', count: gates.a2 || 0 },
+          { label: 'A2+', count: gates.a2Plus || 0 },
+          { label: 'B1', count: gates.b1 || 0 },
+        ])}
+      </section>
+    </div>
+    <section class="panel">
+      <h2>Questions</h2>
+      <p class="chart-note dim">2 = ผ่าน · 1 = บางส่วน · 0 = ไม่ผ่าน · skip / uneval ไม่นับเข้า avg</p>
+      ${table(
+        ['Q', 'Prompt', 'Asked', '2', '1', '0', 'Skip', 'Uneval', 'Avg'],
+        questionRows,
+      )}
+    </section>
+    <section class="panel">
+      <h2>Recent 40</h2>
+      ${table(
+        ['User', 'Band', 'Stop', 'Source', 'Start node', 'Score', 'When', ''],
+        recentRows,
+      )}
+    </section>
+  `;
+}
+
+function genderAgeMatrixTable(matrix, ageKeys) {
+  if (!matrix) {
+    return '<p class="empty">Need API deploy for gender × age</p>';
+  }
+  const rows = matrix || [];
+  const cols = ageKeys || [];
+  if (!rows.length || !cols.length) return '<p class="empty">No data</p>';
+
+  const body = rows
+    .map((r) => {
+      const cells = cols.map((age) => {
+        const n = r.ages?.[age] ?? 0;
+        const pct = r.total > 0 ? Math.round((n / r.total) * 1000) / 10 : 0;
+        return `<td title="${pct}% of ${surveyGenderLabel(r.gender)}">${fmt(n)}</td>`;
+      });
+      return `<tr><td><strong>${surveyGenderLabel(r.gender)}</strong></td>${cells.join(
+        '',
+      )}<td><strong>${fmt(r.total)}</strong></td></tr>`;
+    })
+    .join('');
+
+  const colTotals = cols.map((age) =>
+    rows.reduce((s, r) => s + (r.ages?.[age] ?? 0), 0),
+  );
+  const grand = rows.reduce((s, r) => s + (r.total || 0), 0);
+  const footer = `<tr class="total-row"><td><strong>Total</strong></td>${colTotals
+    .map((n) => `<td><strong>${fmt(n)}</strong></td>`)
+    .join('')}<td><strong>${fmt(grand)}</strong></td></tr>`;
+
+  return `<div class="table-wrap"><table class="data-table">
+    <thead><tr><th>Gender</th>${cols
+      .map((age) => `<th>${surveyAgeLabel(age)}</th>`)
+      .join('')}<th>Total</th></tr></thead>
+    <tbody>${body}</tbody>
+    <tfoot>${footer}</tfoot>
+  </table></div>`;
+}
+
+const AVATAR_LABELS = {
+  bogy: 'Bogy',
+  nana: 'Nana',
+  kenji: 'Kenji',
+  sky: 'Sky',
+  ray: 'Ray',
+  linda: 'Linda',
+  captain_banana: 'Captain Banana',
+  unset: 'ยังไม่เลือก',
+};
+
+function avatarLabel(id) {
+  return AVATAR_LABELS[id] || id;
+}
+
+function sourceLevelMatrixTable(matrix, levelKeys, hideUnknown) {
+  if (!matrix) {
+    return '<p class="empty">Need API deploy for source × level</p>';
+  }
+  const rows = (matrix || []).filter(
+    (r) => !(hideUnknown && r.source === 'unknown'),
+  );
+  const cols = (levelKeys || []).filter(
+    (l) => !(hideUnknown && l === 'unknown'),
+  );
+  if (!rows.length || !cols.length) return '<p class="empty">No data</p>';
+
+  const body = rows
+    .map((r) => {
+      const cells = cols.map((l) => {
+        const n = r.levels?.[l] ?? 0;
+        const pct =
+          r.total > 0 ? Math.round((n / r.total) * 1000) / 10 : 0;
+        return `<td title="${pct}% of ${r.source}">${fmt(n)}</td>`;
+      });
+      return `<tr><td><strong>${r.source}</strong></td>${cells.join(
+        '',
+      )}<td><strong>${fmt(r.total)}</strong></td></tr>`;
+    })
+    .join('');
+
+  const colTotals = cols.map((l) =>
+    rows.reduce((s, r) => s + (r.levels?.[l] ?? 0), 0),
+  );
+  const grand = rows.reduce((s, r) => s + (r.total || 0), 0);
+  const footer = `<tr class="total-row"><td><strong>Total</strong></td>${colTotals
+    .map((n) => `<td><strong>${fmt(n)}</strong></td>`)
+    .join('')}<td><strong>${fmt(grand)}</strong></td></tr>`;
+
+  return `<div class="table-scroll"><table class="data">
+    <thead><tr><th>Source</th>${cols
+      .map((l) => `<th>${l}</th>`)
+      .join('')}<th>Total</th></tr></thead>
+    <tbody>${body}${footer}</tbody>
+  </table></div>`;
+}
+
+function sourcesTrendTable(rows, sourceCols, hideUnknown) {
+  const cols = sourceCols.length
+    ? sourceCols
+    : [
+        ...new Set(
+          rows.flatMap((r) =>
+            Object.keys(r.sources || {}).filter(
+              (s) => !(hideUnknown && s === 'unknown'),
+            ),
+          ),
+        ),
+      ];
+  if (!rows.length) return '<p class="empty">No data</p>';
+  const body = rows
+    .map((r) => {
+      const cells = cols.map((c) => fmt(r.sources?.[c] ?? 0));
+      let total = 0;
+      for (const c of cols) total += r.sources?.[c] ?? 0;
+      return `<tr><td>${r.period}</td>${cells
+        .map((c) => `<td>${c}</td>`)
+        .join('')}<td><strong>${fmt(total)}</strong></td></tr>`;
+    })
+    .join('');
+  return `<div class="table-scroll"><table class="data">
+    <thead><tr><th>${rows[0]?.period?.length === 10 ? 'Day' : 'Week start'}</th>${cols
+      .map((c) => `<th>${c}</th>`)
+      .join('')}<th>Total</th></tr></thead>
+    <tbody>${body}</tbody>
+  </table></div>`;
+}
+
+const VIDEO_MODES = [
+  ['all', 'All'],
+  ['watch', 'Watch'],
+  ['dictation', 'Dictation'],
+  ['shadowing', 'Shadowing'],
+];
+
+/** Videos: which clips get played most, per mode — plays, players, played to the end. */
+async function renderVideos() {
+  let data;
+  try {
+    data = await apiGet('/admin/clips/top');
+  } catch (err) {
+    return `<section class="panel"><h2>Videos</h2><p class="empty">Couldn’t load — needs the API deploy with /admin/clips/top (${escapeHtml(err.message || err)})</p></section>`;
+  }
+  const mode = VIDEO_MODES.some(([id]) => id === state.videosMode)
+    ? state.videosMode
+    : 'all';
+  const clips = data.clips || [];
+  const statOf = (c) =>
+    mode === 'all'
+      ? {
+          plays: c.totalPlays || 0,
+          completed: c.totalCompleted || 0,
+          players: null,
+        }
+      : c.byMode?.[mode] || { plays: 0, players: 0, completed: 0 };
+  const rows = clips
+    .map((c) => ({ c, s: statOf(c) }))
+    .filter((r) => r.s.plays > 0)
+    .sort((a, b) => b.s.plays - a.s.plays);
+  const sum = (k) => rows.reduce((a, r) => a + (r.s[k] || 0), 0);
+  const plays = sum('plays');
+  const completed = sum('completed');
+  const pct = (done, all) => (all > 0 ? `${Math.round((done * 100) / all)}%` : '—');
+  const seg = `<div class="seg">${VIDEO_MODES.map(
+    ([id, label]) =>
+      `<button type="button" class="seg-btn ${mode === id ? 'active' : ''}" data-videos-mode="${id}">${label}</button>`,
+  ).join('')}</div>`;
+  const byModeCell = (c, m) => {
+    const s = c.byMode?.[m] || { plays: 0, completed: 0 };
+    return s.plays ? `${fmt(s.plays)} <span class="dim">/ ${fmt(s.completed)} ✓</span>` : '<span class="dim">—</span>';
+  };
+  const headers =
+    mode === 'all'
+      ? ['#', 'Clip', 'Level', 'Plays', 'Finished', 'Finish %', 'Watch', 'Dictation', 'Shadowing']
+      : ['#', 'Clip', 'Level', 'Plays', 'Players', 'Finished', 'Finish %'];
+  const body = rows.map(({ c, s }, i) => {
+    const title = `${escapeHtml(c.title)}${c.titleTh ? `<br><span class="dim">${escapeHtml(c.titleTh)}</span>` : ''}${c.status !== 'published' ? ' <span class="dim">(draft)</span>' : ''}`;
+    return mode === 'all'
+      ? [
+          i + 1,
+          title,
+          escapeHtml(c.level),
+          fmt(s.plays),
+          fmt(s.completed),
+          pct(s.completed, s.plays),
+          byModeCell(c, 'watch'),
+          byModeCell(c, 'dictation'),
+          byModeCell(c, 'shadowing'),
+        ]
+      : [
+          i + 1,
+          title,
+          escapeHtml(c.level),
+          fmt(s.plays),
+          fmt(s.players),
+          fmt(s.completed),
+          pct(s.completed, s.plays),
+        ];
+  });
+  return `
+    ${seg}
+    <div class="kpi-row">
+      ${kpiCard('Clips played', fmt(rows.length), null)}
+      ${kpiCard('Plays', fmt(plays), null)}
+      ${kpiCard('Played to the end', fmt(completed), null, pct(completed, plays))}
+    </div>
+    <section class="panel">
+      <h2>Most played clips · ${VIDEO_MODES.find(([id]) => id === mode)[1]}</h2>
+      <p class="chart-note dim">Plays = mode opened on a clip page (one per visit; locked practice counts once unlocked). Finished = Watch played past the last line · Dictation / Shadowing reached the summary. Data starts from the API deploy with ClipSession.</p>
+      ${table(headers, body)}
+    </section>
+  `;
+}
+
+async function renderRetention() {
+  const data = await apiGet('/admin/metrics/content');
+  const r = data.retention || {};
+  // Videos: sessions per mode (separate endpoint; empty until the API is deployed).
+  let videoRows = [];
+  try {
+    const v = await apiGet('/admin/clips/session-mix');
+    videoRows = (v.rows || []).map((row) => ({ ...row, source: 'clip_session' }));
+  } catch (_) {
+    videoRows = [];
+  }
+  const mix = [...(r.sessionMix || []), ...videoRows];
+  return `
+    <div class="kpi-row">
+      ${kpiCard('Active learners (7d)', fmt(r.activeLearners7d), null)}
+      ${kpiCard('Daily Speak touched', fmt(r.dailySpeakTouchedUsers), null)}
+    </div>
+    <div class="grid-2">
+      <section class="panel">
+        <h2>Current streak</h2>
+        <p class="chart-note dim">Users with streakDays &gt; 0 right now</p>
+        ${barChart(
+          (r.streakBuckets || []).map((b) => ({
+            label: b.label,
+            count: b.current,
+          })),
+        )}
+      </section>
+      <section class="panel">
+        <h2>Longest streak (all-time)</h2>
+        <p class="chart-note dim">Includes users whose streak later broke (bucket 14–29 covers 20)</p>
+        ${barChart(
+          (r.streakBuckets || []).map((b) => ({
+            label: b.label,
+            count: b.longest,
+          })),
+        )}
+      </section>
+    </div>
+    <section class="panel">
+      <h2>Session volume by type</h2>
+      <p class="chart-note dim">Lessons/missions/free talk = UserSession. Daily Speak = reward claims. Say It / Explain It = banana starts. Emoji Speak / Word Cards = play pings (free hub included; older data may only show charged foundation starts). Videos = one per mode opened on a clip page (watch / dictation / shadowing; locked practice counts only once unlocked). Players = unique users in the selected range.</p>
+      ${table(
+        ['Type', 'Sessions', 'Players', 'Source'],
+        mix.map((s) => [
+          s.sessionType,
+          fmt(s.count),
+          fmt(s.users ?? 0),
+          s.source === 'clip_session'
+            ? 'clip page'
+            : s.source === 'economy_start'
+            ? s.sessionType === 'daily_speak'
+              ? 'daily reward'
+              : s.sessionType === 'emoji_speak' ||
+                  s.sessionType === 'word_cards'
+                ? 'play ping'
+                : 'minigame start'
+            : 'session',
+        ]),
+      )}
+    </section>
+  `;
+}
+
+async function renderContent() {
+  const data = await apiGet('/admin/metrics/content');
+  const hasCourses = Boolean(data.courses);
+  const view = CONTENT_COURSE_IDS.includes(state.contentCourse)
+    ? state.contentCourse
+    : 'all';
+  const summary = data.feedbackSummary;
+  const courseKpis = {
+    ...(data.courses || {}),
+    foundation: mergeCourseSlices(
+      data.courses?.foundation,
+      data.courses?.basic,
+    ),
+  };
+
+  const seg = `<div class="seg">
+      ${['all', ...CONTENT_COURSE_IDS]
+        .map(
+          (id) =>
+            `<button type="button" class="seg-btn ${view === id ? 'active' : ''}" data-content-course="${id}">${courseLabel(id)}</button>`,
+        )
+        .join('')}
+    </div>`;
+
+  const kpiRow = hasCourses
+    ? `<div class="kpi-row">${
+        view === 'all'
+          ? CONTENT_COURSE_IDS.map((id) => courseKpiCard(id, courseKpis[id])).join('')
+          : courseKpiCard(view, courseKpis[view])
+      }</div>`
+    : `<p class="chart-note dim">แยกคอร์สยังใช้ข้อมูล API ชุดเก่า — ตารางด้านล่างยังเป็น Top รวมทุกคอร์ส จนกว่าจะ deploy API</p>`;
+
+  const starBars = summary?.byStars
+    ? barChart(
+        summary.byStars.map((b) => ({
+          label: `${b.stars}★`,
+          count: b.count,
+        })),
+      )
+    : '';
+
+  let body = '';
+  if (!hasCourses && view !== 'all') {
+    body = `<section class="panel"><h2>${courseLabel(view)}</h2><p class="empty">Need API deploy เพื่อแยกคอร์สนี้ — กด All จะเห็นตารางรวมแบบเดิม</p></section>`;
+  } else if (view === 'all' && hasCourses) {
+    body = CONTENT_COURSE_IDS.map((id) => {
+      const slice = courseKpis[id] || {};
+      return `<section class="course-block">
+        <div class="panel-head">
+          <h2>${courseLabel(id)}</h2>
+          <p class="chart-note dim">${fmt(slice.completions)} completions · ${fmt(slice.ratings)} ratings · ${fmt(slice.withFeedback)} comments</p>
+        </div>
+        ${feedbackListHtml(slice.writtenFeedback, 'No written comments')}
+        ${lessonTablesHtml(slice.topLessons, slice.bottomLessons)}
+        ${missionTablesHtml(slice.topMissions, slice.lowRatedLessons)}
+      </section>`;
+    }).join('');
+  } else {
+    const slice =
+      view !== 'all' && courseKpis[view] ? courseKpis[view] : null;
+    const topLessons = slice ? slice.topLessons : data.topLessons || [];
+    const bottomLessons = slice ? slice.bottomLessons : data.bottomLessons || [];
+    const topMissions = slice ? slice.topMissions : data.topMissions || [];
+    const lowRated = slice ? slice.lowRatedLessons : data.lowRatedLessons || [];
+    const feedback = slice?.writtenFeedback
+      ? slice.writtenFeedback
+      : view === 'all'
+        ? data.writtenFeedback || []
+        : (data.writtenFeedback || []).filter((row) => row.course === view);
+    body = `
+      ${stageScoresHtml(data.stageScores, view)}
+      <section class="panel">
+        <h2>Written rating feedback</h2>
+        <p class="chart-note dim">ข้อความที่คนพิมพ์ตอนให้ดาว (ปกติเมื่อต่ำกว่า 5★) · ล่าสุด 80 รายการ</p>
+        ${starBars}
+        ${feedbackListHtml(
+          feedback,
+          hasCourses || data.writtenFeedback
+            ? 'No written comments in this range'
+            : 'Need API deploy for written feedback',
+        )}
+      </section>
+      ${lessonTablesHtml(topLessons, bottomLessons)}
+      ${missionTablesHtml(topMissions, lowRated)}
+    `;
+  }
+
+  if (view === 'all' && hasCourses) {
+    body = `
+      ${stageScoresHtml(data.stageScores, 'all')}
+      <section class="panel">
+        <h2>Written rating feedback</h2>
+        <p class="chart-note dim">ข้อความที่คนพิมพ์ตอนให้ดาว (ปกติเมื่อต่ำกว่า 5★) · รวมทุกคอร์ส ล่าสุด 80 รายการ</p>
+        ${starBars}
+        ${feedbackListHtml(
+          data.writtenFeedback || [],
+          'No written comments in this range',
+        )}
+      </section>
+      ${body}
+    `;
+  }
+
+  return `
+    <div class="panel-head content-head">
+      <div>
+        <h2 class="page-title">Content</h2>
+        <p class="chart-note dim">All โชว์ทุกคอร์ส · Foundation = path พื้นฐาน · Adventure = English Adventure · Minigames = Say It / Explain It / Emoji Speak</p>
+      </div>
+      ${seg}
+    </div>
+    ${kpiRow}
+    ${body}
+  `;
+}
+
+async function renderEconomy() {
+  const data = await apiGet('/admin/metrics/economy');
+  const b = data.bananas;
+  const i = data.iap;
+  return `
+    <p class="chart-note dim">Revenue counts banana packs, store subscriptions (RevenueCat), and paid Beam founder presale in the date range. Not cut by Onboarded / App open / Source. Banana spend still uses Filters. Admin comps stay out.</p>
+    <div class="kpi-row">
+      ${kpiCard('Bananas in', fmt(b.in), null)}
+      ${kpiCard('Bananas out', fmt(b.out), null)}
+      ${kpiCard('Net', fmt(b.net), null)}
+      ${kpiCard('Est. revenue', fmtThb(i.estRevenueThb), null, `${fmt(i.packs ?? 0)} packs + ${fmt(i.subscriptions ?? 0)} subs + ${fmt(i.beam ?? 0)} beam`)}
+      ${kpiCard('Buyers', fmt(i.buyerCount), null)}
+      ${kpiCard('ARPU (buyers)', fmtThb(i.arpu), null)}
+      ${kpiCard('Repeat rate', `${i.repeatRate}%`, null)}
+    </div>
+    <div class="grid-2">
+      <section class="panel">
+        <h2>Spend mix (bananas out)</h2>
+        ${barChart(
+          (b.spendMix || []).map((s) => ({
+            label: s.source.replace(/_start$/, ''),
+            count: s.bananas,
+          })),
+        )}
+      </section>
+      <section class="panel">
+        <h2>IAP by product</h2>
+        ${table(
+          ['Product', 'Buys', 'Est. ฿', 'Bananas'],
+          (i.byProduct || []).map((p) => [
+            p.productId,
+            fmt(p.count),
+            fmt(p.thb),
+            fmt(p.bananas),
+          ]),
+        )}
+      </section>
+    </div>
+    <div class="grid-2">
+      <section class="panel">
+        <h2>Banana flows by source</h2>
+        ${table(
+          ['Source', 'In', 'Out', 'Net'],
+          (b.bySource || [])
+            .slice(0, 20)
+            .map((s) => [s.source, fmt(s.in), fmt(s.out), fmt(s.net)]),
+        )}
+      </section>
+      <section class="panel">
+        <h2>IAP by platform</h2>
+        ${donutChart(
+          (i.byPlatform || []).map((p) => ({
+            label: String(p.platform || 'unknown').toLowerCase(),
+            count: p.count,
+          })),
+        )}
+      </section>
+    </div>
+  `;
+}
+
+const REFERRAL_SOURCE_LABELS = {
+  play_referrer: 'Play install referrer',
+  clipboard: 'iOS clipboard',
+  link: 'App / Universal link',
+  manual: 'Typed manually',
+};
+
+const REFERRAL_STATUS_LABELS = {
+  pending: 'Pending',
+  rewarded: 'Rewarded',
+  capped: 'Capped',
+};
+
+const INVITE_COUPON_LABELS = {
+  active: 'Coupon active',
+  used: 'Coupon used',
+  expired: 'Coupon expired',
+  none: '—',
+};
+
+function referralStatusCell(r, program) {
+  if (program === 'invite_v2') {
+    if (r.status === 'rewarded') return 'Pro days granted';
+    if (r.status === 'capped') return 'Clawed back';
+    if (r.inviteePurchasedAt) return 'Purchased';
+    return INVITE_COUPON_LABELS[r.couponState] || 'Waiting purchase';
+  }
+  const label = REFERRAL_STATUS_LABELS[r.status] || escapeHtml(r.status);
+  if (r.status === 'pending') {
+    return `${label}<div class="cell-id">${r.progress}/${r.requiredNodes} nodes</div>`;
+  }
+  return label;
+}
+
+function fmtDateTime(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString('en-GB', {
+    timeZone: 'Asia/Bangkok',
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function inviteProgramTabs() {
+  const prog = state.inviteProgram === 'banana_v1' ? 'banana_v1' : 'invite_v2';
+  return `<div class="seg">
+    <button type="button" class="chip ${prog === 'invite_v2' ? 'active' : ''}" data-invite-program="invite_v2">Invite V2 (buy)</button>
+    <button type="button" class="chip ${prog === 'banana_v1' ? 'active' : ''}" data-invite-program="banana_v1">Banana V1 (legacy)</button>
+  </div>`;
+}
+
+async function renderInvite() {
+  const program = state.inviteProgram === 'banana_v1' ? 'banana_v1' : 'invite_v2';
+  const data = await apiGet('/admin/metrics/referrals', { program });
+  return program === 'invite_v2'
+    ? renderInviteV2(data)
+    : renderInviteV1(data);
+}
+
+function renderInviteV2(data) {
+  const k = data.kpis;
+  const a = data.allTime;
+  const daily = data.daily || [];
+  return `
+    ${inviteProgramTabs()}
+    <p class="chart-note dim">Invite V2 — friend claims code → 10% coupon → buys Pro/Pro Max → referrer gets Pro ${fmt(k.referrerRewardDays)} days. Filters above do not apply.</p>
+    <div class="kpi-row">
+      ${kpiCard('Code claims', fmt(k.claims), false, `${fmt(k.activeReferrers)} referrers`)}
+      ${kpiCard('Purchased (cohort)', fmt(k.purchased), false, k.purchaseRate != null ? `${k.purchaseRate}% of claims` : '—')}
+      ${kpiCard('Purchases in range', fmt(k.purchasedInRange), false)}
+      ${kpiCard('Pro rewards in range', fmt(k.rewardedInRange), false, `${fmt(k.clawedInRange)} clawed back`)}
+      ${kpiCard('Pro days (cohort)', fmt(k.referrerProDays), false, `${fmt(k.couponPercent)}% coupon`)}
+      ${kpiCard('Codes issued', fmt(k.codesIssued), false, 'all time')}
+    </div>
+    <div class="kpi-row">
+      ${kpiCard('Coupons active', fmt(k.couponActive), false, 'all time')}
+      ${kpiCard('Coupons used', fmt(k.couponUsed), false, 'all time')}
+      ${kpiCard('Coupons expired', fmt(k.couponExpired), false, 'all time')}
+    </div>
+    <div class="grid-2">
+      <section class="panel">
+        <h2>Daily code claims</h2>
+        ${sparkline(daily.map((d) => ({ day: d.day, value: d.claims })))}
+      </section>
+      <section class="panel">
+        <h2>Daily purchases</h2>
+        ${sparkline(daily.map((d) => ({ day: d.day, value: d.purchased })), '#91CBFA')}
+      </section>
+    </div>
+    <div class="grid-2">
+      <section class="panel">
+        <h2>Daily Pro rewards</h2>
+        ${sparkline(daily.map((d) => ({ day: d.day, value: d.rewarded })), '#3ddc84')}
+      </section>
+      <section class="panel">
+        <h2>Status (all time)</h2>
+        ${donutChart([
+          { label: 'Waiting', count: a.pending, color: '#d4a017' },
+          { label: 'Pro granted', count: a.rewarded, color: '#3ddc84' },
+          { label: 'Clawed back', count: a.capped, color: '#b0a48f' },
+        ])}
+      </section>
+    </div>
+    <section class="panel">
+      <h2>Claims by attribution source</h2>
+      ${table(
+        ['Source', 'Claims', 'Rewarded', 'Clawed', 'Reward %'],
+        (data.bySource || []).map((s) => [
+          REFERRAL_SOURCE_LABELS[s.source] || escapeHtml(s.source),
+          fmt(s.claims),
+          fmt(s.rewarded),
+          fmt(s.capped),
+          s.claims ? `${Math.round((s.rewarded / s.claims) * 1000) / 10}%` : '—',
+        ]),
+      )}
+    </section>
+    <section class="panel">
+      <h2>Top referrers</h2>
+      ${table(
+        ['Referrer', 'Code', 'Claims', 'Rewarded', 'Clawed', 'Pro days'],
+        (data.topReferrers || []).map((r) => [
+          userProfileCell(r),
+          `<code>${escapeHtml(r.code)}</code>`,
+          fmt(r.claims),
+          fmt(r.rewarded),
+          fmt(r.capped),
+          fmt(r.proDaysEarned ?? r.rewarded * 30),
+        ]),
+      )}
+    </section>
+    <section class="panel">
+      <h2>Recent claims</h2>
+      ${table(
+        ['Claimed', 'Invitee', 'Referrer', 'Source', 'Status', 'Purchased', 'Rewarded'],
+        (data.recent || []).map((r) => [
+          fmtDateTime(r.createdAt),
+          userProfileCell(r.invitee),
+          userProfileCell(r.referrer),
+          REFERRAL_SOURCE_LABELS[r.source] || escapeHtml(r.source),
+          referralStatusCell(r, 'invite_v2'),
+          fmtDateTime(r.inviteePurchasedAt),
+          fmtDateTime(r.qualifiedAt),
+        ]),
+      )}
+    </section>
+  `;
+}
+
+function renderInviteV1(data) {
+  const k = data.kpis;
+  const a = data.allTime;
+  const daily = data.daily || [];
+  return `
+    ${inviteProgramTabs()}
+    <p class="chart-note dim">Banana V1 (legacy) — claims = friends who entered a code; qualified = that cohort reaching 3 nodes (rewarded or capped). Filters above do not apply.</p>
+    <div class="kpi-row">
+      ${kpiCard('Code claims', fmt(k.claims), false, `${fmt(k.activeReferrers)} referrers`)}
+      ${kpiCard('Qualified (cohort)', fmt(k.qualified), false, k.qualifyRate != null ? `${k.qualifyRate}% of claims` : '—')}
+      ${kpiCard('Rewarded in range', fmt(k.rewardedInRange), false, `${fmt(k.cappedInRange)} capped`)}
+      ${kpiCard('Bananas → referrers', fmt(k.referrerBananas), false)}
+      ${kpiCard('Bananas → invitees', fmt(k.inviteeBananas), false)}
+      ${kpiCard('Codes issued', fmt(k.codesIssued), false, 'all time')}
+    </div>
+    <div class="grid-2">
+      <section class="panel">
+        <h2>Daily code claims</h2>
+        ${sparkline(daily.map((d) => ({ day: d.day, value: d.claims })))}
+      </section>
+      <section class="panel">
+        <h2>Daily referrer rewards</h2>
+        ${sparkline(daily.map((d) => ({ day: d.day, value: d.rewarded })), '#3ddc84')}
+      </section>
+    </div>
+    <div class="grid-2">
+      <section class="panel">
+        <h2>Claims by attribution source</h2>
+        ${table(
+          ['Source', 'Claims', 'Rewarded', 'Capped', 'Qualify %'],
+          (data.bySource || []).map((s) => [
+            REFERRAL_SOURCE_LABELS[s.source] || escapeHtml(s.source),
+            fmt(s.claims),
+            fmt(s.rewarded),
+            fmt(s.capped),
+            s.claims ? `${Math.round(((s.rewarded + s.capped) / s.claims) * 1000) / 10}%` : '—',
+          ]),
+        )}
+      </section>
+      <section class="panel">
+        <h2>Status (all time)</h2>
+        ${donutChart([
+          { label: 'Pending', count: a.pending, color: '#d4a017' },
+          { label: 'Rewarded', count: a.rewarded, color: '#3ddc84' },
+          { label: 'Capped', count: a.capped, color: '#b0a48f' },
+        ])}
+      </section>
+    </div>
+    <section class="panel">
+      <h2>Top referrers</h2>
+      ${table(
+        ['Referrer', 'Code', 'Claims', 'Rewarded', 'Capped', 'Bananas earned'],
+        (data.topReferrers || []).map((r) => [
+          userProfileCell(r),
+          `<code>${escapeHtml(r.code)}</code>`,
+          fmt(r.claims),
+          fmt(r.rewarded),
+          fmt(r.capped),
+          fmt(r.rewarded * 10),
+        ]),
+      )}
+    </section>
+    <section class="panel">
+      <h2>Recent claims</h2>
+      ${table(
+        ['Claimed', 'Invitee', 'Referrer', 'Source', 'Status', 'Qualified'],
+        (data.recent || []).map((r) => [
+          fmtDateTime(r.createdAt),
+          userProfileCell(r.invitee),
+          userProfileCell(r.referrer),
+          REFERRAL_SOURCE_LABELS[r.source] || escapeHtml(r.source),
+          referralStatusCell(r, 'banana_v1'),
+          fmtDateTime(r.qualifiedAt),
+        ]),
+      )}
+    </section>
+  `;
+}
+
+function userLabelCell(u) {
+  const name = escapeHtml(u.displayName || u.email || 'Guest');
+  const sub = u.displayName && u.email
+    ? escapeHtml(u.email)
+    : escapeHtml(String(u.anonymousId || '').slice(0, 8));
+  return `${name}${sub ? `<div class="cell-id">${sub}</div>` : ''}`;
+}
+
+const AVATAR_IDS = new Set(['bogy', 'nana', 'sunny', 'zig', 'bloo', 'kenji', 'sky', 'ray', 'linda', 'captain_banana']);
+const GENDER_LABELS = { female: 'Female', male: 'Male', prefer_not_say: 'Not say' };
+const AGE_LABELS = { under_18: '<18', '18_24': '18–24', '25_34': '25–34', '35_44': '35–44', '45_plus': '45+' };
+
+function genderAgeCells(u) {
+  return `<td>${escapeHtml(GENDER_LABELS[u?.gender] || '—')}</td>
+      <td>${escapeHtml(AGE_LABELS[u?.ageRange] || '—')}</td>`;
+}
+const SOURCE_LABELS = {
+  tiktok: 'TikTok',
+  facebook: 'Facebook',
+  friend_line: 'Friend / LINE',
+  google: 'Google',
+  app_store: 'App Store',
+  other: 'Other',
+  skipped: 'Skipped',
+};
+
+function communityAdminButton(userId, enabled) {
+  // Legacy DB flag — Live Talk create/book now uses Official Host level instead.
+  return `<button type="button" class="btn ghost" data-community-admin="${escapeHtml(userId)}" data-enabled="${enabled ? '1' : '0'}">${enabled ? 'Legacy communityAdmin ✓' : 'ตั้ง legacy communityAdmin'}</button>`;
+}
+
+function userProfileCell(u) {
+  const id = AVATAR_IDS.has(u.avatarId) ? u.avatarId : 'bogy';
+  return `<div class="user-profile"><img class="user-avatar" src="./avatars/${id}.png" alt="" loading="lazy"><div>${userLabelCell(u)}</div></div>`;
+}
+
+function userBioCell(u) {
+  const level = u.englishLevel ? escapeHtml(u.englishLevel) : '';
+  const memories = Array.isArray(u.memories) ? u.memories.filter(Boolean) : [];
+  if (!level && !memories.length) return '—';
+  const full = memories.map((m) => `• ${m}`).join('\n');
+  const preview = memories.slice(0, 2).map((m) => escapeHtml(m)).join(' · ');
+  return `<div class="user-bio" title="${escapeHtml(full)}">${level ? `<span class="bio-level">${level}</span>` : ''}${preview ? `<div class="cell-id">${preview}${memories.length > 2 ? ` +${memories.length - 2}` : ''}</div>` : ''}</div>`;
+}
+
+function lastOnlineDays(iso) {
+  if (!iso) return null;
+  const open = new Date(iso);
+  if (Number.isNaN(open.getTime())) return null;
+  const now = new Date();
+  const a = Date.UTC(open.getUTCFullYear(), open.getUTCMonth(), open.getUTCDate());
+  const b = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  return Math.round((b - a) / 86_400_000);
+}
+
+function lastOnlineLabel(iso) {
+  const days = lastOnlineDays(iso);
+  if (days == null) return '—';
+  if (days <= 0) return 'today';
+  if (days === 1) return '1 day ago';
+  return `${days} days ago`;
+}
+
+function usersSortHeader(key, label, numeric = false) {
+  const active = state.usersSortKey === key;
+  const arrow = active ? (state.usersSortDir === 'asc' ? ' ↑' : ' ↓') : '';
+  return `<th class="${numeric ? 'num ' : ''}sortable${active ? ' sorted' : ''}" data-users-sort="${key}">${label}${arrow}</th>`;
+}
+
+function sortUserRows(rows) {
+  const key = state.usersSortKey;
+  const dir = state.usersSortDir === 'asc' ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    if (key === 'user') {
+      const an = String(a.displayName || a.email || a.anonymousId || '');
+      const bn = String(b.displayName || b.email || b.anonymousId || '');
+      return dir * an.localeCompare(bn, undefined, { sensitivity: 'base' });
+    }
+    if (key === 'lastOnline') {
+      const at = a.lastAppOpenDate ? Date.parse(a.lastAppOpenDate) : null;
+      const bt = b.lastAppOpenDate ? Date.parse(b.lastAppOpenDate) : null;
+      if (at == null && bt == null) return 0;
+      if (at == null) return 1;
+      if (bt == null) return -1;
+      return dir * (at - bt);
+    }
+    const av = Number(a[key] ?? 0);
+    const bv = Number(b[key] ?? 0);
+    return dir * (av - bv);
+  });
+}
+
+async function renderUsers() {
+  const data = await apiGet('/admin/metrics/users');
+  const rows = sortUserRows(data.users || []);
+  const hoursFmt = { minimumFractionDigits: 1, maximumFractionDigits: 1 };
+  const body = rows.length
+    ? `<div class="table-scroll table-scroll-tall"><table class="data">
+    <thead><tr>
+      <th class="num">#</th>
+      ${usersSortHeader('user', 'User')}
+      <th>Status</th>
+      ${usersSortHeader('xp', 'XP', true)}
+      ${usersSortHeader('bananas', 'Bananas', true)}
+      ${usersSortHeader('perfectStars', 'Perfect ★', true)}
+      ${usersSortHeader('gems', 'Gems', true)}
+      ${usersSortHeader('hours', 'Hours', true)}
+      ${usersSortHeader('sessions', 'Sessions', true)}
+      ${usersSortHeader('spoken', 'Spoken', true)}
+      ${usersSortHeader('longestStreakDays', 'Longest streak', true)}
+      ${usersSortHeader('lastOnline', 'Last online', true)}
+      <th></th>
+      <th>Gender</th>
+      <th>Age</th>
+      <th>Level Test</th>
+      <th>Source</th>
+      <th>Bio</th>
+    </tr></thead>
+    <tbody>${rows
+      .map(
+        (u, i) => `<tr class="row-link" data-open-ledger="${escapeHtml(u.userId)}" title="Open ledger">
+      <td class="num">${fmt(i + 1)}</td>
+      <td>${userProfileCell(u)}</td>
+      <td>${subscriptionCell(u)}</td>
+      <td class="num">${fmt(u.xp)}</td>
+      <td class="num">${fmt(u.bananas)}</td>
+      <td class="num">${fmt(u.perfectStars)}</td>
+      <td class="num">${fmt(u.gems)}</td>
+      <td class="num">${fmt(u.hours, hoursFmt)}</td>
+      <td class="num">${fmt(u.sessions)}</td>
+      <td class="num">${fmt(u.spoken)}</td>
+      <td class="num">${fmt(u.longestStreakDays)}</td>
+      <td class="num" title="${escapeHtml(u.lastAppOpenDate || '')}">${lastOnlineLabel(u.lastAppOpenDate)}</td>
+      <td><button type="button" class="btn ghost" data-open-user-info="${escapeHtml(u.userId)}">ข้อมูล</button> <button type="button" class="btn ghost" data-grant-user="${escapeHtml(u.userId)}" data-grant-label="${escapeHtml(u.displayName || u.email || u.userId)}">ให้สิทธิ์</button></td>
+      <td>${escapeHtml(GENDER_LABELS[u.gender] || '—')}</td>
+      <td>${escapeHtml(AGE_LABELS[u.ageRange] || '—')}</td>
+      <td>${escapeHtml(u.placementResult || '—')}</td>
+      <td>${escapeHtml(SOURCE_LABELS[u.acquisitionSource] || u.acquisitionSource || '—')}</td>
+      <td>${userBioCell(u)}</td>
+    </tr>`,
+      )
+      .join('')}</tbody>
+  </table></div>`
+    : '<p class="empty">No rows</p>';
+
+  return `
+    ${grantPanel()}
+    <p class="chart-note dim">Top 100 by lifetime XP (date range ignored; Filters still apply). Click a header to sort this list. Spoken = new spoken turns only (lessons + minigames). Sessions = completed sessions. Last online uses last app-open date. Click a row to open Ledger.</p>
+    <section class="panel">
+      <h2>Top 100 learners</h2>
+      ${body}
+    </section>
+  `;
+}
+
+function subscriptionCell(u) {
+  const tier = u.subscriptionTier || 'FREE';
+  const status = u.subscriptionStatus
+    || (tier !== 'FREE' && u.subscriptionExpiresAt && new Date(u.subscriptionExpiresAt) > new Date()
+      ? 'active'
+      : tier !== 'FREE'
+        ? 'expired'
+        : 'free');
+  const admin = u.communityAdmin
+    ? '<span class="sub-status community">Community Admin</span>'
+    : '';
+  if (status === 'free' || tier === 'FREE') {
+    return `<div class="status-badges"><span class="sub-status free">Free</span>${admin}</div>`;
+  }
+  const label = tier === 'PRO_MAX' ? 'Pro Max' : 'Pro';
+  const until = u.subscriptionExpiresAt
+    ? new Date(u.subscriptionExpiresAt).toLocaleDateString('en-GB', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+      })
+    : '';
+  const stateLabel = status === 'expired' ? 'Expired' : 'Active';
+  return `<div class="status-badges"><span class="sub-status ${status}">${escapeHtml(label)}</span>${admin}</div><div class="cell-id">${stateLabel}${until ? ` · ${escapeHtml(until)}` : ''}</div>`;
+}
+
+function defaultGrantExpiry() {
+  const date = new Date();
+  date.setFullYear(date.getFullYear() + 1);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function grantPanel() {
+  if (!state.grantUserId) return '';
+  return `<section class="panel">
+    <h2>ให้สิทธิ์ · ${escapeHtml(state.grantUserLabel)}</h2>
+    <form class="ledger-form" onsubmit="return false">
+      <label class="field">Tier
+        <select id="grant-tier">
+          <option value="PRO_MAX">Pro Max</option>
+          <option value="PRO">Pro</option>
+        </select>
+      </label>
+      <label class="field">หมดอายุ
+        <input id="grant-expires" type="datetime-local" value="${defaultGrantExpiry()}" />
+      </label>
+      <label class="field">Source
+        <select id="grant-source">
+          <option value="admin">admin</option>
+          <option value="founder_presale">founder_presale</option>
+        </select>
+      </label>
+      <label class="field">ราคา (บาท)
+        <input id="grant-price" type="number" min="0" step="1" placeholder="ว่างได้" />
+      </label>
+      <label class="field field-wide">หมายเหตุ
+        <input id="grant-note" type="text" maxlength="200" />
+      </label>
+      <div class="field-wide">
+        <button type="button" class="btn primary inline" data-grant-submit>บันทึก</button>
+        <button type="button" class="btn ghost" data-grant-cancel>ยกเลิก</button>
+      </div>
+    </form>
+  </section>`;
+}
+
+const LIVE_TALK_LEVEL_LABEL = {
+  none: 'none',
+  trainee: '🌱 Trainee',
+  host: '🎙️ Host',
+  official: '✅ Official',
+};
+
+function liveTalkLevelSelect(userId, current) {
+  const opts = ['none', 'trainee', 'host', 'official']
+    .map(
+      (level) =>
+        `<option value="${level}" ${level === current ? 'selected' : ''}>${LIVE_TALK_LEVEL_LABEL[level]}</option>`,
+    )
+    .join('');
+  return `<select id="host-level-${escapeHtml(userId)}" aria-label="Live Talk host level">${opts}</select>`;
+}
+
+async function renderLiveTalk() {
+  const data = await apiGet('/admin/live-talk/overview');
+  const k = data.kpis || {};
+  const hostRows = (data.hosts || [])
+    .map((h) => {
+      const when = h.hostLevelAt
+        ? new Date(h.hostLevelAt).toLocaleString('th-TH', {
+            timeZone: 'Asia/Bangkok',
+          })
+        : '—';
+      return `<tr>
+        <td><button type="button" class="btn ghost" data-open-user-info="${escapeHtml(h.userId)}">${escapeHtml(h.displayName)}</button></td>
+        <td class="dim">${escapeHtml(h.email || '—')}</td>
+        <td>${LIVE_TALK_LEVEL_LABEL[h.hostLevel] || escapeHtml(h.hostLevel)}</td>
+        <td class="dim">${escapeHtml(when)}</td>
+        <td class="nowrap">
+          ${liveTalkLevelSelect(h.userId, h.hostLevel)}
+          <button type="button" class="btn ghost" data-set-host-level="${escapeHtml(h.userId)}">ตั้ง</button>
+        </td>
+      </tr>`;
+    })
+    .join('');
+
+  const liveRows = (data.liveRooms || [])
+    .map((room) => {
+      const since = new Date(room.createdAt).toLocaleString('th-TH', {
+        timeZone: 'Asia/Bangkok',
+      });
+      return `<tr>
+        <td>${escapeHtml(room.title)}</td>
+        <td>${escapeHtml(room.host.displayName)} <span class="dim">${LIVE_TALK_LEVEL_LABEL[room.host.hostLevel] || ''}</span></td>
+        <td>${fmt(room.speakerCount)} / ${fmt(room.listenerCount)}</td>
+        <td class="dim">${escapeHtml(since)}</td>
+      </tr>`;
+    })
+    .join('');
+
+  const sessionRows = (data.upcomingSessions || [])
+    .map((s) => {
+      const start = new Date(s.startsAt).toLocaleString('th-TH', {
+        timeZone: 'Asia/Bangkok',
+        weekday: 'short',
+        day: 'numeric',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      return `<tr>
+        <td>${escapeHtml(start)}</td>
+        <td>${escapeHtml(s.title)} <span class="dim">${fmt(s.durationMin)} นาที</span></td>
+        <td>${escapeHtml(s.host.displayName)} <span class="dim">${escapeHtml(s.host.email || '')}</span></td>
+      </tr>`;
+    })
+    .join('');
+
+  const ratingRows = (data.recentRatings || [])
+    .map((r) => {
+      const when = new Date(r.createdAt).toLocaleString('th-TH', {
+        timeZone: 'Asia/Bangkok',
+      });
+      return `<tr>
+        <td>${r.rating === 'up' ? '👍' : '👎'}</td>
+        <td>${escapeHtml(r.room?.title || '—')}</td>
+        <td>${escapeHtml(r.user.displayName)}</td>
+        <td class="dim">${escapeHtml(r.feedback || '—')}</td>
+        <td class="dim">${escapeHtml(when)}</td>
+      </tr>`;
+    })
+    .join('');
+
+  return `
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Live Talk</h2>
+        <a class="btn ghost" href="/host/" target="_blank" rel="noopener">เปิดหน้า /host</a>
+      </div>
+        <p class="muted">สร้างห้อง = Host / Official · จองตาราง <code>/host</code> = Official เท่านั้น (ไม่ใช้ Community Admin แล้ว) · Google บัญชีเดียวกับในแอป หรือ ADMIN_EMAILS</p>
+      <div class="kpis">
+        ${kpiCard('Hosts', fmt(k.hosts), null, `${fmt(k.official)} official · ${fmt(k.host)} host · ${fmt(k.trainee)} trainee`)}
+        ${kpiCard('Live now', fmt(k.liveRooms), null, 'rooms open')}
+        ${kpiCard('Booked (14d)', fmt(k.upcomingSessions), null, 'scheduled sessions')}
+        ${kpiCard('Rooms 7d', fmt(k.roomsEnded7d), null, 'ended')}
+        ${kpiCard('👍 7d', fmt(k.ratingUp7d), null, `👎 ${fmt(k.ratingDown7d)}`)}
+      </div>
+    </section>
+    <div class="grid-2">
+      <section class="panel">
+        <div class="panel-head"><h2>Host roster</h2></div>
+        ${
+          hostRows
+            ? `<div class="table-wrap"><table class="table">
+          <thead><tr><th>Name</th><th>Email</th><th>Level</th><th>Since</th><th>Set</th></tr></thead>
+          <tbody>${hostRows}</tbody>
+        </table></div>`
+            : '<p class="muted">ยังไม่มี host — ตั้งระดับจาก User info หรือตารางนี้หลังมีคน accept trainee</p>'
+        }
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2>Live rooms</h2></div>
+        ${
+          liveRows
+            ? `<div class="table-wrap"><table class="table">
+          <thead><tr><th>Title</th><th>Host</th><th>Speak / listen</th><th>Opened</th></tr></thead>
+          <tbody>${liveRows}</tbody>
+        </table></div>`
+            : '<p class="muted">ไม่มีห้อง live ตอนนี้</p>'
+        }
+      </section>
+    </div>
+    <div class="grid-2">
+      <section class="panel">
+        <div class="panel-head"><h2>Upcoming sessions</h2></div>
+        ${
+          sessionRows
+            ? `<div class="table-wrap"><table class="table">
+          <thead><tr><th>When (Bangkok)</th><th>Session</th><th>Host</th></tr></thead>
+          <tbody>${sessionRows}</tbody>
+        </table></div>`
+            : '<p class="muted">ยังไม่มีรอบจองใน 14 วันข้างหน้า</p>'
+        }
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2>Recent ratings</h2></div>
+        ${
+          ratingRows
+            ? `<div class="table-wrap"><table class="table">
+          <thead><tr><th></th><th>Room</th><th>Learner</th><th>Note</th><th>When</th></tr></thead>
+          <tbody>${ratingRows}</tbody>
+        </table></div>`
+            : '<p class="muted">ยังไม่มี rating</p>'
+        }
+      </section>
+    </div>
+  `;
+}
+
+/** Live Talk host level (Official = paid / team host; logged in HostLevelEvent). */
+async function setHostLevel(btn) {
+  const userId = btn.dataset.setHostLevel;
+  const rowSelect = document.getElementById(`host-level-${userId}`);
+  const level =
+    rowSelect?.value ||
+    document.getElementById('host-level-select')?.value ||
+    'none';
+  btn.disabled = true;
+  try {
+    await apiSend(`/admin/live-talk/hosts/${encodeURIComponent(userId)}`, {
+      method: 'POST',
+      body: { level },
+    });
+    els.status.textContent = `ตั้งระดับ host เป็น ${level} แล้ว`;
+    if (state.page === 'livetalk' || state.page === 'userinfo') loadPage();
+  } catch (err) {
+    els.status.textContent = err.message || 'ตั้งระดับ host ไม่สำเร็จ';
+  }
+  btn.disabled = false;
+}
+
+async function toggleCommunityAdmin(btn) {
+  const userId = btn.dataset.communityAdmin;
+  const enabled = btn.dataset.enabled !== '1';
+  btn.disabled = true;
+  try {
+    await apiSend(`/admin/users/${encodeURIComponent(userId)}/community-admin`, {
+      method: 'PATCH',
+      body: { enabled },
+    });
+    loadPage();
+  } catch (err) {
+    els.status.textContent = err.message || 'ตั้ง Community Admin ไม่สำเร็จ';
+    btn.disabled = false;
+  }
+}
+
+async function submitSubscriptionGrant(btn) {
+  const expiresRaw = document.getElementById('grant-expires')?.value;
+  const expiresAt = expiresRaw ? new Date(expiresRaw) : null;
+  if (!state.grantUserId || !expiresAt || Number.isNaN(expiresAt.getTime())) {
+    els.status.textContent = 'เลือกวันหมดอายุก่อน';
+    return;
+  }
+  const priceRaw = document.getElementById('grant-price')?.value?.trim();
+  const priceThb = priceRaw ? Number(priceRaw) : undefined;
+  btn.disabled = true;
+  try {
+    await apiSend('/admin/subscriptions/grant', {
+      method: 'POST',
+      body: {
+        userId: state.grantUserId,
+        tier: document.getElementById('grant-tier')?.value,
+        expiresAt: expiresAt.toISOString(),
+        source: document.getElementById('grant-source')?.value,
+        note: document.getElementById('grant-note')?.value?.trim() || undefined,
+        ...(Number.isFinite(priceThb) ? { priceThb } : {}),
+      },
+    });
+    state.grantUserId = '';
+    state.grantUserLabel = '';
+    state.cache.clear();
+    els.status.textContent = 'ให้สิทธิ์แล้ว';
+    loadPage();
+  } catch (err) {
+    els.status.textContent = err?.message || 'ให้สิทธิ์ไม่สำเร็จ';
+    btn.disabled = false;
+  }
+}
+
+async function revokeSubscription(userId, btn) {
+  if (!userId) return;
+  if (!window.confirm('ยกเลิกสิทธิ์ปัจจุบันของผู้ใช้นี้?')) return;
+  btn.disabled = true;
+  try {
+    await apiSend('/admin/subscriptions/revoke', {
+      method: 'POST',
+      body: { userId },
+    });
+    state.cache.clear();
+    els.status.textContent = 'ยกเลิกสิทธิ์แล้ว';
+    loadPage();
+  } catch (err) {
+    els.status.textContent = err?.message || 'ยกเลิกไม่สำเร็จ';
+    btn.disabled = false;
+  }
+}
+
+function placementLockLabel(user) {
+  if (!user) return '—';
+  if (user.placementRetestAvailable) {
+    return user.lastPlacementTestAt
+      ? 'สอบได้แล้ว (ครบคูลดาวน์)'
+      : 'สอบได้';
+  }
+  const days = user.placementRetestDaysRemaining;
+  const until = user.placementRetestNextDateKey;
+  return `ล็อกอีก ${fmt(days)} วัน${until ? ` (ถึง ${escapeHtml(until)})` : ''}`;
+}
+
+async function resetPlacement(userId, btn) {
+  if (!userId) return;
+  if (!window.confirm('ล้างผล Level Test ของผู้ใช้นี้ แล้วปลดล็อกให้สอบใหม่?')) return;
+  btn.disabled = true;
+  try {
+    await apiSend(`/admin/subscriptions/users/${encodeURIComponent(userId)}/reset-placement`, {
+      method: 'POST',
+    });
+    state.cache.clear();
+    els.status.textContent = 'ปลดล็อก Level Test แล้ว';
+    loadPage();
+  } catch (err) {
+    els.status.textContent = err?.message || 'ปลดล็อกไม่สำเร็จ';
+    btn.disabled = false;
+  }
+}
+
+async function renderUserInfo() {
+  const q = state.userInfoQuery;
+  const search = q.length >= 2
+    ? await apiSend('/admin/subscriptions/users', { search: { q } })
+    : { users: [] };
+  const detail = state.userInfoUserId
+    ? await apiSend(`/admin/subscriptions/users/${state.userInfoUserId}`)
+    : null;
+  const results = search.users || [];
+  const resultRows = results.length
+    ? results.map((user) => `<tr>
+        <td>${escapeHtml(user.displayName || user.email || 'Guest')}</td>
+        <td class="cell-id">${escapeHtml(user.email || user.firebaseUid || '—')}</td>
+        <td>${subscriptionCell(user)}</td>
+        <td>${escapeHtml(user.placementResult || '—')}</td>
+        ${genderAgeCells(user)}
+        <td class="num">${fmt(user.bananaBalance)}</td>
+        <td><button type="button" class="btn ghost" data-open-user-info="${escapeHtml(user.id)}">เปิด</button></td>
+      </tr>`).join('')
+    : `<tr><td colspan="8" class="empty">${q.length >= 2 ? 'ไม่พบผู้ใช้' : 'พิมพ์อย่างน้อย 2 ตัวอักษร'}</td></tr>`;
+  const user = detail?.user;
+  if (user) {
+    state.grantUserId = user.id;
+    state.grantUserLabel = user.displayName || user.email || user.id;
+  }
+  const grants = detail?.grants || [];
+  const grantRows = grants.length
+    ? grants.map((row) => `<tr>
+        <td>${escapeHtml(row.tier)}</td>
+        <td>${escapeHtml(row.source || '—')}</td>
+        <td>${fmtWhen(row.expiresAt)}</td>
+        <td>${escapeHtml(row.note || '—')}</td>
+        <td>${fmtWhen(row.createdAt)}</td>
+      </tr>`).join('')
+    : '<tr><td colspan="5" class="empty">ยังไม่มีประวัติ</td></tr>';
+  const detailHtml = user
+    ? `<section class="panel">
+        <h2>${escapeHtml(user.displayName || user.email || 'Guest')}</h2>
+        <p class="chart-note dim">${escapeHtml(user.email || 'ไม่มีอีเมล')} · ${escapeHtml(user.firebaseUid || 'ยังไม่ผูก Google')}</p>
+        <p>${subscriptionCell(user)}</p>
+        <p class="chart-note">เพศ ${escapeHtml(GENDER_LABELS[user.gender] || '—')} · อายุ ${escapeHtml(AGE_LABELS[user.ageRange] || '—')}</p>
+        <p class="chart-note">กล้วย ${fmt(user.bananaBalance)} · ฟรี ${fmt(user.freeBananaBalance)} · XP ${fmt(user.xpBalance)}</p>
+        <p class="chart-note">Level Test ${escapeHtml(user.placementResult || 'ยังไม่มีผล')} · ${placementLockLabel(user)}${user.lastPlacementTestAt ? ` · ครั้งล่าสุด ${fmtWhen(user.lastPlacementTestAt)}` : ''}${user.placementEntryNodeId ? ` · เริ่มที่ ${escapeHtml(user.placementEntryNodeId)}` : ''}</p>
+        <p class="chart-note">Live Talk: ตั้งระดับ Official Host ด้านล่าง (ไม่ใช้ Community Admin)</p>
+        <p>
+          ${user.subscriptionStatus === 'active' ? `<button type="button" class="btn ghost" data-revoke-user="${escapeHtml(user.id)}">ยกเลิกสิทธิ์</button> ` : ''}
+          ${communityAdminButton(user.id, user.communityAdmin)}
+          <select id="host-level-select" aria-label="Live Talk host level">
+            <option value="none">Host: none</option>
+            <option value="trainee">🌱 Trainee</option>
+            <option value="host">🎙️ Host</option>
+            <option value="official">✅ Official Host</option>
+          </select>
+          <button type="button" class="btn ghost" data-set-host-level="${escapeHtml(user.id)}">ตั้งระดับ host</button>
+          <button type="button" class="btn ghost" data-reset-placement="${escapeHtml(user.id)}">ปลดล็อกสอบซ้ำ</button>
+        </p>
+        ${grantPanel()}
+        <h2>ประวัติการให้สิทธิ์</h2>
+        <div class="table-scroll"><table class="data">
+          <thead><tr><th>Tier</th><th>Source</th><th>Expires</th><th>Note</th><th>Granted</th></tr></thead>
+          <tbody>${grantRows}</tbody>
+        </table></div>
+      </section>`
+    : '';
+  return `
+    <section class="panel">
+      <h2>ค้นผู้ใช้</h2>
+      <p class="chart-note dim">ชื่อ อีเมล Firebase UID หรือรหัสผู้ใช้ ตรวจให้ตรงคนก่อนให้สิทธิ์</p>
+      <form class="ledger-search" onsubmit="return false">
+        <input id="user-info-q" type="search" value="${escapeHtml(q)}" placeholder="Name, email, Firebase UID…" />
+        <button type="button" class="btn primary inline" data-user-info-search>ค้นหา</button>
+      </form>
+      <div class="table-scroll"><table class="data">
+        <thead><tr><th>User</th><th>Account</th><th>Status</th><th>Level</th><th>Gender</th><th>Age</th><th class="num">Bananas</th><th></th></tr></thead>
+        <tbody>${resultRows}</tbody>
+      </table></div>
+    </section>
+    ${detailHtml}
+  `;
+}
+
+const PRESALE_STATUS_LABELS = {
+  all: 'ทั้งหมด',
+  reserved: 'จองแล้ว ยังไม่ซื้อ',
+  purchased: 'จองแล้ว ซื้อแล้ว',
+  walk_in: 'ซื้อโดยไม่ได้จอง',
+};
+
+function presaleSearch(extra = {}) {
+  return {
+    from: els.fromDate.value,
+    to: els.toDate.value,
+    status: state.presaleStatus,
+    q: state.presaleQuery,
+    page: String(state.presalePage),
+    ...extra,
+  };
+}
+
+function presaleSourceLabel(source) {
+  if (!source) return '—';
+  const day = /^offer_day_(\d+)$/.exec(source);
+  if (day) return `Offer วันที่ ${day[1]}`;
+  if (source === 'settings') return 'Settings';
+  return source;
+}
+
+async function renderPresale() {
+  const data = await apiSend('/admin/early-bird/reservations', { search: presaleSearch() });
+  const k = data.kpis || {};
+  const daily = data.daily || [];
+  const rows = data.rows || [];
+  const pages = Math.max(1, Math.ceil((data.total || 0) / (data.pageSize || 100)));
+  const chips = Object.entries(PRESALE_STATUS_LABELS)
+    .map(
+      ([id, label]) =>
+        `<button type="button" class="chip ${state.presaleStatus === id ? 'active' : ''}" data-presale-status="${id}">${label}</button>`,
+    )
+    .join('');
+  const statusText = (row) =>
+    row.status === 'purchased'
+      ? '<span class="delta up">ซื้อแล้ว</span>'
+      : row.status === 'walk_in'
+        ? '<span class="delta flat">ซื้อ (ไม่ได้จอง)</span>'
+        : '<span class="delta flat">จองแล้ว</span>';
+  const tableRows = rows.length
+    ? rows
+        .map(
+          (row) => `<tr>
+      <td><a href="#" data-open-user-info="${escapeHtml(row.userId)}">${escapeHtml(row.displayName || row.email || row.userId)}</a></td>
+      <td class="cell-id">${escapeHtml(row.email || '—')}</td>
+      <td>${escapeHtml(row.placementResult || '—')}</td>
+      <td>${fmtWhen(row.reservedAt)}</td>
+      <td>${escapeHtml(presaleSourceLabel(row.source))}</td>
+      <td>${statusText(row)}${row.isSandbox ? ' <span class="muted">sandbox</span>' : ''}</td>
+      <td>${fmtWhen(row.purchasedAt)}</td>
+      <td class="cell-id">${escapeHtml(row.productId || '—')}</td>
+      <td>${escapeHtml(row.platform || '—')}</td>
+    </tr>`,
+        )
+        .join('')
+    : '<tr><td colspan="9" class="empty">ยังไม่มีการจองในช่วงนี้</td></tr>';
+  const pager =
+    pages > 1
+      ? `<p class="muted">หน้า ${state.presalePage} / ${pages}
+          ${state.presalePage > 1 ? `<button type="button" class="chip" data-presale-page="${state.presalePage - 1}">‹ ก่อนหน้า</button>` : ''}
+          ${state.presalePage < pages ? `<button type="button" class="chip" data-presale-page="${state.presalePage + 1}">ถัดไป ›</button>` : ''}</p>`
+      : '';
+  return `
+    <p class="chart-note dim">Pro Max Early Bird ฿280/ปี · การ์ดสรุปนับทั้งหมด กราฟและตารางตามช่วงวันที่ด้านบน (วันตามเวลาไทย) · รายได้ไม่รวม sandbox</p>
+    <div class="kpi-row">
+      ${kpiCard('จองทั้งหมด', fmt(k.reserved), false, `วันนี้ +${fmt(k.reservedToday)}`)}
+      ${kpiCard('จองแล้วซื้อ', fmt(k.converted), false, k.conversionPct == null ? 'conversion —' : `conversion ${k.conversionPct}%`)}
+      ${kpiCard('ผู้ซื้อ Early Bird', fmt(k.buyers), false, `ไม่ได้จอง ${fmt(k.walkIn)} · sandbox ${fmt(k.sandboxBuyers)}`)}
+      ${kpiCard('รายได้ Early Bird', fmtThb(k.revenueThb), false, 'ก่อนหักค่าธรรมเนียมสโตร์')}
+    </div>
+    <section class="panel">
+      <h2>การจองต่อวัน</h2>
+      ${sparkline(daily.map((d) => ({ day: d.day, value: d.reservations })))}
+      <h2>การซื้อต่อวัน</h2>
+      ${sparkline(daily.map((d) => ({ day: d.day, value: d.purchases })), '#3ddc84')}
+    </section>
+    <section class="panel">
+      <div class="panel-head">
+        <h2>รายชื่อ (${fmt(data.total)})</h2>
+        <div class="seg">${chips}</div>
+      </div>
+      <form class="ledger-search" onsubmit="return false">
+        <input id="presale-q" type="search" value="${escapeHtml(state.presaleQuery)}" placeholder="ชื่อ อีเมล หรือ user id…" />
+        <button type="button" class="btn primary inline" data-presale-search>ค้นหา</button>
+        <button type="button" class="chip" data-presale-export>Export CSV</button>
+      </form>
+      <div class="table-scroll"><table class="data">
+        <thead><tr><th>User</th><th>Email</th><th>Level</th><th>จองเมื่อ</th><th>จองจาก</th><th>สถานะ</th><th>ซื้อเมื่อ</th><th>Product</th><th>Store</th></tr></thead>
+        <tbody>${tableRows}</tbody>
+      </table></div>
+      ${pager}
+    </section>
+  `;
+}
+
+async function exportPresaleCsv(button) {
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = 'Exporting…';
+  try {
+    const data = await apiSend('/admin/early-bird/reservations', {
+      search: presaleSearch({ all: '1', page: '1' }),
+    });
+    const header = ['user_id', 'name', 'email', 'level', 'reserved_at', 'source', 'status', 'purchased_at', 'product', 'store', 'price_thb', 'sandbox'];
+    const lines = (data.rows || []).map((row) =>
+      [
+        row.userId,
+        row.displayName,
+        row.email,
+        row.placementResult,
+        fmtWhen(row.reservedAt),
+        row.source,
+        row.status,
+        fmtWhen(row.purchasedAt),
+        row.productId,
+        row.platform,
+        row.priceThb,
+        row.isSandbox ? 'yes' : '',
+      ]
+        .map(csvCell)
+        .join(','),
+    );
+    const csv = `\uFEFF${[header.join(','), ...lines].join('\n')}\n`;
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = `presale-${els.fromDate.value}-${els.toDate.value}.csv`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  } catch (err) {
+    alert(`Export failed: ${err.message}`);
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
+  }
+}
+
+async function renderSubscriptions() {
+  const data = await apiSend('/admin/subscriptions');
+  const k = data.kpis || {};
+  const grants = Array.isArray(data.grants) ? data.grants : [];
+  const orders = Array.isArray(data.orders) ? data.orders : [];
+  const grantRows = grants.length
+    ? grants
+        .map(
+          (row) => `<tr>
+      <td>${escapeHtml(row.displayName || row.email || row.userId)}</td>
+      <td>${escapeHtml(row.placementResult || '—')}</td>
+      ${genderAgeCells(row)}
+      <td>${escapeHtml(row.tier)}</td>
+      <td>${escapeHtml(row.source || '—')}</td>
+      <td class="num">${row.priceThb == null ? '—' : fmtThb(row.priceThb)}</td>
+      <td>${fmtWhen(row.expiresAt)}</td>
+      <td>${escapeHtml(row.note || '—')}</td>
+      <td>${fmtWhen(row.createdAt)}</td>
+      <td><button type="button" class="btn ghost" data-revoke-user="${escapeHtml(row.userId)}">ยกเลิก</button></td>
+    </tr>`,
+        )
+        .join('')
+    : '<tr><td colspan="11" class="empty">ยังไม่มีรายการ</td></tr>';
+  const orderRows = orders.length
+    ? orders
+        .map(
+          (row) => `<tr>
+      <td class="cell-id">${escapeHtml(row.id)}</td>
+      <td>${escapeHtml(row.email || '—')}</td>
+      <td>${escapeHtml(row.displayName || row.userId || row.firebaseUid || '—')}</td>
+      <td>${escapeHtml(row.placementResult || '—')}</td>
+      ${genderAgeCells(row)}
+      <td>${escapeHtml(row.status)}</td>
+      <td class="num">${fmtThb(row.priceThb)}</td>
+      <td class="cell-id">${escapeHtml(row.beamChargeId || '—')}</td>
+      <td>${fmtWhen(row.createdAt)}</td>
+      <td>${fmtWhen(row.paidAt)}</td>
+    </tr>`,
+        )
+        .join('')
+    : '<tr><td colspan="11" class="empty">ยังไม่มีออเดอร์</td></tr>';
+  return `
+    <div class="kpi-row">
+      ${kpiCard('Pro', fmt(k.pro), false)}
+      ${kpiCard('Pro Max', fmt(k.proMax), false)}
+      ${kpiCard('หมดใน 7 วัน', fmt(k.expiringSoon), false)}
+      ${kpiCard('Presale', fmt(k.presalePaid), false, `${fmt(k.seatsRemaining)} / ${fmt(k.seatCap)} ที่เหลือ · ${fmtThb(k.presaleRevenueThb)}`)}
+      ${kpiCard('Early Bird', fmt(k.earlyBirdBuyers), false, `จอง ${fmt(k.earlyBirdReserved)} · ${fmtThb(k.earlyBirdRevenueThb)}`)}
+    </div>
+    <section class="panel">
+      <h2>สิทธิ์ล่าสุด</h2>
+      <div class="table-scroll"><table class="data">
+        <thead><tr><th>User</th><th>Level</th><th>Gender</th><th>Age</th><th>Tier</th><th>Source</th><th class="num">Price</th><th>Expires</th><th>Note</th><th>Granted</th><th></th></tr></thead>
+        <tbody>${grantRows}</tbody>
+      </table></div>
+    </section>
+    <section class="panel">
+      <h2>ออเดอร์ Presale</h2>
+      <p class="chart-note dim">ใช้เทียบกับ Beam ถ้า webhook ไม่มา แล้วให้สิทธิ์จากหน้า Users ด้วย source founder_presale</p>
+      <div class="table-scroll"><table class="data">
+        <thead><tr><th>Order</th><th>Email</th><th>User</th><th>Level</th><th>Gender</th><th>Age</th><th>Status</th><th class="num">Price</th><th>Beam charge</th><th>Created</th><th>Paid</th></tr></thead>
+        <tbody>${orderRows}</tbody>
+      </table></div>
+    </section>
+  `;
+}
+
+async function updateBugStatus(id, status) {
+  if (!id || !status) return;
+  try {
+    await apiSend(`/admin/bug-reports/${id}`, {
+      method: 'PATCH',
+      body: { status },
+    });
+    state.cache.clear();
+    loadPage();
+  } catch (err) {
+    els.status.textContent = err?.message || 'Could not update bug';
+  }
+}
+
+async function sendBugReply(id, btn) {
+  const input = els.page.querySelector(`[data-bug-reply-input="${CSS.escape(id)}"]`);
+  const body = input?.value.trim();
+  if (!id || !body) return;
+  btn.disabled = true;
+  try {
+    await apiSend(`/admin/bug-reports/${id}/messages`, {
+      method: 'POST',
+      body: { body },
+    });
+    state.cache.clear();
+    loadPage();
+  } catch (err) {
+    btn.disabled = false;
+    els.status.textContent = err?.message || 'Could not send reply';
+  }
+}
+
+async function renderBugs() {
+  const from = els.fromDate.value;
+  const to = els.toDate.value;
+  const data = await apiSend('/admin/bug-reports', {
+    search: { from, to, status: state.bugStatus || 'open' },
+  });
+  const rows = data.reports || [];
+  const counts = data.counts || { open: 0, done: 0, all: rows.length };
+  const filters = [
+    ['open', 'Open', counts.open],
+    ['done', 'Done', counts.done],
+    ['all', 'All', counts.all],
+  ]
+    .map(
+      ([id, label, n]) =>
+        `<button type="button" class="chip ${state.bugStatus === id ? 'active' : ''}" data-bug-filter="${id}">${label} ${fmt(n)}</button>`,
+    )
+    .join('');
+  const body = rows.length
+    ? `<div class="bug-list">${rows
+        .map((row) => {
+          const user = row.user || {};
+          const name = escapeHtml(
+            user.displayName || user.email || 'Guest',
+          );
+          const code = escapeHtml(row.ticketCode || `B-${row.ticketNumber || ''}`);
+          const done = row.status === 'done';
+          const meta = [
+            row.platform,
+            row.appVersion
+              ? `v${row.appVersion}${row.buildNumber ? ` (${row.buildNumber})` : ''}`
+              : null,
+            row.locale,
+            row.route,
+          ]
+            .filter(Boolean)
+            .map(escapeHtml)
+            .join(' · ');
+          const shot = row.screenshotUrl
+            ? `<a href="${escapeHtml(row.screenshotUrl)}" target="_blank" rel="noopener">
+                <img class="bug-shot" src="${escapeHtml(row.screenshotUrl)}" alt="Screenshot" />
+              </a>`
+            : '<p class="muted">No screenshot</p>';
+          const nextStatus = done ? 'open' : 'done';
+          const statusLabel = done ? 'Reopen' : 'Mark done';
+          return `<article class="bug-card ${done ? 'is-done' : ''}">
+            <div class="bug-main">
+              <div class="bug-meta">
+                <strong>${code}</strong>
+                <span class="status-pill ${done ? 'done' : 'open'}">${done ? 'done' : 'open'}</span>
+                <strong class="row-link" data-open-ledger="${escapeHtml(user.id || '')}">${name}</strong>
+                <span class="muted">${escapeHtml(fmtWhen(row.createdAt))}</span>
+              </div>
+              <p class="feedback-text">${escapeHtml(row.message)}</p>
+              ${meta ? `<div class="cell-id">${meta}</div>` : ''}
+              ${(row.messages || []).length
+                ? `<div class="bug-thread">${row.messages
+                    .map(
+                      (m) => `<div class="bug-msg ${m.author === 'admin' ? 'admin' : 'user'}">
+                        <span class="muted">${m.author === 'admin' ? 'Team' : name} · ${escapeHtml(fmtWhen(m.createdAt))}</span>
+                        <p>${escapeHtml(m.body)}</p>
+                      </div>`,
+                    )
+                    .join('')}</div>`
+                : ''}
+              <div class="bug-reply">
+                <textarea rows="2" maxlength="2000" placeholder="Reply to user (sends a push notification)" data-bug-reply-input="${escapeHtml(row.id)}"></textarea>
+                <button type="button" class="btn" data-bug-reply="${escapeHtml(row.id)}">Send reply</button>
+              </div>
+              <button type="button" class="btn ghost" data-bug-id="${escapeHtml(row.id)}" data-bug-status="${nextStatus}">${statusLabel}</button>
+            </div>
+            <div class="bug-shot-wrap">${shot}</div>
+          </article>`;
+        })
+        .join('')}</div>`
+    : '<p class="empty">No tickets in this filter</p>';
+
+  return `
+    <p class="chart-note dim">Tickets start <strong>open</strong>. Mark done when fixed. Replies notify the user; a user reply reopens the ticket. Click a name to open Ledger.</p>
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Tickets</h2>
+        <div class="seg">${filters}</div>
+      </div>
+      ${body}
+    </section>
+  `;
+}
+
+function fmtWhen(iso) {
+  if (!iso) return '—';
+  return new Date(iso)
+    .toLocaleString('sv-SE', { timeZone: 'Asia/Bangkok' })
+    .replace('T', ' ');
+}
+
+function slugifyArticle(raw) {
+  return String(raw ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_]+/g, '-')
+    .replace(/[^a-z0-9\u0e00-\u0e7f-]+/g, '')
+    .replace(/-+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80);
+}
+
+function toDatetimeLocal(iso) {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function articleFormValues(article) {
+  return {
+    title: article?.title || '',
+    slug: article?.slug || '',
+    category: article?.category || '',
+    publishedAt: toDatetimeLocal(article?.publishedAt) || toDatetimeLocal(new Date().toISOString()),
+    published: article?.published === true,
+    bodyMarkdown: article?.bodyMarkdown || '',
+    heroImageUrl: article?.heroImageUrl || '',
+  };
+}
+
+async function renderArticles() {
+  const data = await apiSend('/admin/articles');
+  const articles = data.articles || [];
+  const editing = state.articleEditId
+    ? articles.find((row) => row.id === state.articleEditId)
+    : null;
+  if (state.articleEditId && !editing) {
+    state.articleEditId = '';
+  }
+  const form = articleFormValues(editing);
+  const rows = articles.length
+    ? `<div class="table-scroll"><table class="data">
+      <thead><tr>
+        <th>Title</th>
+        <th>Slug</th>
+        <th>Category</th>
+        <th>Views</th>
+        <th>Claps</th>
+        <th>Status</th>
+        <th>Published</th>
+        <th></th>
+      </tr></thead>
+      <tbody>${articles
+        .map((row) => {
+          const status = row.published
+            ? '<span class="status-pill done">live</span>'
+            : '<span class="status-pill open">draft</span>';
+          return `<tr>
+            <td>${escapeHtml(row.title)}</td>
+            <td><span class="cell-id">${escapeHtml(row.slug)}</span></td>
+            <td>${escapeHtml(row.category)}</td>
+            <td>${fmt(row.viewCount ?? 0)}</td>
+            <td>${fmt(row.clapCount ?? 0)}</td>
+            <td>${status}</td>
+            <td>${escapeHtml(fmtWhen(row.publishedAt))}</td>
+            <td>
+              <button type="button" class="btn ghost" data-article-edit="${escapeHtml(row.id)}">Edit</button>
+              <button type="button" class="btn ghost" data-article-delete="${escapeHtml(row.id)}" data-article-title="${escapeHtml(row.title)}">Delete</button>
+            </td>
+          </tr>`;
+        })
+        .join('')}</tbody>
+    </table></div>`
+    : '<p class="empty">No articles yet</p>';
+
+  const heroPreview = form.heroImageUrl
+    ? `<img class="article-hero-preview" src="${escapeHtml(form.heroImageUrl)}" alt="Hero preview" />`
+    : '<p class="muted">No hero yet</p>';
+
+  return `
+    <p class="chart-note dim">Public site shows only <strong>live</strong> articles at <a href="/articles/" target="_blank" rel="noopener">/articles</a>. Drafts stay here until you publish.</p>
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Articles</h2>
+        <button type="button" class="btn primary inline" data-article-new>New article</button>
+      </div>
+      ${rows}
+    </section>
+    <section class="panel">
+      <h2>${editing ? `Edit: ${escapeHtml(editing.title)}` : 'New article'}</h2>
+      <form id="article-form" class="article-form" data-article-id="${escapeHtml(editing?.id || '')}">
+        <label class="field">
+          <span>Title</span>
+          <input type="text" name="title" required maxlength="160" value="${escapeHtml(form.title)}" />
+        </label>
+        <label class="field">
+          <span>Slug</span>
+          <input type="text" name="slug" maxlength="80" value="${escapeHtml(form.slug)}" placeholder="hello-world" />
+        </label>
+        <label class="field">
+          <span>Category</span>
+          <input type="text" name="category" required maxlength="80" value="${escapeHtml(form.category)}" placeholder="เคล็ดลับ" />
+        </label>
+        <label class="field">
+          <span>Published at</span>
+          <input type="datetime-local" name="publishedAt" value="${escapeHtml(form.publishedAt)}" />
+        </label>
+        <label class="check article-publish">
+          <input type="checkbox" name="published" ${form.published ? 'checked' : ''} />
+          Publish on /articles
+        </label>
+        <label class="field field-wide">
+          <span>Markdown</span>
+          <textarea name="bodyMarkdown" required maxlength="80000" rows="14">${escapeHtml(form.bodyMarkdown)}</textarea>
+        </label>
+        <label class="field field-wide">
+          <span>Hero image (jpeg / png / webp, max 5MB)</span>
+          <input type="file" name="hero" accept="image/jpeg,image/png,image/webp" />
+        </label>
+        <div class="article-hero-wrap">${heroPreview}</div>
+        <div class="article-form-actions">
+          <button type="submit" class="btn primary inline">${editing ? 'Save article' : 'Create article'}</button>
+        </div>
+      </form>
+    </section>
+  `;
+}
+
+async function submitArticleForm(form) {
+  const title = form.title.value.trim();
+  const slug = form.slug.value.trim();
+  const category = form.category.value.trim();
+  const bodyMarkdown = form.bodyMarkdown.value.trim();
+  const published = form.published.checked;
+  const publishedAtRaw = form.publishedAt.value;
+  const publishedAt = publishedAtRaw ? new Date(publishedAtRaw).toISOString() : undefined;
+  const hero = form.hero.files?.[0];
+  const id = form.dataset.articleId || state.articleEditId;
+  const payload = { title, slug, category, bodyMarkdown, published, publishedAt };
+
+  els.status.textContent = id ? 'Saving article…' : 'Creating article…';
+  try {
+    const result = id
+      ? await apiSend(`/admin/articles/${id}`, { method: 'PATCH', body: payload })
+      : await apiSend('/admin/articles', { method: 'POST', body: payload });
+    const savedId = result.article?.id;
+    if (hero && savedId) {
+      els.status.textContent = 'Uploading hero…';
+      await apiUpload(`/admin/articles/${savedId}/hero`, hero);
+    }
+    state.articleEditId = savedId || '';
+    state.articleSlugDirty = true;
+    state.cache.clear();
+    loadPage();
+  } catch (err) {
+    window.alert(err.message || 'Could not save article');
+    els.status.textContent = '';
+  }
+}
+
+async function deleteArticle(id, title) {
+  if (!id) return;
+  if (!window.confirm(`Delete “${title || 'this article'}”? This cannot be undone.`)) return;
+  try {
+    await apiSend(`/admin/articles/${id}`, { method: 'DELETE' });
+    if (state.articleEditId === id) state.articleEditId = '';
+    state.cache.clear();
+    loadPage();
+  } catch (err) {
+    window.alert(err.message || 'Could not delete article');
+  }
+}
+
+function ledgerUserCell(u) {
+  if (!u) return 'Unknown';
+  const name = escapeHtml(u.displayName || u.email || u.firebaseUid || 'Guest');
+  const sub = [u.email, u.firebaseUid].filter(Boolean).map(escapeHtml).join(' · ');
+  return `${name}${sub ? `<div class="cell-id">${sub}</div>` : ''}`;
+}
+
+function ledgerStatusLabel(row) {
+  if (row.status === 'store_paid') return 'Store paid';
+  if (row.status === 'failed') return 'Failed';
+  if (row.status === 'already_claimed') return 'Already claimed';
+  if (row.status === 'claimed' || row.claimed) return 'Claimed';
+  return escapeHtml(row.status || '—');
+}
+
+async function renderLedger() {
+  const q = state.ledgerQuery;
+  const [allPurchases, searchData, selected] = await Promise.all([
+    apiSend('/admin/ledger/purchases'),
+    q.length >= 2
+      ? apiSend('/admin/ledger/users', { search: { q } })
+      : Promise.resolve({ users: [] }),
+    state.ledgerUserId
+      ? apiSend(`/admin/ledger/users/${state.ledgerUserId}`)
+      : Promise.resolve(null),
+  ]);
+  const results = searchData.users || [];
+  const purchases = allPurchases.purchases || [];
+
+  const allRows = purchases.length
+    ? `<div class="table-scroll table-scroll-tall"><table class="data">
+      <thead><tr>
+        <th>Status</th>
+        <th>When</th>
+        <th>User</th>
+        <th>Product</th>
+        <th class="num">Bananas</th>
+        <th>Store</th>
+        <th>Source</th>
+        <th>Transaction</th>
+      </tr></thead>
+      <tbody>${purchases
+        .map((row) => {
+          const userId = row.user?.id;
+          const open = userId
+            ? ` class="row-link" data-open-ledger="${escapeHtml(userId)}"`
+            : '';
+          const err = row.error
+            ? `<div class="cell-id">${escapeHtml(row.error)}</div>`
+            : '';
+          return `<tr${open}>
+        <td>${ledgerStatusLabel(row)}${err}</td>
+        <td>${fmtWhen(row.createdAt)}</td>
+        <td>${ledgerUserCell(row.user)}</td>
+        <td>${escapeHtml(row.productId)}</td>
+        <td class="num">${fmt(row.bananasGranted)}</td>
+        <td>${escapeHtml(row.platform || '—')}</td>
+        <td>${escapeHtml(row.source || '—')}</td>
+        <td><span class="cell-id">${escapeHtml(row.storeTransactionId)}</span></td>
+      </tr>`;
+        })
+        .join('')}</tbody>
+    </table></div>`
+    : '<p class="empty">No store-paid attempts yet. New Play / App Store buys are logged as soon as the store returns a transaction.</p>';
+
+  const searchRows = results.length
+    ? `<div class="table-scroll"><table class="data">
+      <thead><tr>
+        <th>User</th>
+        <th class="num">Total</th>
+        <th class="num">Free</th>
+        <th class="num">Purchased</th>
+      </tr></thead>
+      <tbody>${results
+        .map(
+          (u) => `<tr class="row-link" data-open-ledger="${escapeHtml(u.id)}">
+        <td>${ledgerUserCell(u)}</td>
+        <td class="num">${fmt(u.bananaBalance)}</td>
+        <td class="num">${fmt(u.freeBananaBalance)}</td>
+        <td class="num">${fmt(u.purchasedBananas)}</td>
+      </tr>`,
+        )
+        .join('')}</tbody>
+    </table></div>`
+    : q.length >= 2
+      ? '<p class="empty">No users matched</p>'
+      : '';
+
+  const detail = selected
+    ? renderLedgerDetail(selected)
+    : '<section class="panel"><h2>Credit a user</h2><p class="empty">Search or click a purchase row to open history and credit bananas.</p></section>';
+
+  return `
+    <p class="chart-note dim">Rows come from <code>PurchaseAttempt</code>, written when Play / App Store reports a paid transaction (app or webhook). <code>store_paid</code> / <code>failed</code> still need a credit. Older orders before this table will not appear.</p>
+    <section class="panel">
+      <h2>All purchases</h2>
+      ${allRows}
+    </section>
+    <section class="panel">
+      <h2>Find user</h2>
+      <form id="ledger-search-form" class="ledger-search">
+        <input type="search" name="q" value="${escapeHtml(q)}" placeholder="Name, email, Firebase UID…" />
+        <button type="submit" class="btn primary inline">Search</button>
+      </form>
+      ${searchRows}
+    </section>
+    ${detail}
+  `;
+}
+
+function renderLedgerDetail(data) {
+  const u = data.user;
+  const txRows = (data.transactions || []).map((row) => [
+    fmtWhen(row.createdAt),
+    row.source,
+    fmt(row.amount),
+    escapeHtml(row.referenceId || '—'),
+  ]);
+  const buyRows = (data.purchases || []).map((row) => [
+    fmtWhen(row.createdAt),
+    escapeHtml(row.productId),
+    fmt(row.bananasGranted),
+    escapeHtml(row.platform || '—'),
+    escapeHtml(row.storeTransactionId),
+  ]);
+  const attemptRows = (data.attempts || []).map((row) => [
+    fmtWhen(row.createdAt),
+    escapeHtml(row.status),
+    escapeHtml(row.source),
+    escapeHtml(row.productId),
+    escapeHtml(row.storeTransactionId),
+    escapeHtml(row.error || '—'),
+  ]);
+
+  return `
+    <div class="kpi-row">
+      ${kpiCard('Total bananas', fmt(u.bananaBalance), false)}
+      ${kpiCard('Free pool', fmt(u.freeBananaBalance), false)}
+      ${kpiCard('Purchased / saved', fmt(u.purchasedBananas), false)}
+    </div>
+    <div class="grid-2">
+      <section class="panel">
+        <h2>${ledgerUserCell(u)}</h2>
+        <p class="chart-note dim">id <code>${escapeHtml(u.id)}</code></p>
+        <form id="ledger-credit-form" class="ledger-form" data-user-id="${escapeHtml(u.id)}">
+          <label class="field">
+            <span>Bananas</span>
+            <input type="number" name="bananas" min="1" max="500" value="80" />
+          </label>
+          <label class="field">
+            <span>Product (IAP only)</span>
+            <select name="productId">
+              <option value="banana_tickets_28" selected>banana_tickets_28 (80)</option>
+              <option value="banana_tickets_70">banana_tickets_70 (150)</option>
+            </select>
+          </label>
+          <label class="field field-wide">
+            <span>Play / RC transaction id</span>
+            <input type="text" name="storeTransactionId" placeholder="Leave empty for goodwill credit" />
+          </label>
+          <label class="field field-wide">
+            <span>Note</span>
+            <input type="text" name="note" required minlength="3" placeholder="Paid ฿79, RC late, credit by hand" />
+          </label>
+          <button type="submit" class="btn primary inline">Credit bananas</button>
+        </form>
+        <p class="chart-note dim">Empty transaction id → <code>admin_credit</code> on saved bananas. With an id → same path as a verified IAP claim.</p>
+      </section>
+      <section class="panel">
+        <h2>IAP records</h2>
+        ${table(['When', 'Product', 'Bananas', 'Store', 'Transaction'], buyRows)}
+        <h2 style="margin-top:16px">Store attempts</h2>
+        ${table(['When', 'Status', 'Source', 'Product', 'Transaction', 'Error'], attemptRows)}
+      </section>
+    </div>
+    <section class="panel">
+      <h2>Banana transactions</h2>
+      <div class="table-scroll table-scroll-tall">
+        ${table(['When', 'Source', 'Amount', 'Reference'], txRows)}
+      </div>
+    </section>
+  `;
+}
+
+async function submitLedgerCredit(form) {
+  const userId = form.dataset.userId;
+  const bananas = Number(form.bananas.value);
+  const storeTransactionId = form.storeTransactionId.value.trim();
+  const note = form.note.value.trim();
+  const productId = form.productId.value;
+  const summary = storeTransactionId
+    ? `Credit IAP ${productId} / ${storeTransactionId} to this user?`
+    : `Credit ${bananas} bananas as admin_credit?`;
+  if (!window.confirm(summary)) return;
+
+  els.status.textContent = 'Crediting…';
+  try {
+    const result = await apiSend(`/admin/ledger/users/${userId}/credit`, {
+      method: 'POST',
+      body: {
+        bananas: storeTransactionId ? undefined : bananas,
+        storeTransactionId: storeTransactionId || undefined,
+        productId: storeTransactionId ? productId : undefined,
+        note,
+      },
+    });
+    const extra = result.alreadyClaimed ? ' (already claimed)' : '';
+    window.alert(`Granted ${result.bananasGranted} bananas${extra}. Balance ${result.bananaBalance}.`);
+    state.cache.clear();
+    loadPage();
+  } catch (err) {
+    window.alert(err.message || 'Credit failed');
+    els.status.textContent = '';
+  }
+}
+
+const EVENT_GAME_OPTIONS = [
+  ['emoji_speak_endless', 'Emoji Speak Endless'],
+  ['word_cards_endless', 'Word Cards Endless'],
+  ['explain_it_challenge', 'Explain It Challenge'],
+];
+
+function toBangkokInput(iso) {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const local = new Date(date.getTime() + 7 * 60 * 60 * 1000);
+  return local.toISOString().slice(0, 16);
+}
+
+function eventStatusPill(status) {
+  const label = escapeHtml(status || 'DRAFT');
+  if (status === 'ACTIVE') return `<span class="status-pill done">${label}</span>`;
+  if (status === 'REWARDED' || status === 'ARCHIVED') {
+    return `<span class="status-pill">${label}</span>`;
+  }
+  if (status === 'FINALIZING' || status === 'ENDED') {
+    return `<span class="status-pill open">${label}</span>`;
+  }
+  return `<span class="status-pill open">${label}</span>`;
+}
+
+function defaultEventTiers() {
+  return [
+    { rankFrom: 1, rankTo: 1, nameTh: 'แชมป์', nameEn: 'Champion', avatarId: '', avatarImageUrl: '' },
+    { rankFrom: 2, rankTo: 10, nameTh: 'ท็อป 10', nameEn: 'Top 10', avatarId: '', avatarImageUrl: '' },
+  ];
+}
+
+// Same 7 mid-tone circles as the in-app catalog (AvatarPalette).
+const EVENT_AVATAR_BG_PALETTE = [
+  ['#6FB7EA', 'Sky'], ['#8F8DEB', 'Periwinkle'], ['#C38EDB', 'Orchid'], ['#5CC7AE', 'Mint'],
+  ['#EE8FB6', 'Rose'], ['#F59C8B', 'Coral'], ['#F7C35C', 'Mango'],
+];
+
+function normalizeHexColor(raw) {
+  const value = String(raw || '').trim().replace(/^#?/, '#').toUpperCase();
+  return /^#[0-9A-F]{6}$/.test(value) ? value : '';
+}
+
+/** Hex text + native picker, kept in sync; empty text = app default. */
+function eventColorFieldHtml(name, label, value, fallback) {
+  const hex = normalizeHexColor(value);
+  return `<label class="field event-color-field">
+    <span>${escapeHtml(label)} — empty = default ${fallback}</span>
+    <span class="event-color-row">
+      <input type="color" data-color-for="${name}" value="${hex || fallback}" />
+      <input type="text" name="${name}" value="${escapeHtml(hex)}" placeholder="${fallback}" maxlength="7" />
+    </span>
+  </label>`;
+}
+
+function eventTierRowHtml(tier, index) {
+  const bg = normalizeHexColor(tier.avatarBgColor);
+  const preview = tier.avatarImageUrl
+    ? `<img class="event-avatar-preview" src="${escapeHtml(tier.avatarImageUrl)}" alt="" style="${bg ? `background:${bg}` : ''}" />`
+    : '<span class="muted">No art</span>';
+  const swatches = EVENT_AVATAR_BG_PALETTE.map(([hex, label]) =>
+    `<button type="button" class="event-bg-swatch" style="background:${hex}" title="${label} ${hex}" data-event-bg="${hex}"></button>`,
+  ).join('');
+  return `<div class="event-tier" data-tier-index="${index}">
+    <label class="field"><span>From</span><input type="number" min="1" name="rankFrom" value="${escapeHtml(String(tier.rankFrom ?? 1))}" /></label>
+    <label class="field"><span>To</span><input type="number" min="1" name="rankTo" value="${escapeHtml(String(tier.rankTo ?? 1))}" /></label>
+    <label class="field"><span>Name TH</span><input type="text" name="nameTh" value="${escapeHtml(tier.nameTh || '')}" /></label>
+    <label class="field"><span>Name EN</span><input type="text" name="nameEn" value="${escapeHtml(tier.nameEn || '')}" /></label>
+    <label class="field"><span>Avatar id</span><input type="text" name="avatarId" value="${escapeHtml(tier.avatarId || '')}" placeholder="auto" /></label>
+    <label class="field"><span>Art</span><input type="file" name="avatarFile" accept="image/jpeg,image/png,image/webp" /></label>
+    <input type="hidden" name="tierId" value="${escapeHtml(tier.id || '')}" />
+    <input type="hidden" name="avatarImageUrl" value="${escapeHtml(tier.avatarImageUrl || '')}" />
+    <label class="field"><span>Avatar BG (#RRGGBB, empty = none)</span><input type="text" name="avatarBgColor" value="${escapeHtml(bg)}" placeholder="#6FB7EA" maxlength="7" /></label>
+    <div class="event-bg-swatches">${swatches}<button type="button" class="event-bg-swatch none" title="No background" data-event-bg="">×</button></div>
+    <div class="event-tier-preview">${preview}</div>
+    <div class="event-tier-remove">
+      <button type="button" class="btn ghost" data-event-remove-tier>Remove</button>
+    </div>
+  </div>`;
+}
+
+function syncEventTierBg(row) {
+  const bg = normalizeHexColor(row?.querySelector('[name="avatarBgColor"]')?.value);
+  const img = row?.querySelector('.event-avatar-preview');
+  if (img) img.style.background = bg || '#fff';
+}
+
+function addEventTierRow(form) {
+  const wrap = form?.querySelector('#event-tiers');
+  if (!wrap) return;
+  wrap.insertAdjacentHTML('beforeend', eventTierRowHtml({ rankFrom: 1, rankTo: 1, nameTh: '', nameEn: '' }, wrap.children.length));
+}
+
+function readEventTiers(form) {
+  return [...form.querySelectorAll('.event-tier')].map((row) => ({
+    id: row.querySelector('[name="tierId"]')?.value || '',
+    rankFrom: Number(row.querySelector('[name="rankFrom"]')?.value || 0),
+    rankTo: Number(row.querySelector('[name="rankTo"]')?.value || 0),
+    nameTh: row.querySelector('[name="nameTh"]')?.value.trim() || '',
+    nameEn: row.querySelector('[name="nameEn"]')?.value.trim() || '',
+    avatarId: row.querySelector('[name="avatarId"]')?.value.trim() || '',
+    avatarImageUrl: row.querySelector('[name="avatarImageUrl"]')?.value.trim() || '',
+    avatarBgColor: normalizeHexColor(row.querySelector('[name="avatarBgColor"]')?.value),
+    file: row.querySelector('[name="avatarFile"]')?.files?.[0] || null,
+  }));
+}
+
+function eventBoardRows(board) {
+  const top = board?.top || [];
+  if (!top.length) return '<p class="empty">Empty board</p>';
+  return `<div class="table-scroll"><table class="data">
+    <thead><tr><th>#</th><th>Player</th><th>Score</th></tr></thead>
+    <tbody>${top.map((row) => `<tr>
+      <td>${fmt(row.rank)}</td>
+      <td>${escapeHtml(row.name || 'Player')}</td>
+      <td>${fmt(row.score)}</td>
+    </tr>`).join('')}</tbody>
+  </table></div>`;
+}
+
+async function renderEvents() {
+  const list = await apiSend('/admin/events');
+  const events = list.events || [];
+  const editingId = state.eventEditId;
+  const editingMeta = editingId
+    ? events.find((row) => row.id === editingId)
+    : null;
+  let detail = null;
+  if (editingId) {
+    try {
+      detail = await apiSend(`/admin/events/${editingId}`);
+    } catch {
+      state.eventEditId = '';
+    }
+  }
+  const event = detail?.event || editingMeta || null;
+  const anomalies = event
+    ? await apiSend(`/admin/events/${event.id}/anomalies`).catch(() => ({ highScores: [], attemptBursts: [] }))
+    : { highScores: [], attemptBursts: [] };
+  const tiers = event?.rewardTiers?.length ? event.rewardTiers : defaultEventTiers();
+  const rows = events.length
+    ? `<div class="table-scroll"><table class="data">
+      <thead><tr>
+        <th>Name</th>
+        <th>Game</th>
+        <th>Status</th>
+        <th>Start</th>
+        <th>End</th>
+        <th>Players</th>
+        <th></th>
+      </tr></thead>
+      <tbody>${events.map((row) => `<tr>
+        <td>${escapeHtml(row.name)}</td>
+        <td>${escapeHtml(row.gameLabel || row.gameKey)}</td>
+        <td>${eventStatusPill(row.status)}</td>
+        <td>${escapeHtml(fmtWhen(row.startsAt))}</td>
+        <td>${escapeHtml(fmtWhen(row.endsAt))}</td>
+        <td>${fmt(row.counts?.leaderboard ?? 0)}</td>
+        <td>
+          <button type="button" class="btn ghost" data-event-edit="${escapeHtml(row.id)}">Edit</button>
+          <button type="button" class="btn ghost" data-event-delete="${escapeHtml(row.id)}" data-event-name="${escapeHtml(row.name)}">Delete</button>
+        </td>
+      </tr>`).join('')}</tbody>
+    </table></div>`
+    : '<p class="empty">No events yet</p>';
+
+  const liveBoard = state.eventBoard === 'snapshot' ? detail?.snapshot : detail?.live;
+  const bannerPreview = event?.bannerImageUrl
+    ? `<img class="event-banner-preview" src="${escapeHtml(event.bannerImageUrl)}" alt="Banner preview" />`
+    : '<p class="muted">No banner yet</p>';
+
+  const actions = event
+    ? `<div class="event-actions">
+        <button type="button" class="btn ghost" data-event-snapshot="${escapeHtml(event.id)}">Snapshot now</button>
+        <button type="button" class="btn ghost" data-event-hold="${escapeHtml(event.id)}" data-hold="${event.rewardHold ? 'false' : 'true'}">${event.rewardHold ? 'Release hold' : 'Hold rewards'}</button>
+        <button type="button" class="btn primary inline" data-event-approve="${escapeHtml(event.id)}">Approve rewards</button>
+      </div>`
+    : '';
+
+  const anomalyHtml = event
+    ? `<section class="panel">
+        <h2>Anomalies</h2>
+        <p class="chart-note dim">Flags only — v1 does not auto-block. High score ≥ 90,000 or ≥ 20 submits in the last hour.</p>
+        <div class="grid-2">
+          <div>
+            <h3>High scores</h3>
+            ${(anomalies.highScores || []).length
+              ? `<ul class="plain-list">${anomalies.highScores.map((row) => `<li>${escapeHtml(row.displayName || row.userId)} · ${fmt(row.bestScore)}</li>`).join('')}</ul>`
+              : '<p class="empty">None</p>'}
+          </div>
+          <div>
+            <h3>Attempt bursts</h3>
+            ${(anomalies.attemptBursts || []).length
+              ? `<ul class="plain-list">${anomalies.attemptBursts.map((row) => `<li>${escapeHtml(row.displayName || row.userId)} · ${fmt(row.attempts)} tries</li>`).join('')}</ul>`
+              : '<p class="empty">None</p>'}
+          </div>
+        </div>
+      </section>`
+    : '';
+
+  return `
+    <p class="chart-note dim">Event layer on Emoji Speak / Word Cards / Explain It. Times are Asia/Bangkok. One Active event per game.</p>
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Events</h2>
+        <button type="button" class="btn primary inline" data-event-new>New event</button>
+      </div>
+      ${rows}
+    </section>
+    <section class="panel">
+      <h2>${event ? `Edit: ${escapeHtml(event.name)}` : 'New event'}</h2>
+      ${actions}
+      <form id="event-form" class="article-form event-form" data-event-id="${escapeHtml(event?.id || '')}">
+        <label class="field">
+          <span>Name</span>
+          <input type="text" name="name" required maxlength="120" value="${escapeHtml(event?.name || '')}" />
+        </label>
+        <label class="field">
+          <span>Game</span>
+          <select name="gameKey">${EVENT_GAME_OPTIONS.map(([id, label]) =>
+            `<option value="${id}" ${event?.gameKey === id ? 'selected' : ''}>${label}</option>`).join('')}</select>
+        </label>
+        <label class="field">
+          <span>Explain It topic (optional)</span>
+          <input type="text" name="topicId" value="${escapeHtml(event?.topicId || '')}" placeholder="challenge" />
+        </label>
+        <label class="field">
+          <span>Starts (Bangkok)</span>
+          <input type="datetime-local" name="startsAt" required value="${escapeHtml(toBangkokInput(event?.startsAt))}" />
+        </label>
+        <label class="field">
+          <span>Ends (Bangkok)</span>
+          <input type="datetime-local" name="endsAt" required value="${escapeHtml(toBangkokInput(event?.endsAt))}" />
+        </label>
+        <label class="field">
+          <span>Headline TH</span>
+          <input type="text" name="headlineTh" value="${escapeHtml(event?.headlineTh || '')}" />
+        </label>
+        <label class="field">
+          <span>Headline EN</span>
+          <input type="text" name="headlineEn" value="${escapeHtml(event?.headlineEn || '')}" />
+        </label>
+        ${eventColorFieldHtml('themeColor', 'Theme color (banner shade, in-game strip)', event?.themeColor, '#1E2550')}
+        ${eventColorFieldHtml('accentColor', 'Accent color (event name, highlight, Play)', event?.accentColor, '#FFD84D')}
+        <label class="check article-publish">
+          <input type="checkbox" name="enabled" ${event?.enabled ? 'checked' : ''} />
+          Enable (Scheduled / Active from dates)
+        </label>
+        <label class="check article-publish">
+          <input type="checkbox" name="autoDistributeRewards" ${event?.autoDistributeRewards !== false ? 'checked' : ''} />
+          Auto-distribute after Finalizing
+        </label>
+        <label class="field field-wide">
+          <span>Banner (jpeg / png / webp, max 5MB)</span>
+          <input type="file" name="banner" accept="image/jpeg,image/png,image/webp" />
+          <p class="chart-note dim">Recommended 1200 × 400 px (3:1) for the Games tab. Uploads are resized and saved as WebP.</p>
+        </label>
+        <div class="article-hero-wrap">${bannerPreview}</div>
+        <div class="field-wide">
+          <div class="panel-head">
+            <h3>Reward tiers</h3>
+            <button type="button" class="btn ghost" data-event-add-tier>Add tier</button>
+          </div>
+          <div id="event-tiers">${tiers.map((tier, index) => eventTierRowHtml(tier, index)).join('')}</div>
+        </div>
+        <div class="article-form-actions">
+          <button type="submit" class="btn primary inline">${event ? 'Save event' : 'Create event'}</button>
+          <button type="button" class="btn ghost" data-event-copy>Copy JSON</button>
+        </div>
+      </form>
+    </section>
+    ${event ? `<section class="panel">
+      <div class="panel-head">
+        <h2>Leaderboard preview</h2>
+        <div class="presets">
+          <button type="button" class="chip ${state.eventBoard !== 'snapshot' ? 'active' : ''}" data-event-board="live">Live</button>
+          <button type="button" class="chip ${state.eventBoard === 'snapshot' ? 'active' : ''}" data-event-board="snapshot">Snapshot</button>
+        </div>
+      </div>
+      ${eventBoardRows(liveBoard)}
+    </section>` : ''}
+    ${anomalyHtml}
+  `;
+}
+
+async function submitEventForm(form) {
+  const payload = {
+    name: form.name.value.trim(),
+    gameKey: form.gameKey.value,
+    topicId: form.topicId.value.trim() || undefined,
+    startsAt: form.startsAt.value,
+    endsAt: form.endsAt.value,
+    enabled: form.enabled.checked,
+    autoDistributeRewards: form.autoDistributeRewards.checked,
+    headlineTh: form.headlineTh.value.trim() || undefined,
+    headlineEn: form.headlineEn.value.trim() || undefined,
+    // null clears a saved color back to the app default.
+    themeColor: normalizeHexColor(form.themeColor.value) || null,
+    accentColor: normalizeHexColor(form.accentColor.value) || null,
+    rewardTiers: readEventTiers(form).map((tier) => ({
+      rankFrom: tier.rankFrom,
+      rankTo: tier.rankTo,
+      nameTh: tier.nameTh,
+      nameEn: tier.nameEn,
+      avatarId: tier.avatarId || undefined,
+      avatarImageUrl: tier.avatarImageUrl || undefined,
+      avatarBgColor: tier.avatarBgColor || undefined,
+    })),
+  };
+  const id = form.dataset.eventId || state.eventEditId;
+  const banner = form.banner.files?.[0];
+  const tierFiles = readEventTiers(form);
+  els.status.textContent = id ? 'Saving event…' : 'Creating event…';
+  try {
+    const result = id
+      ? await apiSend(`/admin/events/${id}`, { method: 'PATCH', body: payload })
+      : await apiSend('/admin/events', { method: 'POST', body: payload });
+    const savedId = result.event?.id;
+    if (banner && savedId) {
+      els.status.textContent = 'Uploading banner…';
+      await apiUpload(`/admin/events/${savedId}/banner`, banner);
+    }
+    if (savedId) {
+      const savedTiers = result.event?.rewardTiers || [];
+      for (let i = 0; i < tierFiles.length; i += 1) {
+        const file = tierFiles[i].file;
+        const tierId = savedTiers[i]?.id;
+        if (file && tierId) {
+          els.status.textContent = 'Uploading avatar art…';
+          await apiUpload(`/admin/events/${savedId}/tiers/${tierId}/avatar`, file);
+        }
+      }
+    }
+    state.eventEditId = savedId || '';
+    state.cache.clear();
+    loadPage();
+  } catch (err) {
+    window.alert(err.message || 'Could not save event');
+    els.status.textContent = '';
+  }
+}
+
+async function deleteEvent(id, name) {
+  if (!id) return;
+  if (!window.confirm(`Delete “${name || 'this event'}”? Draft/scheduled only.`)) return;
+  try {
+    await apiSend(`/admin/events/${id}`, { method: 'DELETE' });
+    if (state.eventEditId === id) state.eventEditId = '';
+    state.cache.clear();
+    loadPage();
+  } catch (err) {
+    window.alert(err.message || 'Could not delete event');
+  }
+}
+
+async function setEventHold(id, hold) {
+  try {
+    await apiSend(`/admin/events/${id}/hold`, { method: 'POST', body: { hold } });
+    state.cache.clear();
+    loadPage();
+  } catch (err) {
+    window.alert(err.message || 'Could not update hold');
+  }
+}
+
+async function approveEventRewards(id) {
+  if (!window.confirm('Approve and distribute rewards now?')) return;
+  try {
+    await apiSend(`/admin/events/${id}/approve-rewards`, { method: 'POST' });
+    state.cache.clear();
+    loadPage();
+  } catch (err) {
+    window.alert(err.message || 'Could not approve rewards');
+  }
+}
+
+async function snapshotEvent(id) {
+  try {
+    await apiSend(`/admin/events/${id}/snapshot`, { method: 'POST' });
+    state.cache.clear();
+    loadPage();
+  } catch (err) {
+    window.alert(err.message || 'Could not snapshot');
+  }
+}
+
+els.page.addEventListener('click', (e) => {
+  const copy = e.target.closest('[data-event-copy]');
+  if (!copy) return;
+  const form = copy.closest('#event-form');
+  if (!form) return;
+  const payload = {
+    name: form.name.value.trim(),
+    gameKey: form.gameKey.value,
+    topicId: form.topicId.value.trim() || null,
+    startsAt: form.startsAt.value,
+    endsAt: form.endsAt.value,
+    enabled: form.enabled.checked,
+    autoDistributeRewards: form.autoDistributeRewards.checked,
+    headlineTh: form.headlineTh.value.trim() || null,
+    headlineEn: form.headlineEn.value.trim() || null,
+    themeColor: normalizeHexColor(form.themeColor.value) || null,
+    accentColor: normalizeHexColor(form.accentColor.value) || null,
+    rewardTiers: readEventTiers(form).map(({ file, ...tier }) => tier),
+  };
+  navigator.clipboard.writeText(JSON.stringify(payload, null, 2)).then(
+    () => { els.status.textContent = 'Copied event JSON'; },
+    () => window.alert(JSON.stringify(payload, null, 2)),
+  );
+});
+

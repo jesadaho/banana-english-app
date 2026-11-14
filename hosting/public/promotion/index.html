@@ -1,0 +1,985 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pro Max Promotion — Banana English</title>
+  <meta name="description" content="ฝึกพูดอังกฤษได้ไม่จำกัด ราคาโปรโมชัน 700 บาทต่อปี" />
+  <meta name="robots" content="noindex" />
+  <link rel="preload" as="image" href="/images/website/presale-founder-card-v3.webp?v=20261108" fetchpriority="high">
+  <link rel="icon" type="image/png" href="/favicon.png?v=20261024" />
+  <style>
+    @font-face {
+      font-family: 'LINE Seed Sans TH';
+      src: url('/fonts/LINESeedSansTH-Regular.ttf') format('truetype');
+      font-weight: 400;
+    }
+    @font-face {
+      font-family: 'LINE Seed Sans TH';
+      src: url('/fonts/LINESeedSansTH-Bold.ttf') format('truetype');
+      font-weight: 700;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'LINE Seed Sans TH', system-ui, sans-serif;
+      background: #FAF8F1;
+      color: #3A2A22;
+    }
+    .site-header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: #FAF8F1;
+      box-shadow: 0 8px 20px rgba(40, 30, 10, 0.04);
+    }
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      min-height: 76px;
+    }
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: #1c1c1c;
+      text-decoration: none;
+    }
+    .logo img { width: 40px; height: 40px; object-fit: contain; }
+    .logo-text { display: flex; flex-direction: column; line-height: 1.05; }
+    .logo-text strong { font-size: 22px; font-weight: 800; }
+    .logo-text span { font-size: 10px; letter-spacing: 0.22em; font-weight: 600; }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 28px;
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+    .nav-links a {
+      color: #1c1c1c;
+      font-size: 16px;
+      font-weight: 500;
+      text-decoration: none;
+    }
+    .nav-links a:hover { color: #111; }
+    .nav-mobile { display: none; align-items: center; gap: 14px; }
+    .nav-mobile a { color: #1c1c1c; font-weight: 600; text-decoration: none; }
+    .hero {
+      background: #171717;
+      color: #FAF8F2;
+      padding: 64px 20px 56px;
+      overflow: hidden;
+    }
+    .hero-grid {
+      width: min(980px, calc(100% - 32px));
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 1.25fr 0.75fr;
+      gap: 40px;
+      align-items: center;
+    }
+    .hero-copy { text-align: left; }
+    .hero-art {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 0;
+    }
+    .hero-card {
+      width: 175%;
+      max-width: none;
+      height: auto;
+      flex: none;
+      display: block;
+    }
+    .badge {
+      display: inline-block;
+      letter-spacing: 0.14em;
+      font-size: 12px;
+      font-weight: 700;
+      color: #2B2416;
+      background: #F5CE47;
+      border: 0;
+      border-radius: 999px;
+      padding: 6px 12px;
+    }
+    h1 {
+      margin: 18px 0 12px;
+      max-width: 640px;
+      font-size: 40px;
+      line-height: 1.3;
+      color: #FAF8F2;
+    }
+    h1 .line { display: block; }
+    h1 .hl { color: #F5CE47; }
+    .lead { margin: 0 0 22px; max-width: 460px; color: #B5B5AD; line-height: 1.6; text-align: left; }
+    .hero-price {
+      margin: 6px 0 4px;
+      color: #F5CE47;
+      font-size: 56px;
+      font-weight: 800;
+      line-height: 1;
+      letter-spacing: -0.03em;
+    }
+    .hero-price span { font-size: 22px; font-weight: 700; letter-spacing: 0; }
+    .hero-limit { margin: 0 0 22px; color: #B5B5AD; font-size: 16px; }
+    .seats { margin-top: 14px; color: #F5CE47; font-weight: 700; }
+    .wrap { width: min(980px, calc(100% - 32px)); margin: 0 auto; }
+    .btn {
+      display: inline-block;
+      border: 0;
+      border-radius: 16px;
+      background: #F5CE47;
+      color: #2B2416;
+      font: inherit;
+      font-weight: 700;
+      font-size: 18px;
+      padding: 16px 22px;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    .hero .btn {
+      border-radius: 999px;
+      color: #171717;
+      padding: 15px 32px;
+      margin-top: 28px;
+    }
+    .hero-countdown { margin: 0; color: #FAF8F2; }
+    .hero-countdown-label { margin: 0 0 8px; font-size: 16px; font-weight: 500; }
+    .ticks { display: flex; align-items: flex-start; gap: 8px; }
+    .tick { min-width: 64px; text-align: center; }
+    .tick b {
+      display: block;
+      color: #F5CE47;
+      font-size: 44px;
+      font-weight: 800;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+    }
+    .tick small { display: block; margin-top: 6px; color: #B5B5AD; font-size: 13px; }
+    .colon {
+      color: #F5CE47;
+      font-size: 36px;
+      font-weight: 700;
+      line-height: 1;
+      padding-top: 2px;
+    }
+    .hero-countdown[hidden],
+    .btn[hidden],
+    .fine[hidden] { display: none; }
+    .btn:disabled { opacity: 0.6; cursor: default; }
+    .btn.dark { background: #2B2416; color: #F5CE47; }
+    .offer .btn {
+      display: flex; width: 100%; align-items: center; justify-content: center; gap: 8px;
+      background: #fff; color: #2B2416; border-radius: 14px;
+    }
+    .offer .btn + .btn { margin-top: 10px; }
+    .offer .btn.apple { background: #000; color: #fff; }
+    .offer .btn.ghost {
+      background: transparent;
+      color: #B5B5AD;
+      border: 1px solid #3A3A36;
+    }
+    .session { margin-top: 4px; }
+    .session[hidden] { display: none !important; }
+    .session-email { margin: 0 0 12px; color: #B5B5AD; font-size: 13px; word-break: break-all; }
+    .btn[hidden] { display: none !important; }
+    .offer .btn svg { width: 18px; height: 18px; }
+    section { padding: 72px 0 8px; }
+    h2 { margin: 0 0 8px; font-size: 28px; text-align: center; }
+    .sub { margin: 0 0 22px; text-align: center; color: #8A7064; }
+    .cards, .steps { display: grid; gap: 12px; }
+    .cards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .steps { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .card, .step, .faq details {
+      background: #fff;
+      border-radius: 20px;
+      padding: 18px;
+      box-shadow: 0 8px 24px rgba(90, 58, 46, 0.06);
+    }
+    .card h3, .step h3 { margin: 10px 0 4px; font-size: 16px; }
+    .soon {
+      display: inline-block;
+      margin-left: 6px;
+      background: #F5CE47;
+      color: #2B2416;
+      font-size: 11px;
+      font-weight: 700;
+      border-radius: 999px;
+      padding: 2px 8px;
+      vertical-align: middle;
+    }
+    .card p, .step p, .muted { margin: 0; color: #7A5A4E; line-height: 1.55; font-size: 14px; }
+    .icon {
+      width: 36px; height: 36px; border-radius: 12px;
+      background: #171717; color: #F5CE47;
+      display: grid; place-items: center;
+    }
+    .icon svg { width: 18px; height: 18px; }
+    .offer-slot { display: flex; justify-content: center; padding: 64px 0 16px; }
+    .offer {
+      position: relative;
+      width: min(440px, 100%);
+      margin: 0;
+      background: #171717;
+      color: #FAF8F2;
+      border: 1px solid #F5CE47;
+      border-radius: 28px;
+      padding: 32px 26px 18px;
+      text-align: center;
+      box-shadow: 0 16px 40px rgba(43, 36, 22, 0.12);
+    }
+    .offer-badge {
+      position: absolute; top: 0; left: 50%; transform: translate(-50%, -50%);
+      background: #F5CE47; color: #2B2416; font-weight: 700; font-size: 12px;
+      letter-spacing: 0.08em; border-radius: 999px; padding: 6px 12px;
+    }
+    .offer-kicker { margin: 0; color: #FAF8F2; font-weight: 700; }
+    .price { margin: 4px 0 0; font-size: 48px; font-weight: 700; line-height: 1; }
+    .price span { font-size: 18px; font-weight: 700; }
+    .offer-note { margin: 8px 0 16px; color: #B5B5AD; font-size: 13px; }
+    .seat-row {
+      display: flex; justify-content: space-between; gap: 12px;
+      font-size: 14px; font-weight: 700;
+    }
+    .seat-row .left { color: #F5CE47; }
+    .seat-row .right { color: #B5B5AD; font-weight: 400; }
+    .bar { height: 8px; background: #3A3A36; border-radius: 999px; overflow: hidden; margin: 8px 0 12px; }
+    .bar span { display: block; height: 100%; background: #F5CE47; }
+    .countdown {
+      display: flex; justify-content: center; align-items: center; gap: 6px;
+      margin: 0 0 16px; color: #B5B5AD; font-size: 14px;
+    }
+    .checks { margin: 0 0 16px; padding: 0; list-style: none; text-align: left; }
+    .checks li { padding: 5px 0 5px 26px; position: relative; }
+    .checks li::before { content: '✓'; position: absolute; left: 0; color: #F5CE47; font-weight: 700; }
+    .fine { margin: 10px 0 0; color: #B5B5AD; font-size: 12px; }
+    .how { background: transparent; margin-top: 24px; padding: 64px 0 24px; }
+    .how h2 { margin-bottom: 18px; }
+    .step { display: flex; gap: 12px; align-items: flex-start; text-align: left; }
+    .step h3 { margin-top: 0; }
+    .step-no {
+      width: 32px; height: 32px; border-radius: 50%; flex: none;
+      background: #F5CE47; display: grid; place-items: center; font-weight: 700;
+    }
+    .faq { padding-top: 36px; }
+    .faq details { margin-bottom: 10px; }
+    .faq summary { cursor: pointer; font-weight: 700; }
+    .faq p { margin-top: 8px; }
+    footer { padding: 8px 0 48px; color: #9A7A6E; text-align: center; }
+    .footer-links { margin: 0 0 12px; }
+    .footer-links a { color: #7A5A4E; text-decoration: none; margin: 0 10px; }
+    .footer-links a:hover { text-decoration: underline; }
+    .pay {
+      position: fixed; inset: 0; background: rgba(43, 36, 22, 0.55);
+      display: none; place-items: center; padding: 20px;
+    }
+    .pay.open { display: grid; }
+    .pay-card {
+      width: min(420px, 100%);
+      background: #FAF8F1;
+      border-radius: 24px;
+      padding: 24px;
+      text-align: center;
+      max-height: min(92vh, 720px);
+      overflow: auto;
+    }
+    .pay-card .btn { width: 100%; }
+    .pay-card .btn + .btn { margin-top: 10px; }
+    .pay-card img { width: min(240px, 72vw); height: auto; aspect-ratio: 1; object-fit: contain; background: #fff; border-radius: 16px; }
+    .pay-hint { margin: 10px 0 0; color: #7A5A4E; font-size: 14px; line-height: 1.5; }
+    .pay-hint[hidden] { display: none; }
+    .inapp {
+      display: none;
+      margin: 0 0 12px;
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: #FFF4D0;
+      color: #3A2A22;
+      font-size: 14px;
+      line-height: 1.45;
+      text-align: left;
+    }
+    .inapp.show { display: block; }
+    .error { color: #9B2C2C; }
+    .error:empty { display: none; }
+    @media (max-width: 800px) {
+      h1 { font-size: 32px; }
+      .hero-grid, .cards, .steps { grid-template-columns: 1fr; }
+      .price { font-size: 40px; }
+      .nav { min-height: 64px; }
+      .nav-links { display: none; }
+      .nav-mobile { display: flex; }
+      .logo-text strong { font-size: 18px; }
+      .hero-price { font-size: 44px; }
+      .tick { min-width: 52px; }
+      .tick b { font-size: 32px; }
+      .colon { font-size: 26px; }
+      .ticks { justify-content: center; }
+      .hero-copy { text-align: center; }
+      .hero-art { width: min(420px, 100%); margin: 28px auto 0; }
+      .hero-card { width: 158%; }
+    }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap nav">
+      <a class="logo" href="/">
+        <img src="/images/website/banana-icon.webp?v=20261024" alt="" width="40" height="40">
+        <span class="logo-text">
+          <strong>Banana</strong>
+          <span>ENGLISH</span>
+        </span>
+      </a>
+      <nav aria-label="หลัก">
+        <ul class="nav-links">
+          <li><a href="/#teachers">Teachers</a></li>
+          <li><a href="/articles/">Articles</a></li>
+        </ul>
+      </nav>
+      <div class="nav-mobile">
+        <a href="/#teachers">Teachers</a>
+        <a href="/articles/">Articles</a>
+      </div>
+    </div>
+  </header>
+
+  <header class="hero">
+    <div class="hero-grid">
+      <div class="hero-copy">
+        <div class="badge">PROMOTION</div>
+        <h1>
+          <span class="line">ฝึกพูดอังกฤษ<span class="hl">ได้ไม่จำกัด</span></span>
+          <span class="line">กับ Banana English <span class="hl">Pro Max</span></span>
+        </h1>
+        <p class="hero-price">700 <span>บาท / ปี</span></p>
+        <p class="hero-limit">โปรโมชันพิเศษ · จ่ายครั้งเดียวทั้งปี</p>
+        <div class="hero-countdown" id="hero-countdown">
+          <p class="hero-countdown-label">โปรโมชันนี้เหลืออีก</p>
+          <div class="ticks">
+            <div class="tick"><b id="cd-days">00</b><small>วัน</small></div>
+            <span class="colon" aria-hidden="true">:</span>
+            <div class="tick"><b id="cd-hours">00</b><small>ชั่วโมง</small></div>
+            <span class="colon" aria-hidden="true">:</span>
+            <div class="tick"><b id="cd-mins">00</b><small>นาที</small></div>
+            <span class="colon" aria-hidden="true">:</span>
+            <div class="tick"><b id="cd-secs">00</b><small>วินาที</small></div>
+          </div>
+        </div>
+        <a class="btn" href="#offer" data-open-offer hidden>รับสิทธิ์ Pro Max ฿700/ปี</a>
+      </div>
+      <div class="hero-art">
+        <img class="hero-card" src="/images/website/presale-founder-card-v3.webp?v=20261108" alt="การ์ด Banana English Pro Max" width="1200" height="638" fetchpriority="high">
+      </div>
+    </div>
+  </header>
+
+  <div class="wrap">
+    <section>
+      <h2>Pro Max ได้อะไรบ้าง</h2>
+      <p class="sub">ทุกอย่างในแอป แบบไม่มีขีดจำกัด</p>
+      <div class="cards">
+        <article class="card">
+          <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 15c-2 0-3-1.3-3-3s1-3 3-3c2 0 3.2 2 5 3-1.8 1-3 3-5 3zm10 0c-2 0-3.2-2-5-3 1.8-1 3-3 5-3 2 0 3 1.3 3 3s-1 3-3 3z"/></svg></div>
+          <h3>เรียนไม่จำกัด</h3>
+          <p>เรียนได้ไม่จำกัด ไม่ต้องใช้กล้วย ไม่ต้องรอเติม</p>
+        </article>
+        <article class="card">
+          <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><path d="M7 7l10 10"/></svg></div>
+          <h3>ไม่มีโฆษณา</h3>
+          <p>ไม่มีโฆษณาคั่น เรียนต่อเนื่องได้เต็มที่</p>
+        </article>
+        <article class="card">
+          <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 4h9a3 3 0 0 1 3 3v13H9a3 3 0 0 0-3 3z"/><path d="M6 4v16"/></svg></div>
+          <h3>เรียนผ่านเรื่องราว <span class="soon">เร็ว ๆ นี้</span></h3>
+          <p>วิดีโอแอนิเมชันเรื่องสั้นกับครูบีและเพื่อน ๆ เพิ่มความสนุกในการเรียนไปอีก</p>
+        </article>
+        <article class="card">
+          <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v3"/></svg></div>
+          <h3>ห้องฝึกพูดสด <span class="soon">เร็ว ๆ นี้</span></h3>
+          <p>ฝึกพูดอังกฤษกับเพื่อน ๆ ในห้องสนทนาสด</p>
+        </article>
+      </div>
+    </section>
+
+    <div class="offer-slot">
+      <section class="offer" id="offer">
+        <div class="offer-badge">PROMOTION</div>
+        <p class="offer-kicker">Pro Max · 1 ปี</p>
+        <p class="price">฿700 <span>/ ปี</span></p>
+        <p class="offer-note">ตกเดือนละประมาณ ฿58 · ราคาโปรโมชันพิเศษ</p>
+        <div class="seat-row">
+          <span class="left" id="offer-seats">กำลังนับวันเหลือ…</span>
+          <span class="right" id="offer-sold">ถึงสิ้นเดือน พ.ย. 2026</span>
+        </div>
+        <p class="countdown"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v5l3 2"/></svg><span id="countdown"></span></p>
+        <ul class="checks">
+          <li>ทุกสิทธิ์ Pro Max ตลอด 1 ปี</li>
+          <li>เรียนไม่จำกัด ไม่หักกล้วย ตลอด 1 ปี</li>
+          <li>จ่ายครั้งเดียวผ่าน PromptPay ไม่มีค่าใช้จ่ายรายเดือน</li>
+        </ul>
+        <button class="btn" type="button" data-buy="google" hidden>
+          <svg viewBox="0 0 18 18" aria-hidden="true"><path fill="#4285F4" d="M17.6 9.2c0-.6-.1-1.2-.2-1.8H9v3.4h4.8c-.2 1.1-.9 2.1-1.8 2.7v2.2h3c1.7-1.6 2.6-3.9 2.6-6.5z"/><path fill="#34A853" d="M9 18c2.4 0 4.5-.8 6-2.2l-3-2.2c-.8.6-1.8.9-3 .9-2.3 0-4.3-1.6-5-3.7H.9v2.3C2.4 16 5.5 18 9 18z"/><path fill="#FBBC05" d="M4 10.8c-.2-.6-.3-1.2-.3-1.8s.1-1.2.3-1.8V4.9H.9C.3 6.1 0 7.5 0 9s.3 2.9.9 4.1L4 10.8z"/><path fill="#EA4335" d="M9 3.6c1.3 0 2.5.5 3.4 1.3l2.6-2.6C13.5.9 11.4 0 9 0 5.5 0 2.4 2 0.9 4.9L4 7.2C4.7 5.1 6.7 3.6 9 3.6z"/></svg>
+          สมัครด้วย Google
+        </button>
+        <button class="btn apple" type="button" data-buy="apple" hidden>
+          <svg viewBox="0 0 18 18" aria-hidden="true"><path fill="currentColor" d="M13.5 9.4c0-2.2 1.8-3.3 1.9-3.4-1-1.5-2.6-1.7-3.2-1.7-1.3-.1-2.6.8-3.3.8s-1.7-.8-2.8-.7c-1.5.1-2.8.8-3.6 2.1-1.5 2.7-.4 6.6 1.1 8.8.7 1.1 1.6 2.3 2.7 2.2 1.1 0 1.5-.7 2.8-.7s1.6.7 2.8.7c1.2 0 1.9-1.1 2.6-2.1.8-1.2 1.1-2.3 1.1-2.4-.1 0-2.2-.8-2.2-3.6zM11.5 3.6c.6-.7 1-1.7.9-2.6-.8.1-1.8.6-2.4 1.3-.5.6-1 1.6-.9 2.5.9.1 1.8-.4 2.4-1.2z"/></svg>
+          สมัครด้วย Apple
+        </button>
+        <div class="session" id="session" hidden>
+          <p class="session-email">เข้าสู่ระบบแล้ว<br><span id="session-email"></span></p>
+          <button class="btn" type="button" id="show-qr">แสดง QR PromptPay</button>
+          <button class="btn ghost" type="button" id="sign-out">ออกจากระบบ</button>
+        </div>
+        <p class="inapp" id="inapp-note">เปิดหน้านี้ใน Safari หรือ Chrome ก่อนนะครับ ถ้าเปิดจาก LINE / Instagram / Facebook การจ่าย PromptPay จะไม่ขึ้น</p>
+        <p class="error" id="form-error"></p>
+        <p class="fine" hidden>ไม่ต้องเปิดแอปก่อน จ่ายแล้วค่อยล็อกอินบัญชีนี้ในแอป</p>
+      </section>
+    </div>
+  </div>
+
+  <section class="how">
+    <div class="wrap">
+      <h2>ซื้อง่าย 3 ขั้นตอน</h2>
+      <div class="steps">
+        <article class="step"><div class="step-no">1</div><div><h3>เข้าสู่ระบบด้วย Google หรือ Apple</h3><p>บนหน้านี้ได้เลย ไม่ต้องเปิดแอปก่อน</p></div></article>
+        <article class="step"><div class="step-no">2</div><div><h3>สแกนจ่าย PromptPay</h3><p>จ่ายผ่านแอปธนาคารไหนก็ได้ ไม่ต้องใช้บัตร</p></div></article>
+        <article class="step"><div class="step-no">3</div><div><h3>เปิดแอปแล้วล็อกอินบัญชีนี้</h3><p>ระบบดึงสิทธิ์ Pro Max มาติดโปรไฟล์ให้อัตโนมัติ</p></div></article>
+      </div>
+    </div>
+  </section>
+
+  <div class="wrap">
+    <section class="faq">
+      <h2>คำถามที่พบบ่อย</h2>
+      <details>
+        <summary>ต้องเปิดแอปก่อนไหม</summary>
+        <p>ไม่ต้องเปิดแอปก่อน จ่ายด้วย Google หรือ Apple บนหน้านี้ได้เลย หลังจ่ายให้เปิดแอปแล้วล็อกอินบัญชีเดียวกัน ระบบจะดึงสิทธิ์มาให้</p>
+      </details>
+      <details>
+        <summary>จ่ายแล้วใช้ได้เมื่อไหร่</summary>
+        <p>หลังสแกน PromptPay สำเร็จ สิทธิ์ถูกเก็บไว้แล้ว เปิดแอป Banana English แล้วเข้าสู่ระบบด้วยบัญชีเดียวกัน จะเห็นป้าย PRO MAX</p>
+      </details>
+      <details>
+        <summary>ใช้ได้นานแค่ไหน</summary>
+        <p>1 ปี นับจากวันที่จ่ายสำเร็จ ถ้ายังเป็น Pro Max อยู่ การต่ออายุจะนับจากวันหมดอายุเดิม</p>
+      </details>
+      <details>
+        <summary>อยู่ต่างประเทศจ่ายได้ไหม</summary>
+        <p>ได้ ถ้ายังมีแอปธนาคารไทยที่สแกน PromptPay ได้ QR นี้รับเงินผ่าน PromptPay เท่านั้น</p>
+      </details>
+    </section>
+
+    <footer>
+      <p class="footer-links">
+        <a href="/privacy/">นโยบายความเป็นส่วนตัว</a>
+        <a href="/refund/">นโยบายการคืนเงิน</a>
+        <a href="/support/">ติดต่อเรา</a>
+      </p>
+      Banana English · Pro Max Promotion
+    </footer>
+  </div>
+
+  <div class="pay" id="pay">
+    <div class="pay-card">
+      <h2 id="pay-title">สแกน PromptPay</h2>
+      <p class="muted" id="pay-copy">฿700 · QR หมดอายุใน 15 นาที</p>
+      <p><img id="qr" alt="PromptPay QR" hidden /></p>
+      <p class="pay-hint" id="pay-hint" hidden></p>
+      <p class="error" id="pay-error"></p>
+      <p id="pay-actions"></p>
+      <button class="btn" type="button" id="pay-save" hidden>บันทึกรูป QR</button>
+      <button class="btn dark" type="button" id="pay-close">ปิด</button>
+    </div>
+  </div>
+
+  <script src="/admin/config.js"></script>
+  <script type="module">
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js';
+    import {
+      initializeAuth,
+      indexedDBLocalPersistence,
+      browserLocalPersistence,
+      browserPopupRedirectResolver,
+      onAuthStateChanged,
+      GoogleAuthProvider,
+      OAuthProvider,
+      signInWithPopup,
+      signInWithRedirect,
+      getRedirectResult,
+      signOut,
+    } from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js';
+
+    const cfg = window.ADMIN_CONFIG;
+    const api = cfg.apiBaseUrl;
+    // Same-origin auth handler: browsers that block third-party storage
+    // (Safari, new Chrome) drop redirect sign-in through firebaseapp.com.
+    // Needs https://bananaenglish.app/__/auth/handler in the Apple Services ID
+    // return URLs and the Google OAuth client redirect URIs.
+    const firebaseConfig = location.hostname === 'bananaenglish.app'
+      ? { ...cfg.firebase, authDomain: location.hostname }
+      : cfg.firebase;
+    const auth = initializeAuth(initializeApp(firebaseConfig), {
+      persistence: [indexedDBLocalPersistence, browserLocalPersistence],
+      popupRedirectResolver: browserPopupRedirectResolver,
+    });
+    const googleProvider = new GoogleAuthProvider();
+    googleProvider.setCustomParameters({ prompt: 'select_account' });
+    const appleProvider = new OAuthProvider('apple.com');
+    appleProvider.addScope('email');
+    // Do not request name: Apple treats that as Sign Up and often shows
+    // "Sign Up not completed" in the web flow.
+    const ua = navigator.userAgent || '';
+    const isIpad = /iPad/i.test(ua)
+      || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const isIphone = /iPhone|iPod/.test(ua) && !isIpad;
+    const isIos = isIpad || isIphone;
+    const isMobile = isIos || /Android|Mobile/i.test(ua);
+    const isChromeIos = /CriOS/i.test(ua);
+    // iPad Safari completes Google popup like desktop. Redirect through
+    // firebaseapp.com never returns a session on iPad, so skip it there.
+    const needsRedirectAuth = isIphone;
+    const inAppBrowser = /Line\/|FBAN|FBAV|FB_IAB|Instagram|Twitter|TikTok|ByteDance|MicroMessenger|KAKAOTALK|Snapchat/i.test(ua);
+    const pay = document.getElementById('pay');
+    const formError = document.getElementById('form-error');
+    const inappNote = document.getElementById('inapp-note');
+    let pollTimer = 0;
+    let qrObjectUrl = '';
+    let purchasing = false;
+    if (inAppBrowser && inappNote) inappNote.classList.add('show');
+    const PENDING_KEY = 'presaleAuth';
+    function setPending(kind) {
+      try { sessionStorage.setItem(PENDING_KEY, kind); } catch {}
+      try { localStorage.setItem(PENDING_KEY, kind); } catch {}
+    }
+    function getPending() {
+      try { return sessionStorage.getItem(PENDING_KEY) || localStorage.getItem(PENDING_KEY); }
+      catch { return null; }
+    }
+    function clearPending() {
+      try { sessionStorage.removeItem(PENDING_KEY); } catch {}
+      try { localStorage.removeItem(PENDING_KEY); } catch {}
+    }
+
+    // Promotion window (API may override closesAt).
+    let SALE_OPENS_AT = Date.parse('2026-10-18T14:00:00.000Z');
+    let SALE_CLOSES_AT = Date.parse('2026-11-30T17:00:00.000Z');
+    const PREVIEW = new URLSearchParams(location.search).has('preview');
+
+    function pad(n) { return String(n).padStart(2, '0'); }
+
+    function countdownParts(left) {
+      const total = Math.max(0, Math.floor(left / 1000));
+      return {
+        days: Math.floor(total / 86400),
+        hours: Math.floor((total % 86400) / 3600),
+        mins: Math.floor((total % 3600) / 60),
+        secs: total % 60,
+      };
+    }
+
+    function renderCountdown() {
+      const now = Date.now();
+      const opened = PREVIEW || now >= SALE_OPENS_AT;
+      const closed = !PREVIEW && now >= SALE_CLOSES_AT;
+      const live = opened && !closed;
+      const target = opened ? SALE_CLOSES_AT : SALE_OPENS_AT;
+      const parts = countdownParts(target - now);
+      const offer = document.getElementById('countdown');
+      if (offer) {
+        offer.textContent = closed
+          ? 'ปิดรับแล้ว'
+          : opened
+            ? `ปิดรับใน ${parts.days} วัน ${pad(parts.hours)} ชม. ${pad(parts.mins)} นาที ${pad(parts.secs)} วินาที`
+            : `เปิดรับใน ${parts.days} วัน ${pad(parts.hours)} ชม. ${pad(parts.mins)} นาที ${pad(parts.secs)} วินาที`;
+      }
+      const seats = document.getElementById('offer-seats');
+      if (seats) seats.textContent = closed ? 'ปิดรับแล้ว' : `เหลืออีก ${parts.days} วัน`;
+      const soldEl = document.getElementById('offer-sold');
+      if (soldEl) soldEl.textContent = 'ถึงสิ้นเดือน พ.ย. 2026';
+      const heroCountdown = document.getElementById('hero-countdown');
+      if (heroCountdown) heroCountdown.hidden = !opened || closed;
+      const heroLabel = document.querySelector('.hero-countdown-label');
+      if (heroLabel) {
+        heroLabel.textContent = opened ? 'โปรโมชันนี้เหลืออีก' : 'เปิดโปรโมชันใน';
+      }
+      for (const [id, value] of [
+        ['cd-days', parts.days],
+        ['cd-hours', parts.hours],
+        ['cd-mins', parts.mins],
+        ['cd-secs', parts.secs],
+      ]) {
+        const el = document.getElementById(id);
+        if (el) el.textContent = pad(value);
+      }
+      document.querySelectorAll('[data-open-offer], .fine').forEach((el) => {
+        el.hidden = !live;
+      });
+      syncSession(auth.currentUser, live);
+    }
+
+    function saleIsLive() {
+      const now = Date.now();
+      const opened = PREVIEW || now >= SALE_OPENS_AT;
+      const closed = !PREVIEW && now >= SALE_CLOSES_AT;
+      return opened && !closed;
+    }
+
+    function syncSession(user, live = saleIsLive()) {
+      const signedIn = Boolean(user);
+      const session = document.getElementById('session');
+      const emailEl = document.getElementById('session-email');
+      if (session) session.hidden = !live || !signedIn;
+      if (emailEl) emailEl.textContent = user?.email || user?.displayName || 'บัญชีนี้';
+      document.querySelectorAll('[data-buy]').forEach((el) => {
+        el.hidden = !live || signedIn;
+      });
+    }
+
+    async function loadStatus() {
+      const res = await fetch(`${api}/presale/status`);
+      if (!res.ok) throw new Error('status');
+      const status = await res.json();
+      if (status.opensAt) {
+        const opensAt = Date.parse(status.opensAt);
+        if (!Number.isNaN(opensAt)) SALE_OPENS_AT = opensAt;
+      }
+      if (status.closesAt) {
+        const closesAt = Date.parse(status.closesAt);
+        if (!Number.isNaN(closesAt)) SALE_CLOSES_AT = closesAt;
+      }
+      renderCountdown();
+    }
+
+    function showPay() { pay.classList.add('open'); }
+    function hidePay() {
+      pay.classList.remove('open');
+      window.clearInterval(pollTimer);
+    }
+
+    function qrSrc(value) {
+      if (!value) return '';
+      return value.startsWith('data:') ? value : `data:image/png;base64,${value}`;
+    }
+
+    function qrBlob(value) {
+      const raw = String(value).includes(',') ? String(value).split(',')[1] : String(value);
+      const bin = atob(raw);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+      return new Blob([bytes], { type: 'image/png' });
+    }
+
+    function clearQr() {
+      const img = document.getElementById('qr');
+      img.hidden = true;
+      img.removeAttribute('src');
+      document.getElementById('pay-hint').hidden = true;
+      document.getElementById('pay-save').hidden = true;
+      if (qrObjectUrl) {
+        URL.revokeObjectURL(qrObjectUrl);
+        qrObjectUrl = '';
+      }
+    }
+
+    async function showQr(value) {
+      const img = document.getElementById('qr');
+      const src = qrSrc(value);
+      if (!src) {
+        clearQr();
+        document.getElementById('pay-error').textContent = 'ยังสร้าง QR ไม่สำเร็จ ลองสมัครอีกครั้ง';
+        return;
+      }
+      try {
+        if (qrObjectUrl) URL.revokeObjectURL(qrObjectUrl);
+        qrObjectUrl = URL.createObjectURL(qrBlob(value));
+        img.src = qrObjectUrl;
+      } catch {
+        img.src = src;
+      }
+      img.hidden = false;
+      const hint = document.getElementById('pay-hint');
+      hint.hidden = false;
+      hint.textContent = isMobile
+        ? 'มือถือสแกน QR บนจอตัวเองไม่ได้ กดบันทึกรูป แล้วเปิดแอปธนาคาร เลือกสแกนจากคลังภาพ'
+        : 'สแกนด้วยแอปธนาคารบนมือถือ';
+      document.getElementById('pay-save').hidden = !isMobile;
+    }
+
+    async function saveQr() {
+      const img = document.getElementById('qr');
+      if (!img.src) return;
+      try {
+        const blob = await fetch(img.src).then((r) => r.blob());
+        const file = new File([blob], 'banana-promax-promptpay.png', { type: 'image/png' });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: 'PromptPay Banana English' });
+          return;
+        }
+        const a = document.createElement('a');
+        a.href = img.src;
+        a.download = 'banana-promax-promptpay.png';
+        a.click();
+      } catch {
+        formError.textContent = 'กดค้างที่รูป QR เพื่อบันทึก';
+      }
+    }
+
+    async function poll(orderId, token) {
+      window.clearInterval(pollTimer);
+      const tick = async () => {
+        const res = await fetch(`${api}/presale/orders/${orderId}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!res.ok) return;
+        const order = await res.json();
+        if (order.status === 'paid') {
+          window.clearInterval(pollTimer);
+          clearQr();
+          document.getElementById('pay-title').textContent = 'เปิดสิทธิ์แล้ว';
+          document.getElementById('pay-copy').textContent = 'เปิดแอป Banana English แล้วเข้าสู่ระบบด้วยบัญชีนี้';
+          document.getElementById('pay-actions').innerHTML =
+            '<a class="btn" href="https://apps.apple.com/th/app/banana-english/id6801801477">App Store</a> ' +
+            '<a class="btn" href="https://play.google.com/store/apps/details?id=com.bananaenglish.app">Google Play</a>';
+          loadStatus().catch(() => {});
+        } else if (order.status === 'expired') {
+          window.clearInterval(pollTimer);
+          document.getElementById('pay-error').textContent = 'QR หมดอายุแล้ว กดสมัครอีกครั้งเพื่อออกรหัสใหม่';
+        }
+      };
+      pollTimer = window.setInterval(tick, 3000);
+      tick();
+    }
+
+    function authProvider(kind) {
+      return kind === 'apple' ? appleProvider : googleProvider;
+    }
+
+    function shouldFallbackRedirect(err, kind) {
+      const code = err?.code || '';
+      if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
+        return true;
+      }
+      const applePopupDropped = kind === 'apple' && (
+        code === 'auth/cancelled-popup-request'
+        || code === 'auth/popup-closed-by-user'
+        || code === 'auth/internal-error'
+      );
+      if (applePopupDropped) return true;
+      // iPad Safari completes Google popup; redirect there often drops the session.
+      if (isIpad) return false;
+      return isMobile && (
+        code === 'auth/cancelled-popup-request'
+        || code === 'auth/popup-closed-by-user'
+        || code === 'auth/internal-error'
+      );
+    }
+
+    async function signIn(kind) {
+      const provider = authProvider(kind);
+      // Apple: full-page redirect on this origin. A popup through
+      // /__/auth/handler makes Apple show "Sign Up not completed".
+      // iPhone Google still needs redirect (popup storage is partitioned).
+      if (kind === 'apple' || needsRedirectAuth) {
+        setPending(kind);
+        await signInWithRedirect(auth, provider);
+        return null;
+      }
+      try {
+        return await signInWithPopup(auth, provider);
+      } catch (err) {
+        if (auth.currentUser) return { user: auth.currentUser };
+        if (err?.code === 'auth/popup-closed-by-user' || err?.code === 'auth/cancelled-popup-request') {
+          const user = await waitForSignedInUser(2500);
+          if (user) return { user };
+        }
+        if (shouldFallbackRedirect(err, kind)) {
+          setPending(kind);
+          await signInWithRedirect(auth, provider);
+          return null;
+        }
+        throw err;
+      }
+    }
+
+    function failCheckout(message) {
+      showPay();
+      clearQr();
+      document.getElementById('pay-actions').textContent = '';
+      document.getElementById('pay-title').textContent = 'ยังสร้าง QR ไม่ได้';
+      document.getElementById('pay-copy').textContent = message;
+      document.getElementById('pay-error').textContent = message;
+      formError.textContent = message;
+    }
+
+    async function completePurchase(idToken) {
+      const res = await fetch(`${api}/presale/orders`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const code = body.code || body.message?.code;
+        if (code === 'SOLD_OUT' || code === 'SALE_CLOSED') {
+          failCheckout('ปิดรับแล้ว');
+        } else if (code === 'SALE_NOT_OPEN') {
+          failCheckout('ยังไม่เปิดรับ');
+        } else {
+          failCheckout('สร้างรายการจ่ายไม่สำเร็จ ลองใหม่อีกครั้ง');
+        }
+        return;
+      }
+      showPay();
+      document.getElementById('pay-error').textContent = '';
+      document.getElementById('pay-actions').textContent = '';
+      if (body.alreadyActive) {
+        clearQr();
+        document.getElementById('pay-title').textContent = body.pendingClaim
+          ? 'จ่ายแล้ว'
+          : 'คุณมี Pro Max อยู่แล้ว';
+        document.getElementById('pay-copy').textContent = body.pendingClaim
+          ? 'เปิดแอป Banana English แล้วเข้าสู่ระบบด้วยบัญชีนี้'
+          : 'เปิดแอปได้เลย';
+        return;
+      }
+      document.getElementById('pay-title').textContent = 'สแกน PromptPay';
+      document.getElementById('pay-copy').textContent = `฿${body.priceThb} · QR หมดอายุใน 15 นาที`;
+      await showQr(body.qrImageBase64);
+      if (body.orderId) poll(body.orderId, idToken);
+    }
+
+    async function buy(kind) {
+      formError.textContent = '';
+      if (inAppBrowser) {
+        failCheckout('เปิดใน Safari หรือ Chrome ก่อน แล้วค่อยกดสมัคร');
+        return;
+      }
+      setPending(kind);
+      document.querySelectorAll('[data-buy]').forEach((btn) => { btn.disabled = true; });
+      try {
+        if (auth.currentUser) {
+          await purchaseWithUser(auth.currentUser);
+          return;
+        }
+        const cred = await signIn(kind);
+        if (cred?.user) {
+          await purchaseWithUser(cred.user);
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 800));
+        if (auth.currentUser) await purchaseWithUser(auth.currentUser);
+      } catch (err) {
+        const code = err?.code || '';
+        if (auth.currentUser) {
+          await purchaseWithUser(auth.currentUser);
+          return;
+        }
+        if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+          const user = await waitForSignedInUser(2500);
+          if (user) {
+            await purchaseWithUser(user);
+            return;
+          }
+        }
+        failCheckout('เข้าสู่ระบบไม่สำเร็จ ลองอีกครั้ง');
+      } finally {
+        document.querySelectorAll('[data-buy]').forEach((btn) => {
+          if (btn.textContent.trim() !== 'สิทธิ์ครบแล้ว') btn.disabled = false;
+        });
+      }
+    }
+
+    async function purchaseWithUser(user) {
+      if (!user || purchasing) return;
+      purchasing = true;
+      clearPending();
+      formError.textContent = '';
+      showPay();
+      document.getElementById('pay-actions').textContent = '';
+      document.getElementById('pay-error').textContent = '';
+      document.getElementById('pay-title').textContent = 'กำลังสร้าง QR';
+      document.getElementById('pay-copy').textContent = 'รอสักครู่…';
+      clearQr();
+      try {
+        await completePurchase(await user.getIdToken(true));
+      } catch {
+        failCheckout('สร้างรายการจ่ายไม่สำเร็จ ลองใหม่อีกครั้ง');
+      } finally {
+        purchasing = false;
+      }
+    }
+
+    async function waitForSignedInUser(ms = 5000) {
+      if (auth.currentUser) return auth.currentUser;
+      return new Promise((resolve) => {
+        const timer = window.setTimeout(() => {
+          unsub();
+          resolve(auth.currentUser);
+        }, ms);
+        const unsub = onAuthStateChanged(auth, (user) => {
+          if (!user) return;
+          window.clearTimeout(timer);
+          unsub();
+          resolve(user);
+        });
+      });
+    }
+
+    async function resumeRedirectPurchase() {
+      if (!getPending()) return;
+      showPay();
+      document.getElementById('pay-title').textContent = 'กำลังเข้าสู่ระบบ';
+      document.getElementById('pay-copy').textContent = 'รอสักครู่…';
+      document.getElementById('pay-error').textContent = '';
+      try {
+        const cred = await getRedirectResult(auth);
+        if (cred?.user) {
+          await purchaseWithUser(cred.user);
+          return;
+        }
+      } catch {}
+      const user = await waitForSignedInUser(12000);
+      if (user) {
+        await purchaseWithUser(user);
+        return;
+      }
+      failCheckout('เข้าสู่ระบบด้วย Apple ไม่สำเร็จ ลองกดสมัครอีกครั้ง หรือใช้ Google');
+    }
+
+    onAuthStateChanged(auth, (user) => {
+      syncSession(user);
+      if (user && getPending()) {
+        purchaseWithUser(user).catch(() => {});
+      }
+    });
+
+    document.querySelectorAll('[data-buy]').forEach((btn) => {
+      btn.addEventListener('click', () => buy(btn.getAttribute('data-buy') || 'google'));
+    });
+    document.getElementById('show-qr').addEventListener('click', () => {
+      if (auth.currentUser) purchaseWithUser(auth.currentUser).catch(() => {});
+    });
+    document.getElementById('sign-out').addEventListener('click', async () => {
+      clearPending();
+      hidePay();
+      formError.textContent = '';
+      try { await signOut(auth); } catch {}
+      syncSession(null);
+    });
+    document.getElementById('pay-close').addEventListener('click', hidePay);
+    document.getElementById('pay-save').addEventListener('click', () => { saveQr().catch(() => {}); });
+    resumeRedirectPurchase().catch(() => {});
+    renderCountdown();
+    window.setInterval(renderCountdown, 1000);
+    loadStatus().catch(() => {
+      renderCountdown();
+    });
+  </script>
+</body>
+</html>

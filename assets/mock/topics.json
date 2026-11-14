@@ -1,0 +1,20 @@
+[
+  {
+    "id": "intro",
+    "titleTh": "แนะนำตัวฉบับง่าย",
+    "titleEn": "Simple Self Introduction",
+    "icon": "👋"
+  },
+  {
+    "id": "coffee",
+    "titleTh": "สั่งกาแฟที่คาเฟ่",
+    "titleEn": "Ordering Coffee at a Cafe",
+    "icon": "☕"
+  },
+  {
+    "id": "pets",
+    "titleTh": "คุยเรื่องสัตว์เลี้ยง / เลี้ยงแมว",
+    "titleEn": "Talking About Pets",
+    "icon": "🐱"
+  }
+]

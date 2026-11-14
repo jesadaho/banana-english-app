@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.view.HapticFeedbackConstants
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -28,6 +29,32 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
 
+                "hapticSuccess" -> {
+                    val view = window?.decorView
+                    if (view != null) {
+                        val feedback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            HapticFeedbackConstants.CONFIRM
+                        } else {
+                            HapticFeedbackConstants.CONTEXT_CLICK
+                        }
+                        view.performHapticFeedback(feedback)
+                    }
+                    result.success(null)
+                }
+
+                "hapticWarning" -> {
+                    val view = window?.decorView
+                    if (view != null) {
+                        val feedback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            HapticFeedbackConstants.REJECT
+                        } else {
+                            HapticFeedbackConstants.KEYBOARD_TAP
+                        }
+                        view.performHapticFeedback(feedback)
+                    }
+                    result.success(null)
+                }
+
                 // Required for Google API keys with Android app restrictions when
                 // calling REST APIs via Dio (not Play Services client libraries).
                 "getAndroidApiKeyAttestation" -> {
@@ -41,6 +68,12 @@ class MainActivity : FlutterActivity() {
                     } catch (e: Exception) {
                         result.error("ATTENTION", e.message, null)
                     }
+                }
+
+                // Google Play pre-launch reports and Firebase Test Lab set this.
+                "isTestLab" -> {
+                    val flag = Settings.System.getString(contentResolver, "firebase.test.lab")
+                    result.success(flag == "true")
                 }
 
                 else -> result.notImplemented()

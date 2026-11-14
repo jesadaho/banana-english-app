@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>เพื่อนชวนคุณมาเรียน Banana English</title>
+  <meta name="description" content="ใช้โค้ดเพื่อน รับคูปองส่วนลดสมาชิก 10% สำหรับ Pro หรือ Pro Max ครั้งแรก">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="เพื่อนชวนคุณมาเรียน Banana English">
+  <meta property="og:description" content="ใช้โค้ดเพื่อน รับคูปองส่วนลดสมาชิก 10% สำหรับ Pro หรือ Pro Max ครั้งแรก">
+  <meta property="og:image" content="https://bananaenglish.app/images/website/og-banana-plain.jpg?v=20261024">
+  <meta name="robots" content="noindex">
+  <link rel="icon" type="image/png" sizes="192x192" href="/favicon.png?v=20261024">
+  <link rel="icon" href="/favicon.ico?v=20261024" sizes="48x48">
+  <link rel="apple-touch-icon" href="/favicon.png?v=20261024">
+  <style>
+    @font-face {
+      font-family: 'LINE Seed Sans TH';
+      src: url('/fonts/LINESeedSansTH-Regular.ttf') format('truetype');
+      font-weight: 400;
+    }
+    @font-face {
+      font-family: 'LINE Seed Sans TH';
+      src: url('/fonts/LINESeedSansTH-Bold.ttf') format('truetype');
+      font-weight: 700;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: 'LINE Seed Sans TH', system-ui, sans-serif;
+      background: #FFF8E7;
+      color: #5A3A2E;
+      display: flex;
+      justify-content: center;
+    }
+    main {
+      width: 100%;
+      max-width: 420px;
+      padding: 48px 24px 32px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+    }
+    .icon {
+      width: 120px;
+      height: 120px;
+      border-radius: 32px;
+      background: #fff;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 6px 24px rgba(90, 58, 46, 0.08);
+    }
+    .icon img { width: 88px; height: 88px; }
+    h1 { font-size: 26px; margin: 28px 0 8px; }
+    p { margin: 0; line-height: 1.6; color: #7A5A4E; }
+    .ticket {
+      position: relative;
+      width: 100%;
+      max-width: 310px;
+      margin: 28px 0 20px;
+      padding: 18px 22px;
+      border: 1px solid #e2bd43;
+      border-radius: 20px;
+      background: linear-gradient(140deg,#fff1ad,#ffd947);
+      box-shadow: 0 8px 0 #efdfb5;
+      transform: rotate(-2deg);
+    }
+    .ticket::before, .ticket::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      width: 20px;
+      height: 30px;
+      border-radius: 50%;
+      background: #FFF8E7;
+      transform: translateY(-50%);
+    }
+    .ticket::before { left: -11px; }
+    .ticket::after { right: -11px; }
+    .ticket .code { font-size: 58px; letter-spacing: 0; line-height: 1.1; }
+    .ticket-rule { border-top: 2px dashed #a88a4d; margin: 12px 0; }
+    .code-box {
+      margin: 28px 0 8px;
+      width: 100%;
+      border: 2px dashed #F2C94C;
+      border-radius: 16px;
+      background: #fff;
+      padding: 16px;
+    }
+    .code-label { font-size: 13px; color: #9A7A6E; }
+    .code { font-size: 28px; font-weight: 700; letter-spacing: 2px; color: #2B2B2B; margin-top: 4px; }
+    .copy-code { margin-top: 9px; padding: 6px 12px; border: 0; border-radius: 8px; background: #F7EDCE; color: #66512E; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .hint { font-size: 13px; color: #9A7A6E; min-height: 20px; }
+    .btn {
+      display: block;
+      width: 100%;
+      margin-top: 16px;
+      padding: 18px;
+      border: 0;
+      border-radius: 16px;
+      font: inherit;
+      font-size: 18px;
+      font-weight: 700;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .btn-primary { background: #FFD93D; color: #3B2A20; }
+    .btn-secondary { background: #2B2B2B; color: #fff; }
+    #open-app { background: linear-gradient(110deg,#ffec88,#ffda45); color:#382b23; box-shadow:0 4px 0 #c4a135; }
+    .store-label { margin-top: 22px; font-size: 12px; }
+    .store-row { display: flex; gap: 10px; width: 100%; }
+    .store-row .btn { display: flex; align-items: center; justify-content: center; gap: 8px; flex: 1; font-size: 13px; padding: 12px 8px; }
+    .store-row svg { width: 18px; height: 18px; fill: currentColor; flex: none; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="icon"><img src="/images/website/banana-icon.webp?v=20261024" alt="Banana English"></div>
+    <h1>เพื่อนชวนคุณมาเรียนด้วยกัน</h1>
+    <p>รับคูปองส่วนลดสมาชิก 10%<br>สำหรับ Pro หรือ Pro Max ครั้งแรก</p>
+
+    <div class="ticket">
+      <div class="code-label">INVITE COUPON</div>
+      <div class="code">10%</div>
+      <strong>ส่วนลดจากเพื่อน</strong>
+      <div class="ticket-rule"></div>
+      <div class="code-label">รับหลังเริ่มใช้แอปและยืนยันโค้ด</div>
+    </div>
+
+    <div class="code-box">
+      <div class="code-label">โค้ดคำเชิญของเพื่อน</div>
+      <div class="code" id="code">—</div>
+      <button class="copy-code" id="copy-code" type="button">คัดลอกโค้ด</button>
+    </div>
+    <p style="font-size:12px;color:#83776a;margin:8px 0 0">เปิดแอป › เริ่มใช้งาน › ยืนยันโค้ด › รับคูปอง</p>
+    <div class="hint" id="hint"></div>
+    <button class="btn hidden" id="open-app" type="button">เริ่มในแอป Banana English</button>
+
+    <p class="store-label">ยังไม่มีแอป? ดาวน์โหลดได้ที่</p>
+    <div class="store-row">
+      <a class="btn btn-primary hidden" id="android-btn" href="#"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 2v20l10-10L4 2zm2 0 9 9 3-3L6 2zm12 7-3 3 3 3 3-2c1-1 1-1 0-2l-3-2zM6 22l9-9 3 3-12 6z"/></svg>Google Play</a>
+      <button class="btn btn-primary hidden" id="ios-btn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 12c0-2 2-3 2-3-1-2-3-2-4-2-1 0-2 1-3 1s-2-1-3-1c-2 0-3 1-4 3-1 3 0 7 2 9 1 1 2 2 3 2s2-1 3-1 2 1 3 1 2-1 3-2c1-1 2-3 2-3-2-1-4-2-4-4zm-2-6c1-1 1-2 1-3-1 0-2 1-3 2s-1 2-1 3c1 0 2-1 3-2z"/></svg>App Store</button>
+      <a class="btn btn-primary hidden" id="desktop-ios" href="#"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 12c0-2 2-3 2-3-1-2-3-2-4-2-1 0-2 1-3 1s-2-1-3-1c-2 0-3 1-4 3-1 3 0 7 2 9 1 1 2 2 3 2s2-1 3-1 2 1 3 1 2-1 3-2c1-1 2-3 2-3-2-1-4-2-4-4zm-2-6c1-1 1-2 1-3-1 0-2 1-3 2s-1 2-1 3c1 0 2-1 3-2z"/></svg>App Store</a>
+      <a class="btn btn-secondary hidden" id="desktop-android" href="#"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 2v20l10-10L4 2zm2 0 9 9 3-3L6 2zm12 7-3 3 3 3 3-2c1-1 1-1 0-2l-3-2zM6 22l9-9 3 3-12 6z"/></svg>Google Play</a>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      var PLAY = 'https://play.google.com/store/apps/details?id=com.bananaenglish.app';
+      var APP_STORE = 'https://apps.apple.com/th/app/banana-english/id6801801477';
+
+      var raw = decodeURIComponent(location.pathname.replace(/^\/invite\/?/, '').split('/')[0] || '');
+      var code = raw.trim().toUpperCase();
+      if (!/^BANANA-[A-Z0-9]{4,8}$/.test(code)) code = '';
+
+      var codeEl = document.getElementById('code');
+      var hint = document.getElementById('hint');
+      codeEl.textContent = code || '—';
+      if (!code) document.getElementById('copy-code').disabled = true;
+
+      var ua = navigator.userAgent || '';
+      var isAndroid = /Android/i.test(ua);
+      var isIOS = /iPhone|iPad|iPod/i.test(ua) ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+      var playUrl = code ? PLAY + '&referrer=' + encodeURIComponent('ref=' + code) : PLAY;
+      var openApp = document.getElementById('open-app');
+      if (code && (isAndroid || isIOS)) {
+        openApp.classList.remove('hidden');
+        openApp.addEventListener('click', function () {
+          var appUrl = 'bananaenglish://app/invite/' + encodeURIComponent(code);
+          var fallback = isAndroid ? playUrl : APP_STORE;
+          var timer = setTimeout(function () {
+            if (!document.hidden) location.href = fallback;
+          }, 1500);
+          document.addEventListener('visibilitychange', function () {
+            if (document.hidden) clearTimeout(timer);
+          }, { once: true });
+          location.href = appUrl;
+        });
+      }
+
+      function copy(text) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          return navigator.clipboard.writeText(text);
+        }
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); } catch (e) {}
+        document.body.removeChild(ta);
+        return Promise.resolve();
+      }
+      document.getElementById('copy-code').addEventListener('click', function () {
+        if (!code) return;
+        copy(code).then(function () { hint.textContent = 'คัดลอกโค้ดแล้ว'; });
+      });
+
+      if (isAndroid) {
+        var a = document.getElementById('android-btn');
+        a.href = playUrl;
+        a.classList.remove('hidden');
+      } else if (isIOS) {
+        var b = document.getElementById('ios-btn');
+        b.classList.remove('hidden');
+        b.addEventListener('click', function () {
+          var go = function () { location.href = APP_STORE; };
+          if (!code) return go();
+          // Clipboard writes are only allowed inside a user tap.
+          copy('BANANA-REF:' + code).then(function () {
+            hint.textContent = 'คัดลอกโค้ดแล้ว เปิดแอปครั้งแรกระบบจะใส่ให้อัตโนมัติ';
+            setTimeout(go, 400);
+          }, go);
+        });
+      } else {
+        var di = document.getElementById('desktop-ios');
+        var da = document.getElementById('desktop-android');
+        di.href = APP_STORE;
+        da.href = playUrl;
+        di.classList.remove('hidden');
+        da.classList.remove('hidden');
+        hint.textContent = 'เปิดลิงก์นี้บนมือถือ หรือกรอกโค้ดในแอปตอนเริ่มใช้งาน';
+      }
+    })();
+  </script>
+</body>
+</html>

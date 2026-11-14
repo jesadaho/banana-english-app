@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Banana English — Host schedule</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Nunito:wght@700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./host.css?v=20261108" />
+</head>
+<body>
+  <div id="login-view" class="login-view hidden">
+    <div class="login-card">
+      <p class="brand">Banana English · Live Talk</p>
+      <h1>ตารางของ Host</h1>
+      <p class="muted">เข้าสู่ระบบด้วยบัญชี Google เดียวกับที่ผูกไว้ในแอป · ต้องเป็น Official Host</p>
+      <button type="button" id="btn-google" class="btn primary">เข้าสู่ระบบด้วย Google</button>
+      <p id="login-error" class="error" hidden></p>
+    </div>
+  </div>
+
+  <div id="app-view" class="app-view hidden">
+    <header class="topbar">
+      <div class="brand-row">
+        <span class="live-dot" aria-hidden="true"></span>
+        <div>
+          <strong>Live Talk · ตารางของ Host</strong>
+          <span id="who" class="muted small"></span>
+        </div>
+      </div>
+      <button type="button" id="btn-signout" class="btn ghost">ออกจากระบบ</button>
+    </header>
+
+    <main>
+      <section class="toolbar">
+        <div class="week-nav">
+          <button type="button" id="btn-prev" class="btn icon" aria-label="สัปดาห์ก่อน">‹</button>
+          <button type="button" id="btn-today" class="btn ghost">วันนี้</button>
+          <button type="button" id="btn-next" class="btn icon" aria-label="สัปดาห์ถัดไป">›</button>
+          <h2 id="range-label"></h2>
+        </div>
+        <div class="toolbar-right">
+          <span class="legend"><i class="sw mine"></i>ของฉัน</span>
+          <span class="legend"><i class="sw other"></i>คนอื่นจองแล้ว</span>
+          <button type="button" id="btn-new" class="btn primary">+ จองเวลา</button>
+        </div>
+      </section>
+      <p id="tz-note" class="muted small"></p>
+      <p id="status" class="status" hidden></p>
+
+      <section class="calendar-wrap" aria-label="ตารางสัปดาห์">
+        <div id="calendar" class="calendar"></div>
+      </section>
+
+      <section class="mine-list">
+        <h3>รอบที่ฉันจองไว้</h3>
+        <ul id="mine-list"></ul>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="dlg" class="dlg">
+    <form id="dlg-form" method="dialog">
+      <h3 id="dlg-title">จองเวลา Live Talk</h3>
+      <p id="dlg-owner" class="muted small" hidden></p>
+      <div class="grid2">
+        <label>วันที่<input type="date" id="f-date" required /></label>
+        <label>เวลาเริ่ม<select id="f-time" required></select></label>
+      </div>
+      <label>ความยาว
+        <select id="f-duration">
+          <option value="30">30 นาที</option>
+          <option value="45">45 นาที</option>
+          <option value="60" selected>1 ชั่วโมง</option>
+          <option value="90">1 ชั่วโมง 30 นาที</option>
+          <option value="120">2 ชั่วโมง</option>
+        </select>
+      </label>
+      <label>หัวข้อ <span class="muted small">(โชว์ในแอป · ≤ 50 ตัว)</span>
+        <input type="text" id="f-title" maxlength="50" required placeholder="เช่น Small talk: weekend plans" />
+      </label>
+      <label>รายละเอียด <span class="muted small">(ไม่บังคับ · ≤ 160 ตัว)</span>
+        <textarea id="f-desc" maxlength="160" rows="2"></textarea>
+      </label>
+      <p id="dlg-error" class="error" hidden></p>
+      <div class="dlg-actions">
+        <button type="button" id="btn-cancel-session" class="btn danger" hidden>ยกเลิกรอบนี้</button>
+        <span class="spacer"></span>
+        <button type="button" id="btn-close" class="btn ghost">ปิด</button>
+        <button type="submit" id="btn-save" class="btn primary">บันทึก</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="../admin/config.js?v=20261108"></script>
+  <script type="module" src="./host.js?v=20261108"></script>
+</body>
+</html>

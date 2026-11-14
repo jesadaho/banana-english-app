@@ -1,0 +1,147 @@
+import 'package:banana_english/core/services/groq_stt_service.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  group('GroqSttService.buildPrompt', () {
+    test('long sentences avoid full target utterance bias', () {
+      const target = "I'm a little tired today.";
+      final prompt = GroqSttService.buildPrompt(
+        expectedWords: [target],
+        likelyPhrase: target,
+      );
+
+      expect(prompt, isNot(contains('Target utterance: $target')));
+      expect(prompt, isNot(contains('Vocab hints: $target')));
+      expect(prompt, contains('Key words:'));
+    });
+
+    test('short phrases keep strong target bias', () {
+      const target = 'boarding pass';
+      final prompt = GroqSttService.buildPrompt(likelyPhrase: target);
+
+      expect(prompt, contains('Target utterance: $target. $target. $target.'));
+    });
+  });
+
+  group('GroqSttService name spelling', () {
+    test('detects letter-spaced names and builds a spelling prompt', () {
+      expect(GroqSttService.isNameSpellingTarget('M A Y A'), isTrue);
+      expect(GroqSttService.isNameSpellingTarget('Maya'), isFalse);
+      expect(GroqSttService.isNameSpellingTarget("What's your name?"), isFalse);
+      final prompt = GroqSttService.nameSpellingPrompt('M A Y A');
+      expect(prompt, startsWith(GroqSttService.thaiAccentContext));
+      expect(prompt, contains('letter by letter'));
+      expect(prompt, contains('M A Y A'));
+    });
+  });
+
+  group('GroqSttService.cleanTranscript', () {
+    test('strips leading prompt echo', () {
+      const raw =
+          "Thai learner practicing spoken English I'm a little tired today";
+      final cleaned = GroqSttService.cleanTranscript(
+        raw,
+        likelyPhrase: "I'm a little tired today.",
+      );
+
+      expect(cleaned, "I'm a little tired today");
+    });
+
+    test('strips vocab hint labels', () {
+      const raw = 'Vocab hints: tired, little. I feel great today';
+      final cleaned = GroqSttService.cleanTranscript(raw);
+
+      expect(cleaned, 'I feel great today');
+    });
+
+    test('keeps Thai speech', () {
+      expect(GroqSttService.cleanTranscript('สวัสดีครับ'), 'สวัสดีครับ');
+      expect(GroqSttService.containsSpokenTokens('ผมชื่อเจษฎา'), isTrue);
+      expect(GroqSttService.containsSpokenTokens('   ...'), isFalse);
+    });
+
+    test('trims low-confidence leading words', () {
+      final cleaned = GroqSttService.cleanTranscript(
+        'uh hello there',
+        words: [
+          const SttWordResult(word: 'uh', start: 0.02, segmentAvgLogprob: -1.2),
+          const SttWordResult(
+            word: 'hello',
+            start: 0.4,
+            segmentAvgLogprob: -0.2,
+          ),
+          const SttWordResult(
+            word: 'there',
+            start: 0.7,
+            segmentAvgLogprob: -0.2,
+          ),
+        ],
+      );
+
+      expect(cleaned, 'hello there');
+    });
+  });
+
+  group('GroqSttService.looksLikeNoSpeechRecording', () {
+    test('skips a short tap without calling STT', () {
+      expect(
+        GroqSttService.looksLikeNoSpeechRecording(
+          duration: const Duration(milliseconds: 180),
+          amplitudeSamples: 1,
+          peakDb: -20,
+          floorDb: -30,
+        ),
+        isTrue,
+      );
+    });
+
+    test('skips true silence even on a long hold', () {
+      expect(
+        GroqSttService.looksLikeNoSpeechRecording(
+          duration: const Duration(seconds: 2),
+          amplitudeSamples: 20,
+          peakDb: -52,
+          floorDb: -58,
+        ),
+        isTrue,
+      );
+    });
+
+    test('skips flat ambient noise that is not speech', () {
+      expect(
+        GroqSttService.looksLikeNoSpeechRecording(
+          duration: const Duration(seconds: 2),
+          amplitudeSamples: 20,
+          peakDb: -32,
+          floorDb: -36,
+        ),
+        isTrue,
+      );
+    });
+
+    test('keeps a real utterance', () {
+      expect(
+        GroqSttService.looksLikeNoSpeechRecording(
+          duration: const Duration(seconds: 2),
+          amplitudeSamples: 20,
+          peakDb: -14,
+          floorDb: -38,
+          audioByteLength: 8000,
+        ),
+        isFalse,
+      );
+    });
+  });
+
+  group('GroqSttService.minimalSentencePrompt', () {
+    test('uses accent context plus key words only', () {
+      final prompt = GroqSttService.minimalSentencePrompt(
+        "I'm a little tired today.",
+      );
+
+      expect(prompt, startsWith(GroqSttService.thaiAccentContext));
+      expect(prompt, contains('Key words:'));
+      expect(prompt, isNot(contains("I'm a little tired today.")));
+    });
+  });
+}

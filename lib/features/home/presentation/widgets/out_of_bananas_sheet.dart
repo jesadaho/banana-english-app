@@ -1,0 +1,218 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../../core/analytics/analytics_events.dart';
+import '../../../../core/providers/app_providers.dart';
+import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/shared_widgets.dart';
+import '../../../membership/domain/presale_config.dart';
+import '../../../membership/membership_providers.dart';
+import '../../../membership/presentation/membership_routes.dart';
+import '../../../membership/presentation/widgets/settings_membership_entry.dart';
+import '../../../referral/presentation/invite_friends_card.dart';
+import '../../../shop/presentation/banana_shop_sheet.dart';
+
+/// Shown only when the learner taps start without enough bananas.
+Future<void> showOutOfBananasSheet(BuildContext context, {required int cost}) {
+  try {
+    unawaited(
+      ProviderScope.containerOf(context, listen: false)
+          .read(analyticsServiceProvider)
+          .log(AnalyticsEvents.outOfBananasViewed, {
+        AnalyticsParams.bananaCost: cost,
+        AnalyticsParams.from: GoRouterState.of(context).uri.path,
+      }),
+    );
+  } catch (_) {}
+  return showModalBottomSheet<void>(
+    context: context,
+    useRootNavigator: true,
+    backgroundColor: Colors.transparent,
+    isScrollControlled: true,
+    builder: (_) => OutOfBananasSheet(cost: cost),
+  );
+}
+
+class OutOfBananasSheet extends ConsumerWidget {
+  const OutOfBananasSheet({super.key, required this.cost});
+
+  final int cost;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Normal sale replaces the coffee tip jar with the Pro Max upgrade.
+    final showUpgrade =
+        ref.watch(presalePhaseProvider) == PresalePhase.normal;
+    final showShop = !showUpgrade &&
+        (ref.watch(featureFlagsProvider).valueOrNull?.iapEnabled ?? true);
+
+    return Container(
+      padding: EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        AppSpacing.md,
+        AppSpacing.lg,
+        AppSpacing.lg + MediaQuery.paddingOf(context).bottom,
+      ),
+      decoration: const BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Center(
+            child: Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: AppColors.cardBorder,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xl),
+          Center(
+            child: ColorFiltered(
+              colorFilter: const ColorFilter.matrix(<double>[
+                0.2126,
+                0.7152,
+                0.0722,
+                0,
+                0,
+                0.2126,
+                0.7152,
+                0.0722,
+                0,
+                0,
+                0.2126,
+                0.7152,
+                0.0722,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+              ]),
+              child: Image.asset(
+                'assets/images/home/banana_icon.webp',
+                width: 88,
+                height: 88,
+                errorBuilder: (_, __, ___) =>
+                    Text('🍌', style: AppTheme.emoji(64)),
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Text(
+            'กล้วยไม่พอ',
+            textAlign: TextAlign.center,
+            style: AppTheme.h1(english: false, fontSize: 30),
+          ),
+          if (ref.watch(userProfileProvider).valueOrNull?.nextBananaRefillAt
+              case final nextAt?) ...[
+            const SizedBox(height: AppSpacing.sm),
+            _NextFreeBananaLine(until: nextAt),
+          ],
+          const SizedBox(height: AppSpacing.xl),
+          const InviteFriendsCard(soft: true),
+          if (showUpgrade) ...[
+            const SizedBox(height: AppSpacing.md),
+            MembershipUpgradeMenuButton(
+              onTap: () {
+                final router = GoRouter.of(context);
+                Navigator.of(context).pop();
+                unawaited(router.push(MembershipRoutes.plansFor()));
+              },
+            ),
+          ],
+          if (showShop) ...[
+            const SizedBox(height: AppSpacing.md),
+            PrimaryButton(
+              label: 'ซื้อกาแฟเลี้ยง Dev',
+              leading: Text('☕', style: AppTheme.emoji(20)),
+              onPressed: () {
+                Navigator.of(context).pop();
+                unawaited(showBananaShopSheet(context));
+              },
+            ),
+          ],
+          const SizedBox(height: AppSpacing.xs),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(
+              'ไว้ทีหลัง',
+              style: AppTheme.body(
+                english: false,
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NextFreeBananaLine extends StatefulWidget {
+  const _NextFreeBananaLine({required this.until});
+
+  final DateTime until;
+
+  @override
+  State<_NextFreeBananaLine> createState() => _NextFreeBananaLineState();
+}
+
+class _NextFreeBananaLineState extends State<_NextFreeBananaLine> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final left = widget.until.difference(DateTime.now());
+    final seconds = left.isNegative ? 0 : left.inSeconds;
+    final hours = seconds ~/ 3600;
+    final minutes = (seconds % 3600) ~/ 60;
+    final label = hours > 0
+        ? '$hours:${minutes.toString().padLeft(2, '0')} ชม.'
+        : '$minutes:${(seconds % 60).toString().padLeft(2, '0')} นาที';
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        const Icon(
+          Icons.schedule_rounded,
+          size: 18,
+          color: AppColors.textSecondary,
+        ),
+        const SizedBox(width: 6),
+        Text(
+          'กล้วยฟรีลูกถัดไปใน $label',
+          style: AppTheme.thai(
+            fontSize: 15,
+            color: AppColors.textSecondary,
+          ),
+        ),
+      ],
+    );
+  }
+}

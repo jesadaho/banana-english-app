@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Banana English — Clips editor</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./clips.css?v=20261109" />
+</head>
+<body>
+  <div id="login" class="login hidden">
+    <div class="card">
+      <h1>Clips editor</h1>
+      <p class="muted">เข้าสู่ระบบด้วยบัญชี Google ที่อยู่ใน ADMIN_EMAILS</p>
+      <button id="btn-google" class="btn primary">เข้าสู่ระบบด้วย Google</button>
+      <p id="login-error" class="error" hidden></p>
+    </div>
+  </div>
+
+  <div id="app" class="hidden">
+    <header class="top">
+      <div><a href="./" class="muted">← Admin</a> · <strong>Clips editor</strong></div>
+      <div class="row"><span id="who" class="muted small"></span><button id="btn-signout" class="btn ghost">ออก</button></div>
+    </header>
+
+    <main class="layout">
+      <aside class="side">
+        <form id="new-form" class="card stack">
+          <strong>เพิ่มคลิปจาก YouTube</strong>
+          <input id="new-url" placeholder="https://youtu.be/…" required />
+          <div class="row">
+            <select id="new-level"><option>A1</option><option selected>A2</option><option>B1</option><option>B2</option></select>
+            <select id="new-category"></select>
+          </div>
+          <button class="btn primary">+ สร้างคลิป (draft)</button>
+          <p id="new-error" class="error" hidden></p>
+        </form>
+        <form id="voa-form" class="card stack">
+          <strong>นำเข้าจาก VOA Learning English</strong>
+          <span class="muted small">วางลิงก์บทเรียน (/a/…) หรือหน้าซีรีส์ เช่น Let's Learn English L1 <code>/p/5644.html</code> · ระบบจับเวลา + แปล + เลือกคำฝึกฟังเอง</span>
+          <input id="voa-url" placeholder="https://learningenglish.voanews.com/p/5644.html" required />
+          <input id="voa-youtube" placeholder="ลิงก์ YouTube ของบทนี้ (ไม่บังคับ · ว่าง = ค้นช่อง VOA ให้)" />
+          <div class="row">
+            <select id="voa-level"><option selected>A1</option><option>A2</option><option>B1</option><option>B2</option></select>
+            <select id="voa-category"></select>
+          </div>
+          <label class="row" style="display:flex"><input type="checkbox" id="voa-publish" style="min-height:auto"> เผยแพร่ทันที</label>
+          <button class="btn primary">นำเข้า</button>
+          <div id="voa-series" class="stack hidden"></div>
+          <pre id="voa-log" class="voa-log hidden"></pre>
+        </form>
+        <div class="card stack">
+          <strong>นำเข้าโฟลเดอร์ซับ YouTube</strong>
+          <span class="muted small">เลือกโฟลเดอร์ <code>clips-cc</code> (มี <code>summary.json</code> + ไฟล์ .srt) · ระบบตัดซับซ้ำ + ใส่วรรคตอนด้วย AI + จับเวลาประโยค + แปลไทย</span>
+          <input type="file" id="cc-folder" webkitdirectory directory multiple />
+          <div class="row"><label>ตัดที่ (วินาที)<input id="cc-max" type="number" value="420" style="width:80px"></label>
+          <label class="row" style="display:flex;margin-top:14px"><input type="checkbox" id="cc-publish" style="min-height:auto"> เผยแพร่ทันที</label>
+          <label class="row" style="display:flex;margin-top:14px" title="คลิปที่มีอยู่แล้วจะถูกตัดประโยค/จับเวลา/แปลใหม่ (id เดิม ความคืบหน้าผู้ใช้ไม่หาย)"><input type="checkbox" id="cc-replace" style="min-height:auto"> แทนที่ของเดิม</label></div>
+          <div id="cc-list" class="stack hidden"></div>
+          <pre id="cc-log" class="voa-log hidden"></pre>
+        </div>
+        <ul id="clip-list" class="list"></ul>
+      </aside>
+
+      <section id="editor" class="editor hidden">
+        <div class="ed-head">
+          <div class="player-wrap"><div id="player"></div><video id="video-player" class="hidden" controls playsinline preload="metadata"></video></div>
+          <div class="meta card stack">
+            <label>ชื่อ (EN)<input id="m-title" /></label>
+            <label>ชื่อ (TH)<input id="m-titleTh" /></label>
+            <div class="row">
+              <label>ระดับ<select id="m-level"><option>A1</option><option>A2</option><option>B1</option><option>B2</option></select></label>
+              <label>หมวด<select id="m-category"></select></label>
+              <label>ลำดับ<input id="m-sort" type="number" style="width:70px" /></label>
+            </div>
+            <div class="row wrap">
+              <span id="m-status" class="badge"></span>
+              <button id="btn-meta" class="btn">บันทึกข้อมูลคลิป</button>
+              <button id="btn-publish" class="btn primary"></button>
+              <button id="btn-delete" class="btn danger">ลบ</button>
+            </div>
+            <label>เล่นด้วย YouTube (ว่าง = ใช้ mp4 ต้นฉบับ)
+              <div class="row"><input id="m-youtube" placeholder="https://youtu.be/…" style="flex:1"><button type="button" id="btn-youtube" class="btn">ใช้</button></div>
+            </label>
+            <p id="m-credit" class="muted small" hidden></p>
+            <p id="ed-msg" class="status" hidden></p>
+          </div>
+        </div>
+
+        <details class="card" id="import-box">
+          <summary><strong>นำเข้าบทพูด</strong> <span class="muted small">วาง SRT / VTT (มีเวลา) หรือข้อความทีละบรรทัด (ไปจับเวลาต่อ)</span></summary>
+          <textarea id="import-text" rows="6" placeholder="Hi! What can I get for you?&#10;Hmm, let me think.&#10;Can I get a large iced latte, please?"></textarea>
+          <div class="row"><button id="btn-import" class="btn">แทนที่ประโยคทั้งหมด</button><span class="muted small">ยังไม่บันทึกจนกด "บันทึกประโยค"</span></div>
+        </details>
+
+        <div class="card timing">
+          <div class="row wrap">
+            <strong>จับเวลา</strong>
+            <span class="muted small">เล่นคลิปแล้วกด <kbd>Space</kbd> = เริ่มประโยคถัดไป (และจบประโยคก่อนหน้า) · <kbd>Enter</kbd> = จบประโยคปัจจุบัน · <kbd>←</kbd>/<kbd>→</kbd> ถอย/เดิน 2 วิ</span>
+          </div>
+          <div class="row wrap">
+            <button id="btn-timing" class="btn">▶ เริ่มจับเวลาจากประโยคที่เลือก</button>
+            <button id="btn-mark" class="btn primary">⏎ Mark (Space)</button>
+            <span id="cursor-info" class="muted small"></span>
+            <span class="spacer"></span>
+            <span class="row" title="เวลามาจาก mp4 ต้นฉบับ ถ้า YouTube ตัดต่อต่างกัน ให้เลื่อนทั้งคลิป">
+              <button id="btn-shift-minus" class="btn">−0.5s ทั้งคลิป</button>
+              <button id="btn-shift-plus" class="btn">+0.5s ทั้งคลิป</button>
+              <button id="btn-sync" class="btn">⇆ ซิงก์: ประโยคที่เลือกเริ่มตรงนี้</button>
+            </span>
+            <button id="btn-prepare" class="btn">✨ AI แปลไทย + เลือกคำฝึกฟัง</button>
+            <button id="btn-save" class="btn primary">💾 บันทึกประโยค</button>
+          </div>
+        </div>
+
+        <table class="sent">
+          <thead><tr><th>#</th><th>เริ่ม</th><th>จบ</th><th>ประโยค / คำแปล / ฝึกฟัง</th><th></th></tr></thead>
+          <tbody id="sent-body"></tbody>
+        </table>
+      </section>
+    </main>
+  </div>
+
+  <script src="./config.js"></script>
+  <script src="https://www.youtube.com/iframe_api"></script>
+  <script type="module" src="./clips.js?v=20261109"></script>
+</body>
+</html>

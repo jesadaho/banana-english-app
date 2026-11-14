@@ -1,0 +1,366 @@
+import '../../emoji_speak/domain/emoji_speak_economy.dart';
+import '../../emoji_speak/domain/emoji_speak_pools.dart';
+import '../../emoji_speak/domain/emoji_speak_world_map.dart';
+import '../../learn/domain/basics_course.dart';
+import '../../learn/domain/everyday_english_course.dart';
+import '../../learn/domain/foundation_path.dart';
+import '../../describe_it/domain/describe_it_pools.dart';
+import '../../new_words/domain/new_words_pools.dart';
+import '../../say_it_in_english/domain/say_it_pools.dart';
+import '../../say_it_in_english/domain/say_it_topics.dart';
+
+enum MinigamePlayKind { sayIt, emojiSpeak, newWords, describeIt, listenUp, listenDrill }
+
+/// Path เรียนซ้ำ is free. Games-tab intros always cost [normalCost].
+int _bananaCostForContent(
+  String contentId,
+  int normalCost, {
+  bool fromFoundation = false,
+}) {
+  if (!fromFoundation) return normalCost;
+  final path = activeLearnPathFor(contentId);
+  if (path != null && path.isMiniGameReplayFree(contentId)) return 0;
+  return normalCost;
+}
+
+class MinigamePlayIntroSpec {
+  const MinigamePlayIntroSpec({
+    required this.kind,
+    required this.itemId,
+    required this.gameName,
+    required this.gameIconAsset,
+    required this.gameEmoji,
+    required this.bannerAsset,
+    required this.titleEn,
+    required this.titleTh,
+    required this.questionCount,
+    required this.bananaCost,
+    this.estimatedMinutes = 1,
+    this.estimatedSeconds,
+    this.fromFoundation = false,
+  });
+
+  final MinigamePlayKind kind;
+  final String itemId;
+  final String gameName;
+  final String gameIconAsset;
+  final String gameEmoji;
+  final String bannerAsset;
+  final String titleEn;
+  final String titleTh;
+  final int questionCount;
+  final int bananaCost;
+  final int estimatedMinutes;
+  final int? estimatedSeconds;
+  final bool fromFoundation;
+
+  String titleFor({required bool english}) => english ? titleEn : titleTh;
+
+  String playRoute() {
+    switch (kind) {
+      case MinigamePlayKind.sayIt:
+        final from = fromFoundation ? '?from=foundation' : '';
+        return '/games/say-it-in-english/$itemId$from';
+      case MinigamePlayKind.emojiSpeak:
+        return '/learn/emoji-speak/$itemId';
+      case MinigamePlayKind.newWords:
+        return '/learn/new-words/$itemId';
+      case MinigamePlayKind.describeIt:
+        final from = fromFoundation ? '?from=foundation' : '';
+        return '/games/describe-it/$itemId$from';
+      case MinigamePlayKind.listenUp:
+        return '/learn/listen-up/$itemId';
+      case MinigamePlayKind.listenDrill:
+        return '/learn/listen-drill/$itemId';
+    }
+  }
+
+  static String introRoute({
+    required MinigamePlayKind kind,
+    required String itemId,
+    bool fromFoundation = false,
+  }) {
+    switch (kind) {
+      case MinigamePlayKind.sayIt:
+        final from = fromFoundation ? '?from=foundation' : '';
+        return '/games/say-it-in-english/$itemId/intro$from';
+      case MinigamePlayKind.emojiSpeak:
+        return '/learn/emoji-speak/$itemId/intro';
+      case MinigamePlayKind.newWords:
+        return '/learn/new-words/$itemId/intro';
+      case MinigamePlayKind.describeIt:
+        final from = fromFoundation ? '?from=foundation' : '';
+        return '/games/describe-it/$itemId/intro$from';
+      case MinigamePlayKind.listenUp:
+        return '/learn/listen-up/$itemId/intro';
+      case MinigamePlayKind.listenDrill:
+        return '/learn/listen-drill/$itemId/intro';
+    }
+  }
+
+  static MinigamePlayIntroSpec resolve({
+    required MinigamePlayKind kind,
+    required String itemId,
+    bool fromFoundation = false,
+  }) {
+    switch (kind) {
+      case MinigamePlayKind.sayIt:
+        return _sayIt(itemId, fromFoundation: fromFoundation);
+      case MinigamePlayKind.emojiSpeak:
+        return _emojiSpeak(itemId);
+      case MinigamePlayKind.newWords:
+        return _newWords(itemId);
+      case MinigamePlayKind.describeIt:
+        return _describeIt(itemId, fromFoundation: fromFoundation);
+      case MinigamePlayKind.listenUp:
+        return _listenUp(itemId);
+      case MinigamePlayKind.listenDrill:
+        return _listenDrill(itemId);
+    }
+  }
+
+  /// Listen Up (easy): same look as Listen Up, 1 banana, path replay free.
+  static MinigamePlayIntroSpec _listenDrill(String poolId) {
+    var titleEn = 'Listen Up';
+    var titleTh = 'ฝึกฟัง';
+    var estimatedMinutes = 2;
+    final path = activeLearnPathFor(poolId);
+    if (path != null) {
+      for (final node in path.flatNodes) {
+        if (node.poolId == poolId || node.id == poolId) {
+          titleEn = node.titleEn;
+          titleTh = node.titleTh;
+          estimatedMinutes = node.estimatedMinutes ?? 2;
+          break;
+        }
+      }
+    }
+    return MinigamePlayIntroSpec(
+      kind: MinigamePlayKind.listenDrill,
+      itemId: poolId,
+      gameName: 'Listen Up · Easy',
+      gameIconAsset: listenUpIconAsset,
+      gameEmoji: '🎧',
+      bannerAsset: listenUpBannerAsset,
+      titleEn: titleEn,
+      titleTh: titleTh,
+      questionCount: 6,
+      bananaCost: _bananaCostForContent(poolId, 1, fromFoundation: true),
+      estimatedMinutes: estimatedMinutes,
+    );
+  }
+
+  static const listenUpBannerAsset =
+      'assets/images/listen_up/header_banner.jpg';
+  static const listenUpIconAsset = 'assets/images/listen_up/game_icon.webp';
+
+  static MinigamePlayIntroSpec _listenUp(String poolId) {
+    var titleEn = 'Listen Up';
+    var titleTh = 'ฟังให้ดี';
+    var estimatedMinutes = 2;
+    int? estimatedSeconds;
+    final path = activeLearnPathFor(poolId);
+    if (path != null) {
+      for (final node in path.flatNodes) {
+        if (node.poolId == poolId || node.id == poolId) {
+          titleEn = node.titleEn;
+          titleTh = node.titleTh;
+          estimatedMinutes = node.estimatedMinutes ?? 2;
+          estimatedSeconds = node.estimatedSeconds;
+          break;
+        }
+      }
+    }
+    return MinigamePlayIntroSpec(
+      kind: MinigamePlayKind.listenUp,
+      itemId: poolId,
+      gameName: 'Listen Up',
+      gameIconAsset: listenUpIconAsset,
+      gameEmoji: '👂',
+      bannerAsset: listenUpBannerAsset,
+      titleEn: titleEn,
+      titleTh: titleTh,
+      questionCount: 5,
+      bananaCost: _bananaCostForContent(poolId, 1, fromFoundation: true),
+      estimatedMinutes: estimatedMinutes,
+      estimatedSeconds: estimatedSeconds,
+    );
+  }
+
+  static MinigamePlayIntroSpec _sayIt(
+    String topicId, {
+    required bool fromFoundation,
+  }) {
+    final topic = SayItTopics.byId(topicId);
+    return MinigamePlayIntroSpec(
+      kind: MinigamePlayKind.sayIt,
+      itemId: topicId,
+      gameName: 'Say It in English',
+      gameIconAsset: 'assets/images/say_it_in_english/game_icon.webp',
+      gameEmoji: '🎙️',
+      bannerAsset: SayItTopics.headerBannerAsset,
+      titleEn: topic?.titleEn ?? topicId,
+      titleTh: topic?.titleTh ?? topicId,
+      questionCount: SayItPools.dealCountFor(topicId),
+      bananaCost: _bananaCostForContent(
+        topicId,
+        SayItTopics.bananaCost,
+        fromFoundation: fromFoundation,
+      ),
+      estimatedMinutes: topic?.estimatedMinutes ?? 3,
+      fromFoundation: fromFoundation,
+    );
+  }
+
+  static MinigamePlayIntroSpec _emojiSpeak(String poolId) {
+    var titleEn = '';
+    var titleTh = '';
+    int estimatedMinutes = 1;
+    int? estimatedSeconds;
+
+    final path = activeLearnPathFor(poolId);
+    if (path != null) {
+      for (final node in path.flatNodes) {
+        if (node.poolId == poolId || node.id == poolId) {
+          titleEn = node.titleEn;
+          titleTh = node.titleTh;
+          estimatedMinutes = node.estimatedMinutes ?? 1;
+          estimatedSeconds = node.estimatedSeconds;
+          break;
+        }
+      }
+    }
+
+    if (titleEn.isEmpty) {
+      for (final stage in EmojiSpeakWorldMap.stages) {
+        if (stage.poolId == poolId) {
+          titleEn = stage.titleEn;
+          titleTh = stage.titleTh;
+          break;
+        }
+      }
+    }
+
+    if (titleEn.isEmpty) {
+      final basics = BasicsCourse.itemById(poolId);
+      final ee = EverydayEnglishCourse.itemById(poolId);
+      titleEn =
+          basics?.titleEn ?? ee?.titleEn ?? EmojiSpeakPools.titleFor(poolId);
+      titleTh = basics?.titleTh ?? ee?.titleTh ?? titleEn;
+      estimatedMinutes = basics?.estimatedMinutes ?? ee?.estimatedMinutes ?? 1;
+      estimatedSeconds = basics?.estimatedSeconds ?? ee?.estimatedSeconds;
+    }
+
+    return MinigamePlayIntroSpec(
+      kind: MinigamePlayKind.emojiSpeak,
+      itemId: poolId,
+      gameName: 'Emoji Speak',
+      gameIconAsset: 'assets/images/emoji_speak/game_icon.webp',
+      gameEmoji: '😊',
+      bannerAsset: 'assets/images/emoji_speak/header_banner.jpg',
+      titleEn: titleEn,
+      titleTh: titleTh,
+      questionCount: EmojiSpeakPools.dealCountFor(poolId),
+      bananaCost: _bananaCostForContent(
+        poolId,
+        EmojiSpeakEconomy.bananaCost,
+        fromFoundation: true,
+      ),
+      estimatedMinutes: estimatedMinutes,
+      estimatedSeconds: estimatedSeconds,
+    );
+  }
+
+  static MinigamePlayIntroSpec _newWords(String poolId) {
+    var titleEn = '';
+    var titleTh = '';
+    int estimatedMinutes = 2;
+    int? estimatedSeconds;
+
+    final path = activeLearnPathFor(poolId);
+    if (path != null) {
+      for (final node in path.flatNodes) {
+        if (node.poolId == poolId || node.id == poolId) {
+          titleEn = node.titleEn;
+          titleTh = node.titleTh;
+          estimatedMinutes = node.estimatedMinutes ?? 2;
+          estimatedSeconds = node.estimatedSeconds;
+          break;
+        }
+      }
+    }
+
+    if (titleEn.isEmpty) {
+      titleEn = NewWordsPools.isDemoPool(poolId) ? 'New Words' : poolId;
+      titleTh = NewWordsPools.isDemoPool(poolId) ? 'คำใหม่' : titleEn;
+    }
+
+    final questionCount = NewWordsPools.items(poolId).length;
+    return MinigamePlayIntroSpec(
+      kind: MinigamePlayKind.newWords,
+      itemId: poolId,
+      gameName: 'New Words',
+      gameIconAsset: NewWordsPools.iconAsset,
+      gameEmoji: '✨',
+      bannerAsset: NewWordsPools.headerBannerAsset,
+      titleEn: titleEn,
+      titleTh: titleTh,
+      questionCount: questionCount > 0 ? questionCount : 3,
+      bananaCost: _bananaCostForContent(
+        poolId,
+        NewWordsPools.bananaCost,
+        fromFoundation: true,
+      ),
+      estimatedMinutes: estimatedMinutes,
+      estimatedSeconds: estimatedSeconds,
+    );
+  }
+
+  static MinigamePlayIntroSpec _describeIt(
+    String poolId, {
+    required bool fromFoundation,
+  }) {
+    var titleEn = '';
+    var titleTh = '';
+    int estimatedMinutes = 3;
+    int? estimatedSeconds;
+
+    final path = activeLearnPathFor(poolId);
+    if (path != null) {
+      for (final node in path.flatNodes) {
+        if (node.poolId == poolId || node.id == poolId) {
+          titleEn = node.titleEn;
+          titleTh = node.titleTh;
+          estimatedMinutes = node.estimatedMinutes ?? 3;
+          estimatedSeconds = node.estimatedSeconds;
+          break;
+        }
+      }
+    }
+
+    if (titleEn.isEmpty) {
+      titleEn = "What's Happening Here?";
+      titleTh = 'ที่นี่เกิดอะไรขึ้น?';
+    }
+
+    return MinigamePlayIntroSpec(
+      kind: MinigamePlayKind.describeIt,
+      itemId: poolId,
+      gameName: 'See & Say',
+      gameIconAsset: DescribeItPools.iconAsset,
+      gameEmoji: DescribeItPools.emoji,
+      bannerAsset: DescribeItPools.headerBannerAsset,
+      titleEn: titleEn,
+      titleTh: titleTh,
+      questionCount: DescribeItPools.dealCountFor(poolId),
+      bananaCost: _bananaCostForContent(
+        poolId,
+        DescribeItPools.bananaCost,
+        fromFoundation: fromFoundation,
+      ),
+      estimatedMinutes: estimatedMinutes,
+      estimatedSeconds: estimatedSeconds,
+      fromFoundation: fromFoundation,
+    );
+  }
+}

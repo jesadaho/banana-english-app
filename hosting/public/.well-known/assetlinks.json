@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.bananaenglish.app",
+      "sha256_cert_fingerprints": [
+        "79:ED:34:CB:08:54:F3:1C:0A:E0:D7:CC:73:FC:14:75:6F:C5:13:A1:E4:F9:77:65:E2:FA:40:8D:32:97:09:55"
+      ]
+    }
+  }
+]

@@ -1,0 +1,318 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:record/record.dart';
+
+import 'file_reader.dart';
+
+class AudioRecordingService {
+  AudioRecordingService({this.onPermissionPrompted});
+
+  /// Called once per app run with the answer to the first permission request.
+  final void Function(bool granted)? onPermissionPrompted;
+  bool _permissionReported = false;
+
+  final AudioRecorder _recorder = AudioRecorder();
+  bool _isRecording = false;
+  Future<void>? _startFuture;
+  String _extension = 'm4a';
+  String? _currentRecordPath;
+  bool _warmedUp = false;
+  StreamSubscription<Amplitude>? _amplitudeSub;
+  double? _peakDb;
+  double? _floorDb;
+  int _ampSamples = 0;
+  double? _lastPeakDb;
+  double? _lastFloorDb;
+  int _lastAmpSamples = 0;
+  DateTime? _startedAt;
+  Duration? _lastDuration;
+  // Cached per app run: each lookup is a platform-channel hop on the
+  // press-and-hold path, which made the mic slow to turn red on Android.
+  bool _permissionGranted = false;
+  String? _tempDirPath;
+
+  bool get supportsRecording => true;
+
+  /// Loudest level (dBFS, ≤ 0) of the last finished recording, or null when
+  /// the platform reported no amplitude samples.
+  double? get lastRecordingPeakDb => _lastPeakDb;
+
+  /// Quietest level (dBFS) of the last recording; ignores -inf style readings.
+  double? get lastRecordingFloorDb => _lastFloorDb;
+
+  /// Amplitude samples (every 100 ms) collected in the last recording.
+  int get lastRecordingAmplitudeSamples => _lastAmpSamples;
+
+  /// How long the last finished take actually recorded, or null if unknown.
+  Duration? get lastRecordingDuration => _lastDuration;
+
+  String get lastRecordingFilename => 'recording.$_extension';
+
+  Future<bool> hasPermission({bool request = false}) async {
+    if (_permissionGranted) return true;
+    final granted = await _recorder.hasPermission(request: request);
+    if (granted) _permissionGranted = true;
+    if (request && !_permissionReported) {
+      _permissionReported = true;
+      onPermissionPrompted?.call(granted);
+    }
+    return granted;
+  }
+
+  /// Checks and requests microphone access (record package prompts if needed).
+  Future<bool> requestPermission() => hasPermission(request: true);
+
+  /// Primes the native audio input pipeline so the *first* real mic press
+  /// isn't slow. The first `AudioRecord`/audio-session creation has a cold
+  /// start cost; doing a tiny throwaway record once at launch (while nothing
+  /// is playing) removes the initial lag. Never throws — best effort only.
+  Future<void> warmUp() async {
+    if (kIsWeb || _warmedUp || _isRecording || _startFuture != null) return;
+    _warmedUp = true;
+
+    try {
+      if (!await hasPermission()) return;
+
+      final config = await _resolveConfig(wavForGcp: false);
+      final path = await _resolveRecordPath();
+      await _recorder.start(config, path: path);
+      await _recorder.stop();
+    } catch (e) {
+      debugPrint('Recorder warm-up skipped: $e');
+    }
+  }
+
+  /// [shareAudioSession]: record inside the session another engine already
+  /// owns (Live Talk / LiveKit) — don't deactivate or re-categorise it on
+  /// iOS, or the room's mic and speaker go silent.
+  Future<void> start({bool wavForGcp = false, bool shareAudioSession = false}) async {
+    if (_isRecording) return;
+    if (_startFuture != null) {
+      await _startFuture;
+      return;
+    }
+
+    _startFuture = _startRecording(
+      wavForGcp: wavForGcp,
+      shareAudioSession: shareAudioSession,
+    );
+    try {
+      await _startFuture;
+    } finally {
+      _startFuture = null;
+    }
+  }
+
+  Future<void> _startRecording({
+    required bool wavForGcp,
+    bool shareAudioSession = false,
+  }) async {
+    final startWatch = Stopwatch()..start();
+    final granted = await hasPermission(request: true);
+    if (!granted) {
+      throw RecordingException('ไม่ได้รับอนุญาตให้ใช้ไมโครโฟน');
+    }
+
+    final base = await _resolveConfig(wavForGcp: wavForGcp);
+    final config = shareAudioSession && !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS
+        ? RecordConfig(
+            encoder: base.encoder,
+            bitRate: base.bitRate,
+            sampleRate: base.sampleRate,
+            numChannels: base.numChannels,
+            iosConfig: IosRecordConfig(
+              categoryOptions: base.iosConfig.categoryOptions,
+              manageAudioSession: false,
+            ),
+          )
+        : base;
+    final path = await _resolveRecordPath();
+    _currentRecordPath = path;
+
+    try {
+      // Teacher playback leaves AVAudioSession in playback. Starting the mic
+      // without releasing it records silence (built-in mic and AirPods A2DP).
+      if (!shareAudioSession) await _prepareIosMicSession();
+      await _recorder.start(config, path: path);
+      _isRecording = true;
+      _startedAt = DateTime.now();
+      debugPrint(
+        'Mic start: ${startWatch.elapsedMilliseconds}ms '
+        '(${defaultTargetPlatform.name}, $_extension)',
+      );
+      _peakDb = null;
+      _floorDb = null;
+      _ampSamples = 0;
+      await _amplitudeSub?.cancel();
+      _amplitudeSub = _recorder
+          .onAmplitudeChanged(const Duration(milliseconds: 100))
+          .listen((amp) {
+        final db = amp.current;
+        if (db.isNaN || db.isInfinite || db <= -100) return;
+        _ampSamples += 1;
+        if (_peakDb == null || db > _peakDb!) _peakDb = db;
+        if (_floorDb == null || db < _floorDb!) _floorDb = db;
+      }, onError: (_) {});
+    } catch (e) {
+      _currentRecordPath = null;
+      debugPrint('Audio recording start failed: $e');
+      throw RecordingException('เปิดไมโครโฟนไม่ได้ — ลองปิดแล้วเปิดแอปใหม่');
+    }
+  }
+
+  Future<String> _resolveRecordPath() async {
+    if (kIsWeb) return '';
+
+    final dirPath = _tempDirPath ??= (await getTemporaryDirectory()).path;
+    return '$dirPath/recording_${DateTime.now().millisecondsSinceEpoch}.$_extension';
+  }
+
+  Future<RecordConfig> _resolveConfig({required bool wavForGcp}) async {
+    if (kIsWeb) {
+      const webmConfig = RecordConfig(
+        encoder: AudioEncoder.opus,
+        sampleRate: 48000,
+        numChannels: 1,
+      );
+      if (await _recorder.isEncoderSupported(AudioEncoder.opus)) {
+        _extension = 'webm';
+        return webmConfig;
+      }
+
+      _extension = 'wav';
+      return const RecordConfig(
+        encoder: AudioEncoder.wav,
+        sampleRate: 44100,
+        numChannels: 1,
+      );
+    }
+
+    if (wavForGcp) {
+      _extension = 'wav';
+      return const RecordConfig(
+        encoder: AudioEncoder.wav,
+        sampleRate: 44100,
+        numChannels: 1,
+        iosConfig: IosRecordConfig(
+          categoryOptions: [
+            IosAudioCategoryOption.defaultToSpeaker,
+            IosAudioCategoryOption.allowBluetooth,
+          ],
+        ),
+      );
+    }
+
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      // Plain 16 kHz PCM WAV: no MediaCodec AAC encoder to spin up on each
+      // press (the slow part on low-end Android), and 16 kHz is what Whisper
+      // and GCP use anyway. ~32 KB per second of speech.
+      _extension = 'wav';
+      return const RecordConfig(
+        encoder: AudioEncoder.wav,
+        sampleRate: 16000,
+        numChannels: 1,
+      );
+    }
+
+    _extension = 'm4a';
+    return const RecordConfig(
+      encoder: AudioEncoder.aacLc,
+      bitRate: 128000,
+      sampleRate: 44100,
+      numChannels: 1,
+      // A2DP is output-only. Leaving it on keeps AirPods off the mic route.
+      iosConfig: IosRecordConfig(
+        categoryOptions: [
+          IosAudioCategoryOption.defaultToSpeaker,
+          IosAudioCategoryOption.allowBluetooth,
+        ],
+      ),
+    );
+  }
+
+  /// Releases the playback session, then opens the mic before recording starts.
+  Future<void> _prepareIosMicSession() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return;
+    final ios = _recorder.ios;
+    if (ios == null) return;
+
+    const options = [
+      IosAudioCategoryOptions.defaultToSpeaker,
+      IosAudioCategoryOptions.allowBluetooth,
+    ];
+
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        try {
+          await ios.setAudioSessionActive(false);
+        } catch (e) {
+          debugPrint('iOS session deactivate skipped: $e');
+        }
+        await ios.setAudioSessionCategory(
+          category: IosAudioCategory.playAndRecord,
+          options: options,
+        );
+        await ios.setAudioSessionActive(true);
+        // The input route is not live on the same turn the category changes.
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+        return;
+      } catch (e) {
+        debugPrint('iOS mic session setup failed: $e');
+        if (attempt == 0) {
+          await Future<void>.delayed(const Duration(milliseconds: 80));
+        }
+      }
+    }
+  }
+
+  Future<Uint8List?> stop() async {
+    if (_startFuture != null) {
+      await _startFuture;
+    }
+    if (!_isRecording) return null;
+
+    final path = await _recorder.stop();
+    _isRecording = false;
+    await _amplitudeSub?.cancel();
+    _amplitudeSub = null;
+    _lastPeakDb = _peakDb;
+    _lastFloorDb = _floorDb;
+    _lastAmpSamples = _ampSamples;
+    _lastDuration =
+        _startedAt == null ? null : DateTime.now().difference(_startedAt!);
+    _startedAt = null;
+    final recordPath = path ?? _currentRecordPath;
+    _currentRecordPath = null;
+    if (recordPath == null || recordPath.isEmpty) return null;
+
+    final bytes = await readBytesFromPath(recordPath);
+    if (bytes.isEmpty) return null;
+
+    return Uint8List.fromList(bytes);
+  }
+
+  Future<void> dispose() async {
+    if (_startFuture != null) {
+      await _startFuture;
+    }
+    if (_isRecording) {
+      await _recorder.stop();
+      _isRecording = false;
+    }
+    await _amplitudeSub?.cancel();
+    _amplitudeSub = null;
+    _currentRecordPath = null;
+    await _recorder.dispose();
+  }
+}
+
+class RecordingException implements Exception {
+  RecordingException(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
+}

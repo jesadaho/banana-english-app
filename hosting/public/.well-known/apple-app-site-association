@@ -1,0 +1,12 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["YV94S299F3.com.bananaenglish.mobile"],
+        "components": [
+          { "/": "/invite/*", "comment": "Invite-a-friend links" }
+        ]
+      }
+    ]
+  }
+}
