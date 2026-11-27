@@ -296,12 +296,17 @@ class FoundationPathMapViewState extends ConsumerState<FoundationPathMapView>
           error: (error, _) => Center(
             child: Padding(
               padding: const EdgeInsets.all(24),
-              child: Text(
-                en ? 'Could not load the path.' : 'โหลดเส้นทางไม่สำเร็จ',
-                textAlign: TextAlign.center,
-                style: (en ? AppTheme.latin : AppTheme.thai)(
-                  fontSize: 15,
-                  color: FoundationPathLayout.muted,
+              child: TextButton(
+                onPressed: () => refreshLearnPaths(ref),
+                child: Text(
+                  en
+                      ? 'Could not load the path · Try again'
+                      : 'โหลดเส้นทางไม่สำเร็จ · ลองใหม่',
+                  textAlign: TextAlign.center,
+                  style: (en ? AppTheme.latin : AppTheme.thai)(
+                    fontSize: 15,
+                    color: FoundationPathLayout.muted,
+                  ),
                 ),
               ),
             ),
@@ -748,7 +753,7 @@ class FoundationPathMapViewState extends ConsumerState<FoundationPathMapView>
         ));
         return;
       }
-      unawaited(showInOnAtConfirmSheet(context, ref, topic: topic));
+      unawaited(showInOnAtConfirmSheet(context, ref, topic: topic, fromPath: true));
       return;
     }
     final cost = _bananaCostForNode(node, path, lessonProgress);

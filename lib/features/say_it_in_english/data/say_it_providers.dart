@@ -51,12 +51,14 @@ class ApiSayItRepository implements SayItRepository {
     String topicId, {
     int? correctCount,
     int? totalCount,
+    int? hintsUsed,
   }) async {
     await _dio.post<void>(
       '/say-it/topics/$topicId/complete',
       data: {
         if (correctCount != null) 'correctCount': correctCount,
         if (totalCount != null) 'totalCount': totalCount,
+        if (hintsUsed != null) 'hintsUsed': hintsUsed,
       },
     );
   }
@@ -101,6 +103,7 @@ class LocalSayItRepository implements SayItRepository {
     String topicId, {
     int? correctCount,
     int? totalCount,
+    int? hintsUsed,
   }) async {
     // Local mock: no-op (path progress still needs API in real runs).
   }
@@ -148,18 +151,21 @@ class SayItRepositoryWithFallback implements SayItRepository {
     String topicId, {
     int? correctCount,
     int? totalCount,
+    int? hintsUsed,
   }) async {
     try {
       await _api.completeTopic(
         topicId,
         correctCount: correctCount,
         totalCount: totalCount,
+        hintsUsed: hintsUsed,
       );
     } catch (_) {
       await _local.completeTopic(
         topicId,
         correctCount: correctCount,
         totalCount: totalCount,
+        hintsUsed: hintsUsed,
       );
     }
   }

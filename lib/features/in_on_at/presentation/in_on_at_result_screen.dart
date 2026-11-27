@@ -9,8 +9,10 @@ import '../../../core/config/content_locale.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../learn/data/foundation_path_providers.dart';
 import '../../membership/membership_providers.dart';
 import '../../minigames/presentation/minigame_result_view.dart';
+import '../../subscription/subscription_access.dart';
 import '../data/in_on_at_repository.dart';
 import '../domain/in_on_at_content.dart';
 import '../domain/in_on_at_item.dart';
@@ -40,7 +42,24 @@ class _InOnAtResultScreenState extends ConsumerState<InOnAtResultScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_playBgmOnce());
       unawaited(recordPresaleGamePlay(ref));
+      unawaited(_reportComplete());
     });
+  }
+
+  /// Marks `in_on_at:<topic>` played so the path's in · on · at node completes.
+  Future<void> _reportComplete() async {
+    final args = widget.args;
+    if (args == null || args.rounds.isEmpty) return;
+    try {
+      await ref.read(miniGameRepositoryProvider).complete(
+            'in_on_at:${widget.topicId}',
+            correctCount: args.correctCount,
+            totalCount: args.rounds.length,
+          );
+      await refreshLearnPaths(ref);
+    } catch (e) {
+      debugPrint('in on at complete failed: $e');
+    }
   }
 
   @override
@@ -88,6 +107,9 @@ class _InOnAtResultScreenState extends ConsumerState<InOnAtResultScreen> {
     final topic = InOnAtContent.topicById(widget.topicId);
 
     final correct = args.correctCount;
+    // Rebuild when tier changes; lock check uses read inside helpers.
+    ref.watch(effectiveSubscriptionProvider);
+    final locked = inOnAtLockedFor(ref, widget.topicId);
     final total = args.rounds.isEmpty ? InOnAtContent.dealCount : args.rounds.length;
     final discoveredAfter = progress.discoveredCount(widget.topicId);
     final poolSize = topic?.poolSize ?? InOnAtContent.poolFor(widget.topicId).length;
@@ -101,20 +123,80 @@ class _InOnAtResultScreenState extends ConsumerState<InOnAtResultScreen> {
       subtitle: en
           ? 'You said $correct out of $total'
           : 'พูดถูก $correct จาก $total คำ',
-      extra: _DiscoveredCard(
-        before: args.discoveredBefore,
-        after: discoveredAfter,
-        poolSize: poolSize == 0 ? 1 : poolSize,
-        english: en,
+      extra: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _DiscoveredCard(
+            before: args.discoveredBefore,
+            after: discoveredAfter,
+            poolSize: poolSize == 0 ? 1 : poolSize,
+            english: en,
+          ),
+          if (locked) ...[
+            const SizedBox(height: 12),
+            _ProUpsellCard(
+              english: en,
+              onTap: () => openInOnAtPaywall(context, ref, widget.topicId),
+            ),
+          ],
+        ],
       ),
       detailsTitle: args.rounds.isEmpty
           ? null
           : (en ? 'Sorted by the triangle' : 'เรียงตามชั้นของสามเหลี่ยม'),
       details: args.rounds.isEmpty ? null : _TierGroups(rounds: args.rounds),
-      playAgainLabel: en ? 'Play Again' : 'เล่นอีกครั้ง',
+      playAgainLabel: locked
+          ? (en ? 'Play more with Pro' : 'เล่นต่อด้วย Banana Pro')
+          : (en ? 'Play Again' : 'เล่นอีกครั้ง'),
       onPlayAgain: _starting ? null : _playAgain,
       primaryLabel: en ? 'Continue' : 'ต่อไป',
       onPrimary: () => context.go(InOnAtRoutes.hub),
+    );
+  }
+}
+
+/// Free users after their one round: what Banana Pro unlocks here.
+class _ProUpsellCard extends StatelessWidget {
+  const _ProUpsellCard({required this.english, required this.onTap});
+
+  final bool english;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: const Color(0xFF16233F),
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+          child: Row(
+            children: [
+              const Icon(Icons.workspace_premium_rounded, color: Color(0xFFFFD93D), size: 28),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      english ? 'Practise in · on · at as much as you like' : 'ฝึก in · on · at ได้ไม่จำกัด',
+                      style: AppTheme.thai(fontSize: 15, fontWeight: FontWeight.w800, color: Colors.white),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      english ? 'Plus Mix mode, with Banana Pro' : 'พร้อมโหมด Mix กับ Banana Pro',
+                      style: AppTheme.thai(fontSize: 13, color: const Color(0xFFD7E6FF)),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: Colors.white),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

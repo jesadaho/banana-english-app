@@ -1,3 +1,5 @@
+import '../../../core/hints/item_hint.dart';
+
 /// One Say It In English phrase (Thai → English).
 class SayItItem {
   const SayItItem({
@@ -9,7 +11,11 @@ class SayItItem {
     this.hintEn,
     this.choices = const [],
     this.level,
+    this.hint = const ItemHint(),
   });
+
+  /// Hints decided by the API for this item.
+  final ItemHint hint;
 
   final String id;
   final String promptTh;
@@ -53,6 +59,7 @@ class SayItItem {
               .toList(growable: false) ??
           const [],
       level: (json['level'] as num?)?.toInt(),
+      hint: ItemHint.fromJson(json['hint']) ?? const ItemHint(),
     );
   }
 }

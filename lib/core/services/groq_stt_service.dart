@@ -456,6 +456,16 @@ class GroqSttService {
     }
 
     if (forceGcp || keys.sttFallback == 'gcp' || !_hasGroqKey(keys)) {
+      if (_isM4aFilename(filename) && !forceGcp) {
+        // GCP v1 cannot decode AAC/M4A — skip fallback and keep Thai UX.
+        throw _fail(
+          _genericMessage,
+          errorType: 'http_5xx',
+          provider: 'gcp',
+          source: sttSource,
+          didFallback: true,
+        );
+      }
       return _transcribeWithGcp(
         audioBytes,
         filename: filename,
@@ -587,7 +597,9 @@ class GroqSttService {
         words: words,
         likelyPhrase: likelyPhrase,
       );
-      if (cleaned.isEmpty || looksLikePromptLeakage(cleaned)) {
+      if (cleaned.isEmpty ||
+          looksLikePromptLeakage(cleaned) ||
+          looksLikeSilenceHallucination(cleaned)) {
         throw _fail(
           _noSpeechMessage,
           errorType: 'no_speech',
@@ -688,6 +700,10 @@ class GroqSttService {
     } catch (e) {
       debugPrint('Groq STT key refresh failed: $e');
     }
+    if (_isM4aFilename(filename)) {
+      debugPrint('GCP STT skipped: m4a/aac cannot decode on v1 ($filename)');
+      return null;
+    }
     try {
       return await _transcribeWithGcp(
         audioBytes,
@@ -701,6 +717,13 @@ class GroqSttService {
       debugPrint('GCP STT fallback failed: $e');
       return null;
     }
+  }
+
+  bool _isM4aFilename(String filename) {
+    final lower = filename.toLowerCase();
+    return lower.endsWith('.m4a') ||
+        lower.endsWith('.aac') ||
+        lower.endsWith('.mp4');
   }
 
   Future<SttVerboseResult> _transcribeWithGcp(
@@ -725,9 +748,11 @@ class GroqSttService {
         data: form,
       );
       final text = (response.data?['text'] as String?)?.trim() ?? '';
-      if (text.isEmpty) {
+      if (text.isEmpty || looksLikeSilenceHallucination(text)) {
         throw _fail(
-          'GCP STT empty transcript ($filename ${audioBytes.length}b)',
+          text.isEmpty
+              ? 'GCP STT empty transcript ($filename ${audioBytes.length}b)'
+              : _noSpeechMessage,
           errorType: 'no_speech',
           provider: 'gcp',
           source: source,
@@ -794,16 +819,18 @@ class GroqSttService {
   }) {
     final status = e.response?.statusCode;
     final kind = _classifyDio(e);
+    // Keep GCP server detail in logs/analytics only — never in the snackbar.
     final gcpDetail = provider == 'gcp' ? _dioServerMessage(e) : null;
-    final message = gcpDetail != null && gcpDetail.isNotEmpty
-        ? gcpDetail
-        : switch (kind) {
-            'rate_limited' => _busyMessage,
-            'timeout' => _timeoutMessage,
-            'auth' => _notReadyMessage,
-            'no_speech' => _noSpeechMessage,
-            _ => _genericMessage,
-          };
+    if (gcpDetail != null && gcpDetail.isNotEmpty) {
+      debugPrint('GCP STT detail: $gcpDetail');
+    }
+    final message = switch (kind) {
+      'rate_limited' => _busyMessage,
+      'timeout' => _timeoutMessage,
+      'auth' => _notReadyMessage,
+      'no_speech' => _noSpeechMessage,
+      _ => _genericMessage,
+    };
     if (log) {
       _logError(
         errorType: kind,
@@ -920,7 +947,34 @@ class GroqSttService {
     'uh',
     'um',
     'hmm',
+    // Common Whisper silence / noise hallucinations (not learner speech).
+    'i m not sure what i m saying',
+    'im not sure what im saying',
+    'i am not sure what i am saying',
+    'i m not sure what to say',
+    'im not sure what to say',
+    'i am not sure what to say',
+    'i don t know what to say',
+    'i dont know what to say',
+    'subtitle',
+    'subtitles',
+    'music',
   };
+
+  /// True when Whisper invented a stock filler on quiet / noisy audio.
+  /// Seen in Foundation Conversation as a fake learner bubble, e.g.
+  /// "I'm not sure what I'm saying".
+  static bool looksLikeSilenceHallucination(String text) {
+    final plain = _plainWords(text).join(' ');
+    if (plain.isEmpty) return false;
+    if (_silenceFillers.contains(plain)) return true;
+    // Slightly longer variants that still start with the known filler.
+    return plain.startsWith('i m not sure what i m saying') ||
+        plain.startsWith('im not sure what im saying') ||
+        plain.startsWith('i am not sure what i am saying') ||
+        plain.startsWith('i m not sure what to say') ||
+        plain.startsWith('im not sure what to say');
+  }
 
   /// Letters remain after punctuation is stripped. Thai counts; a latin-only
   /// strip used to treat "สวัสดี" as silence and discard the transcript.

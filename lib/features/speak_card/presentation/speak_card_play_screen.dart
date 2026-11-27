@@ -17,6 +17,8 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/hold_to_speak_mic_button.dart';
 import '../../learn/data/foundation_path_providers.dart';
+import '../../tap_mode/tap_answer_board.dart';
+import '../../tap_mode/tap_mode.dart';
 import '../../emoji_speak/domain/emoji_speak_endless_pools.dart';
 import '../../emoji_speak/domain/emoji_speak_match.dart';
 import '../data/word_cards_leaderboard.dart';
@@ -94,6 +96,70 @@ class _SpeakCardPlayScreenState extends ConsumerState<SpeakCardPlayScreen> {
   Timer? _advanceTimer;
 
   bool get _endless => widget.mode == SpeakCardMode.endless;
+
+  // Tap Mode ("ไม่สะดวกพูด"): this game only, not Endless (leaderboard).
+  // Chips = the words of the cards just memorised (the turn's cards).
+  bool _tapOn = false;
+  String _tapBuilt = '';
+  int _tapBuiltTurn = -1;
+  List<String> _tapChips = const [];
+  int _tapChipsTurn = -1;
+
+  bool get _tapAllowed => !_endless && ref.watch(tapModeAvailableProvider);
+
+  List<String> _chipsForTurn() {
+    if (_tapChipsTurn != _turnIndex) {
+      final seen = <String>{};
+      final words = [
+        for (final c in _turn.cards)
+          if (seen.add(c.answer.toLowerCase())) c.answer,
+      ];
+      words.shuffle(Random(_turnIndex * 7919 + words.join().hashCode));
+      _tapChips = words;
+      _tapChipsTurn = _turnIndex;
+    }
+    return _tapChips;
+  }
+
+  void _toggleTap() {
+    final on = !_tapOn;
+    setState(() => _tapOn = on);
+    unawaited(ref.read(analyticsServiceProvider).log('tap_mode_toggle', {
+      'screen': 'word_cards',
+      'on': on ? 'true' : 'false',
+    }));
+  }
+
+  /// "ตรวจคำตอบ": same rules as speaking (tries, reveal), exact word only.
+  void _checkTap() {
+    if (_phase != _Phase.guess || _tapBuiltTurn != _turnIndex) return;
+    final built = _tapBuilt.trim();
+    if (built.isEmpty) return;
+    final card = _turn.target;
+    final passed = [card.answer, ...card.acceptedAnswers]
+        .any((a) => tapKey(a) == tapKey(built));
+    reportAnswerMode(
+      ref.read,
+      kind: AnswerKind.wordCards,
+      tapped: true,
+      correct: passed,
+      contentId: widget.reviewPoolId ?? widget.packId,
+    );
+    _tries += 1;
+    if (passed) {
+      _onCorrect(built);
+    } else if (_tries < SpeakCardRules.maxTries) {
+      playWrongWarningHaptic();
+      setState(() {
+        _heard = built;
+        _heardOk = false;
+        _tapBuilt = '';
+        _tapBuiltTurn = -1;
+      });
+    } else {
+      _onMissed(built);
+    }
+  }
   bool get _review => widget.reviewPoolId != null;
   bool _finishing = false;
   bool get _recall => _phase != _Phase.preview;
@@ -245,6 +311,15 @@ class _SpeakCardPlayScreenState extends ConsumerState<SpeakCardPlayScreen> {
         answer: card.answer,
         acceptedAnswers: card.acceptedAnswers,
       );
+      if (!_endless) {
+        reportAnswerMode(
+          ref.read,
+          kind: AnswerKind.wordCards,
+          tapped: false,
+          correct: passed,
+          contentId: widget.reviewPoolId ?? widget.packId,
+        );
+      }
       _tries += 1;
       if (passed) {
         _onCorrect(transcript);
@@ -526,10 +601,8 @@ class _SpeakCardPlayScreenState extends ConsumerState<SpeakCardPlayScreen> {
               ? ContentLocaleResolver.wordCardsTryAgainHint(locale)
               : ContentLocaleResolver.wordCardsHoldSpeak(locale)),
     };
-    return Column(
-      children: [
-        if (_phase == _Phase.evaluating)
-          const SizedBox(
+    final micWidget = _phase == _Phase.evaluating
+        ? const SizedBox(
             width: 84,
             height: 84,
             child: DecoratedBox(
@@ -546,8 +619,7 @@ class _SpeakCardPlayScreenState extends ConsumerState<SpeakCardPlayScreen> {
               ),
             ),
           )
-        else
-          HoldToSpeakMicButton(
+        : HoldToSpeakMicButton(
             size: 84,
             idleColor: AppColors.bananaYellow,
             phase: holdToSpeakPhase(
@@ -559,10 +631,40 @@ class _SpeakCardPlayScreenState extends ConsumerState<SpeakCardPlayScreen> {
                 _phase == _Phase.listening,
             onLongPressStart: () => unawaited(_startListening()),
             onLongPressEnd: () => unawaited(_stopListening()),
+          );
+    final tapOn = _tapAllowed && _tapOn;
+    return Column(
+      children: [
+        if (tapOn) ...[
+          TapAnswerBoard(
+            key: ValueKey('word-cards-tap-$_turnIndex-$_tries'),
+            chips: _chipsForTurn(),
+            enabled: _phase == _Phase.guess,
+            onChanged: (text) => setState(() {
+              _tapBuilt = text;
+              _tapBuiltTurn = _turnIndex;
+            }),
+          ),
+          const SizedBox(height: 12),
+          TapModeCheckBar(
+            onCheck: _phase == _Phase.guess &&
+                    _tapBuiltTurn == _turnIndex &&
+                    _tapBuilt.trim().isNotEmpty
+                ? _checkTap
+                : null,
+            onBackToSpeaking: _toggleTap,
+          ),
+        ] else
+          TapModeSpeakBar(
+            mic: micWidget,
+            onTapMode: _tapAllowed ? _toggleTap : null,
+            toggleEnabled: _phase == _Phase.guess,
           ),
         const SizedBox(height: 10),
         Text(
-          note,
+          tapOn && _phase == _Phase.guess && _tries == 0
+              ? 'แตะคำของการ์ดใบนี้ แล้วกดตรวจคำตอบ'
+              : note,
           textAlign: TextAlign.center,
           style: textStyle(
             fontSize: 13,

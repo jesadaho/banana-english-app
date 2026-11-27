@@ -16,6 +16,7 @@ class GameCatalogItem {
     this.iconZoom = 1.08,
     this.emoji,
     this.enabled = true,
+    this.requiresPro = false,
     this.isNew = false,
     this.shortSubtitleEn,
     this.shortSubtitleTh,
@@ -38,6 +39,7 @@ class GameCatalogItem {
 
   final String? emoji;
   final bool enabled;
+  final bool requiresPro;
 
   /// Shows a NEW badge on the Games grid.
   final bool isNew;
@@ -142,6 +144,7 @@ abstract final class GameCatalog {
     shortSubtitleTh: 'ฟังเสียงต้นแบบแล้วพูดตาม',
     iconAsset: 'assets/images/learn/speaking.webp',
     emoji: '🎯',
+    requiresPro: true,
   );
 
   static const inOnAt = GameCatalogItem(
@@ -158,6 +161,26 @@ abstract final class GameCatalog {
     route: '/games/in-on-at',
     iconAsset: 'assets/images/in_on_at/game_icon.webp',
     emoji: '🔺',
+    requiresPro: true,
+  );
+
+  static const timeHop = GameCatalogItem(
+    id: 'time_hop',
+    titleEn: 'Time Hop',
+    titleTh: 'Time Hop',
+    subtitleEn: 'Hear the chant, then say the verb for each time',
+    subtitleTh: 'ฟังเพลง แล้วพูดคำกริยาให้ตรงกับช่วงเวลา',
+    shortSubtitleEn: 'Yesterday · Now · Tomorrow',
+    shortSubtitleTh: 'เมื่อวาน · ตอนนี้ · พรุ่งนี้',
+    difficultyLabelEn: 'Medium',
+    difficultyLabelTh: 'ปานกลาง',
+    difficultyStars: 2,
+    route: '/games/time-hop/intro',
+    iconAsset: 'assets/images/time_hop/game_icon.webp',
+    iconZoom: 1.0,
+    emoji: '⏰',
+    isNew: true,
+    requiresPro: true,
   );
 
   static const speakCard = GameCatalogItem(
@@ -168,8 +191,8 @@ abstract final class GameCatalog {
     subtitleTh: 'จำการ์ด แล้วพูดคำของใบที่ถูกเลือก',
     shortSubtitleEn: 'Remember, then say it',
     shortSubtitleTh: 'จำการ์ดแล้วพูด',
-    difficultyLabelEn: 'Very easy',
-    difficultyLabelTh: 'ง่ายมาก',
+    difficultyLabelEn: 'Easy',
+    difficultyLabelTh: 'ง่าย',
     difficultyStars: 1,
     route: '/games/speak-card',
     iconAsset: 'assets/images/speak_card/game_icon.webp',
@@ -182,6 +205,7 @@ abstract final class GameCatalog {
     emojiSpeak,
     inOnAt,
     pronunciation,
+    timeHop,
     sayItInEnglish,
     describeIt,
     explainIt,

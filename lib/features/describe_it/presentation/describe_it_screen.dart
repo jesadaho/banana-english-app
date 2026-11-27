@@ -20,6 +20,10 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/hold_to_speak_mic_button.dart';
 import '../../../domain/entities/entities.dart';
 import '../../settings/domain/rate_app.dart';
+import '../../tap_mode/tap_answer_board.dart';
+import '../../../core/hints/item_hint.dart';
+import '../../tap_mode/speak_word_bank.dart';
+import '../../tap_mode/tap_mode.dart';
 import '../data/describe_it_deal_prep.dart';
 import '../data/describe_it_providers.dart';
 import '../domain/describe_it_item.dart';
@@ -75,6 +79,101 @@ class _DescribeItScreenState extends ConsumerState<DescribeItScreen> {
 
   MicSessionFlow get _micFlow => _micSession ??= miniGameMicFlow(ref);
 
+  // Tap Mode ("ไม่สะดวกพูด"), this node only. Chips per item from the API.
+  bool _tapOn = false;
+  Map<String, List<String>> _tapChips = const {};
+  String _tapBuilt = '';
+  int _tapBuiltIndex = -1;
+
+  bool get _tapAllowed => ref.watch(tapModeAvailableProvider);
+
+  List<String> _chipsFor(DescribeItItem item) =>
+      _tapChips[item.id] ?? fallbackChips(item.answerEn);
+
+  /// Items missed once (they come back later for a second try).
+  final Set<String> _missedIds = {};
+
+  bool get _isRetry => _missedIds.contains(_current.id);
+
+  /// Sentence frame from the API hint: first try vs a missed item's retry.
+  String? get _frameHint => _current.hint.frameFor(retry: _isRetry);
+
+  /// Word bank while speaking, as the API hint says. Items with helper
+  /// choices keep those instead.
+  bool get _showWordBank =>
+      !(_tapAllowed && _tapOn) &&
+      _current.hint.showWordBank(retry: _isRetry) &&
+      _current.helperChoices.isEmpty &&
+      _status != _DescribeItStatus.success &&
+      _status != _DescribeItStatus.reveal;
+
+  void _speakBankWord(String word) {
+    unawaited(_playHelper(word));
+    unawaited(ref.read(analyticsServiceProvider).log('speak_word_bank_tap', {
+      'screen': 'see_and_say',
+      'content_id': widget.poolId,
+    }));
+  }
+
+  Future<void> _loadTapChips() async {
+    if (_items.isEmpty) return;
+    final anyBank = _items.any((i) => i.hint.wordBank != WordBankMode.never);
+    if (!ref.read(tapModeAvailableProvider) && !anyBank) return;
+    final chips = await ref.read(tapModeApiProvider).choices(
+          poolId: widget.poolId,
+          items: [
+            for (final item in _items)
+              TapItemRequest(
+                id: item.id,
+                answer: item.answerEn,
+                accepted: item.acceptedAnswers,
+              ),
+          ],
+        );
+    if (!mounted || chips.isEmpty) return;
+    setState(() => _tapChips = chips);
+  }
+
+  void _toggleTap() {
+    final on = !_tapOn;
+    setState(() => _tapOn = on);
+    if (on && _tapChips.isEmpty) unawaited(_loadTapChips());
+    unawaited(ref.read(analyticsServiceProvider).log('tap_mode_toggle', {
+      'screen': 'see_and_say',
+      'on': on ? 'true' : 'false',
+    }));
+  }
+
+  /// "ตรวจคำตอบ": exact words in order (no AI "close" for chips).
+  void _checkTap() {
+    if (_busy || _tapBuiltIndex != _currentIndex) return;
+    final built = _tapBuilt.trim();
+    if (built.isEmpty) return;
+    final ok = [_current.answerEn, ..._current.acceptedAnswers]
+        .any((a) => tapKey(a) == tapKey(built));
+    reportAnswerMode(
+      ref.read,
+      kind: AnswerKind.seeAndSay,
+      tapped: true,
+      correct: ok,
+      contentId: widget.poolId,
+    );
+    if (ok) {
+      _recordRound(success: true);
+      setState(() {
+        _transcript = built;
+        _status = _DescribeItStatus.success;
+      });
+      unawaited(_playSuccessSfx());
+      unawaited(_speakRevealThen(() {
+        if (_status != _DescribeItStatus.success) return;
+        _advance();
+      }));
+      return;
+    }
+    _handleMiss(transcript: built);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -101,7 +200,8 @@ class _DescribeItScreenState extends ConsumerState<DescribeItScreen> {
         );
     if (!mounted) return;
     setState(() {
-      _items = items;
+      // Growable copy: a miss is requeued at the end (the API list is fixed-length).
+      _items = List.of(items);
       _currentIndex = 0;
       _lives = _maxLives;
       _requeuedKeys.clear();
@@ -110,6 +210,7 @@ class _DescribeItScreenState extends ConsumerState<DescribeItScreen> {
       _status = _DescribeItStatus.idle;
     });
     unawaited(_playQuestionIfNeeded());
+    unawaited(_loadTapChips());
   }
 
   DescribeItItem get _current => _items[_currentIndex];
@@ -152,6 +253,8 @@ class _DescribeItScreenState extends ConsumerState<DescribeItScreen> {
         promptTh: _current.promptTh,
         answerEn: _current.answerEn,
         success: success,
+        assisted: _current.hint.showWordBank(retry: _isRetry) ||
+            (_isRetry && _current.hint.retryFrame != _current.hint.frame),
       ),
     );
   }
@@ -315,6 +418,13 @@ class _DescribeItScreenState extends ConsumerState<DescribeItScreen> {
         }
       }
       if (!mounted) return;
+      reportAnswerMode(
+        ref.read,
+        kind: AnswerKind.seeAndSay,
+        tapped: false,
+        correct: ok,
+        contentId: widget.poolId,
+      );
 
       if (ok) {
         _recordRound(success: true);
@@ -361,6 +471,7 @@ class _DescribeItScreenState extends ConsumerState<DescribeItScreen> {
     final nextLives = _lives - 1;
 
     _recordRound(success: false);
+    _missedIds.add(_current.id);
     if (nextLives > 0) _requeueCurrentMiss();
     setState(() {
       _lives = nextLives.clamp(0, _maxLives);
@@ -444,7 +555,9 @@ class _DescribeItScreenState extends ConsumerState<DescribeItScreen> {
                   padding: const EdgeInsets.symmetric(
                     horizontal: AppSpacing.lg,
                   ),
-                  child: DescribeItPromptCard(
+                  child: Column(
+                    children: [
+                  DescribeItPromptCard(
                     imageUrl: _current.imageUrl,
                     debugLabel: _current.id,
                     promptTh: _current.promptTh,
@@ -452,7 +565,7 @@ class _DescribeItScreenState extends ConsumerState<DescribeItScreen> {
                     answerTh: _current.answerTh,
                     isCorrect: _status == _DescribeItStatus.success,
                     isWrong: _status == _DescribeItStatus.reveal,
-                    hintEn: _current.hintEn,
+                    hintEn: _frameHint,
                     questionEn: _current.questionEn,
                     onReplayQuestion: _current.hasQuestionEn
                         ? () => unawaited(_playQuestionIfNeeded())
@@ -464,6 +577,20 @@ class _DescribeItScreenState extends ConsumerState<DescribeItScreen> {
                             _status == _DescribeItStatus.retry
                         ? (choice) => unawaited(_playHelper(choice))
                         : null,
+                  ),
+                  if (_showWordBank) ...[
+                    const SizedBox(height: AppSpacing.md),
+                    SpeakWordBank(
+                      key: ValueKey('see-say-bank-$_currentIndex-${_current.id}'),
+                      words: _chipsFor(_current),
+                      english: en,
+                      onWord: _status == _DescribeItStatus.idle ||
+                              _status == _DescribeItStatus.retry
+                          ? _speakBankWord
+                          : null,
+                    ),
+                  ],
+                    ],
                   ),
                 ),
               ),
@@ -487,40 +614,70 @@ class _DescribeItScreenState extends ConsumerState<DescribeItScreen> {
                 ),
                 child: Column(
                   children: [
-                    if (_status == _DescribeItStatus.evaluating)
-                      const SizedBox(
-                        width: 84,
-                        height: 84,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: AppColors.bananaYellow,
-                            shape: BoxShape.circle,
-                          ),
-                          child: Padding(
-                            padding: EdgeInsets.all(26),
-                            child: CircularProgressIndicator(
-                              strokeWidth: 3,
-                              color: AppColors.white,
-                            ),
-                          ),
-                        ),
-                      )
-                    else
-                      HoldToSpeakMicButton(
-                        size: 84,
-                        idleColor: AppColors.bananaYellow,
-                        phase: holdToSpeakPhase(
-                          isPreparing: _status == _DescribeItStatus.preparing,
-                          isListening: _status == _DescribeItStatus.listening,
-                        ),
-                        enabled: !_busy &&
-                            (_status == _DescribeItStatus.idle ||
-                                _status == _DescribeItStatus.preparing ||
-                                _status == _DescribeItStatus.listening ||
-                                _status == _DescribeItStatus.retry),
-                        onLongPressStart: () => unawaited(_startListening()),
-                        onLongPressEnd: () => unawaited(_stopListening()),
+                    if (_tapAllowed && _tapOn) ...[
+                      TapAnswerBoard(
+                        key: ValueKey('see-say-tap-$_currentIndex-${_current.id}'),
+                        chips: _chipsFor(_current),
+                        enabled: !_busy,
+                        onChanged: (text) => setState(() {
+                          _tapBuilt = text;
+                          _tapBuiltIndex = _currentIndex;
+                        }),
                       ),
+                      const SizedBox(height: AppSpacing.md),
+                      TapModeCheckBar(
+                        onCheck: !_busy &&
+                                _tapBuiltIndex == _currentIndex &&
+                                _tapBuilt.trim().isNotEmpty
+                            ? _checkTap
+                            : null,
+                        onBackToSpeaking: _toggleTap,
+                      ),
+                    ] else
+                    TapModeSpeakBar(
+                      onTapMode: _tapAllowed ? _toggleTap : null,
+                      toggleEnabled: !_busy &&
+                          _status != _DescribeItStatus.listening &&
+                          _status != _DescribeItStatus.preparing,
+                      mic: _status == _DescribeItStatus.evaluating
+                          ? const SizedBox(
+                              width: 84,
+                              height: 84,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: AppColors.bananaYellow,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Padding(
+                                  padding: EdgeInsets.all(26),
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 3,
+                                    color: AppColors.white,
+                                  ),
+                                ),
+                              ),
+                            )
+                          : HoldToSpeakMicButton(
+                              size: 84,
+                              idleColor: AppColors.bananaYellow,
+                              phase: holdToSpeakPhase(
+                                isPreparing:
+                                    _status == _DescribeItStatus.preparing,
+                                isListening:
+                                    _status == _DescribeItStatus.listening,
+                              ),
+                              enabled: !_busy &&
+                                  (_status == _DescribeItStatus.idle ||
+                                      _status == _DescribeItStatus.preparing ||
+                                      _status == _DescribeItStatus.listening ||
+                                      _status == _DescribeItStatus.retry),
+                              onLongPressStart: () =>
+                                  unawaited(_startListening()),
+                              onLongPressEnd: () =>
+                                  unawaited(_stopListening()),
+                            ),
+                    ),
+                    if (!(_tapAllowed && _tapOn)) ...[
                     const SizedBox(height: 10),
                     Text(
                       _status == _DescribeItStatus.evaluating
@@ -534,6 +691,7 @@ class _DescribeItScreenState extends ConsumerState<DescribeItScreen> {
                         color: _navy,
                       ),
                     ),
+                    ],
                   ],
                 ),
               ),

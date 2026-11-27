@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 
 import '../../../../core/analytics/user_error_feedback.dart';
 import '../../../../core/config/content_locale.dart';
@@ -126,9 +128,16 @@ class _WelcomeSignInSheetState extends ConsumerState<WelcomeSignInSheet> {
     if (isAuthSessionReplacedError(error)) {
       return ContentLocaleResolver.settingsAuthSessionReplacedSnackbar(locale);
     }
+    // Never surface Google / Apple / Firebase exception strings.
+    if (error is GoogleSignInException ||
+        error is FirebaseAuthException ||
+        error is UnsupportedError) {
+      return ContentLocaleResolver.settingsAuthFailedGeneric(locale);
+    }
     final detail =
         error is ApiException ? error.message : userFacingNetworkMessage(error);
-    if (looksLikeTechnicalErrorText(detail)) {
+    if (looksLikeTechnicalErrorText(detail) ||
+        looksLikeTechnicalErrorText(formatAuthErrorMessage(error))) {
       return ContentLocaleResolver.settingsAuthFailedGeneric(locale);
     }
     return ContentLocaleResolver.settingsAuthFailed(detail, locale);

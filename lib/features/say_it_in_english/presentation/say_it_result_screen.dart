@@ -71,6 +71,7 @@ class _SayItResultScreenState extends ConsumerState<SayItResultScreen> {
             widget.topicId,
             correctCount: result.correctCount,
             totalCount: total,
+            hintsUsed: result.hintsUsed,
           );
       await refreshLearnPaths(ref);
       ref.invalidate(userProfileProvider);

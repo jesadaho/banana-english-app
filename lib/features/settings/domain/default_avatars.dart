@@ -357,6 +357,19 @@ abstract final class DefaultAvatars {
         layered: true,
         backgroundColors: AvatarPalette.coral),
     DefaultAvatar(
+        // Live Talk reward — admin grant only (hidden until unlocked).
+        id: 'frog_chick',
+        hidden: true,
+        assetPath: 'assets/images/avatars/frog_chick_soft.png',
+        rarity: AvatarRarity.legendary,
+        seedCost: 99999,
+        nameTh: 'ลูกเจี๊ยบกบ',
+        nameEn: 'Frog Chick',
+        taglineTh: 'ของขวัญจาก Live Talk',
+        taglineEn: 'A Live Talk thank-you gift',
+        layered: true,
+        backgroundColors: AvatarPalette.mint),
+    DefaultAvatar(
         id: 'dj_tiger',
         assetPath: 'assets/images/avatars/dj_tiger_soft.png',
         rarity: AvatarRarity.pro,
@@ -400,6 +413,72 @@ abstract final class DefaultAvatars {
         taglineEn: '',
         layered: true,
         backgroundColors: AvatarPalette.rose),
+    DefaultAvatar(
+        id: 'nerd_chic_girl',
+        assetPath: 'assets/images/avatars/nerd_chic_girl_soft.png',
+        rarity: AvatarRarity.proMax,
+        seedCost: 0,
+        nameTh: 'สาวแว่นสายคูล',
+        nameEn: 'Nerd Chic',
+        taglineTh: '',
+        taglineEn: '',
+        layered: true,
+        backgroundColors: AvatarPalette.periwinkle),
+    DefaultAvatar(
+        id: 'street_pony_girl',
+        assetPath: 'assets/images/avatars/street_pony_girl_soft.png',
+        rarity: AvatarRarity.proMax,
+        seedCost: 0,
+        nameTh: 'สาวสตรีท',
+        nameEn: 'Street Girl',
+        taglineTh: '',
+        taglineEn: '',
+        layered: true,
+        backgroundColors: AvatarPalette.sky),
+    DefaultAvatar(
+        id: 'navy_beanie_boy',
+        assetPath: 'assets/images/avatars/navy_beanie_boy_soft.png',
+        rarity: AvatarRarity.proMax,
+        seedCost: 0,
+        nameTh: 'หนุ่มบีนี่',
+        nameEn: 'Beanie Boy',
+        taglineTh: '',
+        taglineEn: '',
+        layered: true,
+        backgroundColors: AvatarPalette.mango),
+    DefaultAvatar(
+        id: 'cool_capybara',
+        assetPath: 'assets/images/avatars/cool_capybara_soft.png',
+        rarity: AvatarRarity.proMax,
+        seedCost: 0,
+        nameTh: 'คาปิบาร่าสายชิล',
+        nameEn: 'Cool Capybara',
+        taglineTh: '',
+        taglineEn: '',
+        layered: true,
+        backgroundColors: AvatarPalette.orchid),
+    DefaultAvatar(
+        id: 'headphone_otter',
+        assetPath: 'assets/images/avatars/headphone_otter_soft.png',
+        rarity: AvatarRarity.proMax,
+        seedCost: 0,
+        nameTh: 'นากสายบีต',
+        nameEn: 'Beat Otter',
+        taglineTh: '',
+        taglineEn: '',
+        layered: true,
+        backgroundColors: AvatarPalette.mint),
+    DefaultAvatar(
+        id: 'star_hippo',
+        assetPath: 'assets/images/avatars/star_hippo_soft.png',
+        rarity: AvatarRarity.proMax,
+        seedCost: 0,
+        nameTh: 'ฮิปโปสายดาว',
+        nameEn: 'Star Hippo',
+        taglineTh: '',
+        taglineEn: '',
+        layered: true,
+        backgroundColors: AvatarPalette.sky),
   ];
 
   static const defaultId = 'bogy';
@@ -415,6 +494,12 @@ abstract final class DefaultAvatars {
 
   /// Server / client catalog costs keyed by avatar id.
   static const Map<String, int> seedCostsById = {
+    'nerd_chic_girl': 0,
+    'street_pony_girl': 0,
+    'navy_beanie_boy': 0,
+    'cool_capybara': 0,
+    'headphone_otter': 0,
+    'star_hippo': 0,
     'street_lion': 0,
     'cool_black_cat': 0,
     'banana_astronaut': 0,
@@ -443,6 +528,7 @@ abstract final class DefaultAvatars {
     'ray': 500,
     'linda': 700,
     'captain_banana': 2500,
+    'frog_chick': 99999,
   };
 
   static const Map<String, int> minPerfectStarsById = {

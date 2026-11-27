@@ -1,13 +1,14 @@
-/// Live Talk mini games (Draw & Guess, Who Am I?) — client view of the
+/// Live Talk mini games (Draw & Guess, Who Am I?, Word Chain) — client view of the
 /// server state pushed on the LiveKit topic `lt-game` (see API
 /// `live-talk-games.rules.ts`). The server owns turns, timers and scores.
-enum LiveTalkGameType { draw, who }
+enum LiveTalkGameType { draw, who, chain }
 
 enum LiveTalkGamePhase { turn, reveal, over }
 
 LiveTalkGameType? liveTalkGameTypeFrom(Object? raw) => switch (raw) {
       'draw' => LiveTalkGameType.draw,
       'who' => LiveTalkGameType.who,
+      'chain' => LiveTalkGameType.chain,
       _ => null,
     };
 
@@ -65,11 +66,91 @@ class LiveTalkGameFeedItem {
     required this.userId,
     required this.text,
     required this.correct,
+    this.note,
   });
 
   final String userId;
   final String text;
   final bool correct;
+
+  /// Word Chain: `used` already said, `letter` no word with the letter,
+  /// `unknown` not in the word list (waits for the host).
+  final String? note;
+}
+
+/// Word Chain state (`game.chain` from the API).
+class LiveTalkChainState {
+  const LiveTalkChainState({
+    required this.round,
+    required this.maxRounds,
+    required this.letter,
+    required this.seconds,
+    required this.startSeconds,
+    required this.maxHearts,
+    required this.hearts,
+    required this.out,
+    required this.words,
+    this.prevWord,
+    this.prevUserId,
+    this.rerolledFrom,
+    this.nextSeconds,
+    this.typing = true,
+  });
+
+  /// The host allowed typed answers too.
+  final bool typing;
+
+  final int round;
+  final int maxRounds;
+
+  /// The letter the current word must start with (lower case).
+  final String letter;
+  final String? prevWord;
+  final String? prevUserId;
+
+  /// x / q / z / y that was swapped for [letter].
+  final String? rerolledFrom;
+  final int startSeconds;
+
+  /// Seconds per turn this round.
+  final int seconds;
+
+  /// Reveal before a new round: the new, shorter time (banner).
+  final int? nextSeconds;
+  final int maxHearts;
+  final Map<String, int> hearts;
+
+  /// Players out of hearts, in order.
+  final List<String> out;
+  final List<String> words;
+
+  bool isOut(String? userId) => userId != null && out.contains(userId);
+  int heartsOf(String? userId) => isOut(userId) ? 0 : (hearts[userId] ?? maxHearts);
+
+  static LiveTalkChainState? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final hearts = raw['hearts'];
+    final next = raw['nextSeconds'];
+    return LiveTalkChainState(
+      round: _int(raw['round']),
+      maxRounds: _int(raw['maxRounds']),
+      letter: _str(raw['letter']),
+      prevWord: raw['prevWord'] as String?,
+      prevUserId: raw['prevUserId'] as String?,
+      rerolledFrom: raw['rerolledFrom'] as String?,
+      startSeconds: _int(raw['startSeconds']),
+      seconds: _int(raw['seconds']),
+      nextSeconds: next is num ? next.toInt() : null,
+      maxHearts: _int(raw['maxHearts']).clamp(1, 9),
+      hearts: {
+        if (hearts is Map)
+          for (final e in hearts.entries) '${e.key}': _int(e.value),
+      },
+      out: [for (final u in raw['out'] as List? ?? const []) '$u'],
+      words: [for (final w in raw['words'] as List? ?? const []) '$w'],
+      typing: raw['typing'] != false,
+    );
+  }
 }
 
 class LiveTalkGameTurn {
@@ -84,7 +165,36 @@ class LiveTalkGameTurn {
     this.hintCategory,
     this.answer,
     this.vocab = const [],
+    this.points,
+    this.solvedMs,
+    this.word,
+    this.pendingWord,
+    this.pendingUntilMs,
+    this.pausedLeftMs,
   });
+
+  /// Word Chain: the word that counted.
+  final String? word;
+
+  /// Word Chain: unknown word waiting for the host's "นับให้" (clock stopped).
+  final String? pendingWord;
+  final int? pendingUntilMs;
+
+  /// Word Chain: turn time left when the clock stopped.
+  final int? pausedLeftMs;
+
+  /// Who Am I?: points the asker got and how long it took.
+  final int? points;
+  final int? solvedMs;
+
+  /// Who Am I?: what a right answer is worth right now (15 / 10 / 5 by
+  /// thirds of the turn, same as the API's `whoPointsAt`).
+  int whoPointsAt(int nowMs) {
+    const tiers = [15, 10, 5];
+    final total = (endsAtMs - startedAtMs).clamp(1, 1 << 31);
+    final fraction = (nowMs - startedAtMs).clamp(0, 1 << 31) / total;
+    return tiers[(fraction * tiers.length).floor().clamp(0, tiers.length - 1)];
+  }
 
   /// Draw: category words (incl. the answer) to bias Game Mic STT. Not shown.
   final List<String> vocab;
@@ -125,6 +235,12 @@ class LiveTalkGameTurn {
           ? [for (final v in hint['vocab'] as List? ?? const []) '$v']
           : const [],
       answer: LiveTalkGameAnswer.fromJson(json['answer']),
+      points: _intOrNull(json['points']),
+      solvedMs: _intOrNull(json['solvedMs']),
+      word: json['word'] as String?,
+      pendingWord: json['pending'] is Map ? (json['pending'] as Map)['word'] as String? : null,
+      pendingUntilMs: json['pending'] is Map ? _intOrNull((json['pending'] as Map)['until']) : null,
+      pausedLeftMs: _intOrNull(json['pausedLeftMs']),
     );
   }
 }
@@ -146,7 +262,11 @@ class LiveTalkGame {
     this.phaseEndsAtMs,
     this.turn,
     this.nextUserId,
+    this.chain,
   });
+
+  /// Word Chain only.
+  final LiveTalkChainState? chain;
 
   final String id;
   final LiveTalkGameType type;
@@ -169,6 +289,7 @@ class LiveTalkGame {
   final String? nextUserId;
 
   bool get isDraw => type == LiveTalkGameType.draw;
+  bool get isChain => type == LiveTalkGameType.chain;
 
   LiveTalkGamePlayer? playerOf(String? userId) {
     for (final p in players) {
@@ -206,6 +327,7 @@ class LiveTalkGame {
               userId: _str(f['userId']),
               text: _str(f['text']),
               correct: f['correct'] == true,
+              note: f['note'] as String?,
             ),
       ],
       words: [
@@ -215,6 +337,7 @@ class LiveTalkGame {
       serverNowMs: _int(json['serverNow']),
       phaseEndsAtMs: _intOrNull(json['phaseEndsAt']),
       nextUserId: json['nextUserId'] as String?,
+      chain: LiveTalkChainState.fromJson(json['chain']),
       turn: turn is Map
           ? LiveTalkGameTurn.fromJson(Map<String, dynamic>.from(turn))
           : null,

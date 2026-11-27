@@ -1,3 +1,5 @@
+import '../../../domain/entities/entities.dart' show SubscriptionStatus, SubscriptionTier;
+
 class EventRewardTier {
   const EventRewardTier({
     required this.id,
@@ -151,6 +153,7 @@ class EventLeaderboardEntry {
     required this.score,
     this.avatarId,
     this.isYou = false,
+    this.subscriptionTier = SubscriptionTier.free,
   });
 
   final int rank;
@@ -158,6 +161,7 @@ class EventLeaderboardEntry {
   final int score;
   final String? avatarId;
   final bool isYou;
+  final SubscriptionTier subscriptionTier;
 
   factory EventLeaderboardEntry.fromJson(Map<String, dynamic> json) {
     return EventLeaderboardEntry(
@@ -168,6 +172,7 @@ class EventLeaderboardEntry {
       score: (json['score'] as num?)?.toInt() ?? 0,
       avatarId: json['avatarId'] as String?,
       isYou: json['isYou'] as bool? ?? false,
+      subscriptionTier: SubscriptionStatus.fromJson({'tier': json['subscriptionTier']}).tier,
     );
   }
 }

@@ -15,6 +15,13 @@ const earlyBirdProductId = 'promax_yearly_earlybird';
 /// override this.
 const earlyBirdPriceThb = 780;
 
+/// Fallback Banana Pro Launch Offer prices when Remote Config
+/// `pro_launch_offer` is missing. Prefer RC in production.
+const proLaunchPriceThb = 299;
+
+/// Struck-through “regular” yearly price fallback (RC `wasPriceThb`).
+const proLaunchWasPriceThb = 1440;
+
 enum MembershipPeriod { month1, month3, year1 }
 
 extension MembershipPeriodX on MembershipPeriod {
@@ -58,7 +65,8 @@ class MembershipPlanInfo {
     prices: {
       MembershipPeriod.month1: 120,
       MembershipPeriod.month3: 240,
-      MembershipPeriod.year1: 360,
+      // Store base price is ฿299 too (no first-year offer any more).
+      MembershipPeriod.year1: 299,
     },
     productIds: {
       MembershipPeriod.month1: 'pro_monthly',

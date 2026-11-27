@@ -63,6 +63,14 @@ class _PresaleDebugPanelState extends ConsumerState<PresaleDebugPanel> {
               ),
           ],
         ),
+        const SizedBox(height: 8),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton(
+            onPressed: () => context.push(MembershipRoutes.proLaunch),
+            child: const Text('08 · Banana Pro Launch Offer'),
+          ),
+        ),
         const SizedBox(height: 6),
         Wrap(
           spacing: 6,
@@ -91,10 +99,11 @@ class _PresaleDebugPanelState extends ConsumerState<PresaleDebugPanel> {
             OutlinedButton(
               onPressed: () =>
                   context.push(MembershipRoutes.plansFor(proMax: false)),
-              child: const Text('03A Pro'),
+              child: const Text('03A Pro (server A/B)'),
             ),
             OutlinedButton(
-              onPressed: () => context.push(MembershipRoutes.plansFor()),
+              onPressed: () =>
+                  context.push(MembershipRoutes.plansFor(proMax: true)),
               child: const Text('03B Pro Max'),
             ),
             OutlinedButton(
@@ -104,6 +113,59 @@ class _PresaleDebugPanelState extends ConsumerState<PresaleDebugPanel> {
             OutlinedButton(
               onPressed: () => context.push(MembershipRoutes.buy),
               child: const Text('06 Special Offer buy'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Text(
+          'Paywall A/B · after 3 sessions',
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
+        Text(
+          'A Pro yearly · B Pro monthly · C Pro Max monthly',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            OutlinedButton(
+              onPressed: () => context.push(
+                MembershipRoutes.plansFor(source: 'after_3_sessions_debug'),
+              ),
+              child: const Text('Server pick (A/B/C)'),
+            ),
+            OutlinedButton(
+              onPressed: () => context.push(
+                MembershipRoutes.plansFor(
+                  period: 'year1',
+                  serverDefault: false,
+                  source: 'debug_arm_a',
+                ),
+              ),
+              child: const Text('Force A · Pro yearly'),
+            ),
+            OutlinedButton(
+              onPressed: () => context.push(
+                MembershipRoutes.plansFor(
+                  period: 'month1',
+                  serverDefault: false,
+                  source: 'debug_arm_b',
+                ),
+              ),
+              child: const Text('Force B · Pro monthly'),
+            ),
+            OutlinedButton(
+              onPressed: () => context.push(
+                MembershipRoutes.plansFor(
+                  proMax: true,
+                  period: 'month1',
+                  serverDefault: false,
+                  source: 'debug_arm_c',
+                ),
+              ),
+              child: const Text('Force C · Pro Max monthly'),
             ),
           ],
         ),

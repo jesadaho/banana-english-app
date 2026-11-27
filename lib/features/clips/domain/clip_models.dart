@@ -73,7 +73,7 @@ class ClipCard {
 
   final String id;
 
-  /// `youtube` (embed [youtubeId]) or `video` (play [videoUrl], e.g. VOA mp4).
+  /// `youtube` | `video` (mp4) | `audio` (mp3 in [videoUrl], static cover).
   final String source;
   final String videoUrl;
 
@@ -83,11 +83,15 @@ class ClipCard {
   /// Videos tab channel tile: bbc | voa | listening_time | banana (or null).
   final String? channel;
 
+  /// Banana Original series (Pro / Pro Max only).
+  bool get isBananaOriginal => channel == 'banana';
+
   /// Continue Watching rail: the mode this clip was left in.
   final ClipMode? continueMode;
   final String youtubeId;
 
   bool get isDirectVideo => source == 'video' && videoUrl.isNotEmpty;
+  bool get isAudioOnly => source == 'audio' && videoUrl.isNotEmpty;
   final String title;
   final String titleTh;
   final String level;
@@ -371,11 +375,107 @@ class ClipSentence {
       );
 }
 
+class ClipChapter {
+  const ClipChapter({
+    required this.id,
+    required this.label,
+    required this.fromIdx,
+    required this.toIdx,
+  });
+
+  final String id;
+  final String label;
+  final int fromIdx;
+  final int toIdx;
+
+  static ClipChapter? tryParse(Object? raw) {
+    if (raw is! Map) return null;
+    final id = raw['id'] as String? ?? '';
+    if (id.isEmpty) return null;
+    return ClipChapter(
+      id: id,
+      label: raw['label'] as String? ?? id,
+      fromIdx: (raw['fromIdx'] as num?)?.toInt() ?? 0,
+      toIdx: (raw['toIdx'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+/// One mini scene of a clip: a chapter plus where it starts / ends.
+class ClipScene {
+  const ClipScene({
+    required this.index,
+    required this.count,
+    required this.chapter,
+    required this.startMs,
+    required this.endMs,
+  });
+
+  /// 0-based; shown as `index + 1` / [count].
+  final int index;
+  final int count;
+  final ClipChapter chapter;
+  final int startMs;
+  final int endMs;
+
+  bool get isLast => index == count - 1;
+}
+
+/// The scene playing at [positionMs] (the first one before it starts).
+ClipScene? clipSceneAt(List<ClipScene> scenes, int positionMs) {
+  if (scenes.isEmpty) return null;
+  var hit = scenes.first;
+  for (final s in scenes) {
+    if (positionMs >= s.startMs) hit = s;
+  }
+  return hit;
+}
+
+/// Timed scene still for photograph-style audio clips (e.g. TOEIC EP01).
+class ClipStill {
+  const ClipStill({
+    required this.id,
+    required this.imageUrl,
+    required this.fromIdx,
+    required this.toIdx,
+    required this.startMs,
+    required this.endMs,
+  });
+
+  final String id;
+  final String imageUrl;
+  final int fromIdx;
+  final int toIdx;
+  final int startMs;
+  final int endMs;
+
+  static ClipStill? tryParse(Object? raw) {
+    if (raw is! Map) return null;
+    final url = raw['imageUrl'] as String? ?? '';
+    if (url.isEmpty) return null;
+    return ClipStill(
+      id: raw['id'] as String? ?? url,
+      imageUrl: url,
+      fromIdx: (raw['fromIdx'] as num?)?.toInt() ?? 0,
+      toIdx: (raw['toIdx'] as num?)?.toInt() ?? 0,
+      startMs: (raw['startMs'] as num?)?.toInt() ?? 0,
+      endMs: (raw['endMs'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
 class ClipDetail {
-  const ClipDetail({required this.clip, required this.sentences});
+  const ClipDetail({
+    required this.clip,
+    required this.sentences,
+    this.chapters = const [],
+    this.stills = const [],
+  });
 
   final ClipCard clip;
   final List<ClipSentence> sentences;
+  final List<ClipChapter> chapters;
+  final List<ClipStill> stills;
 
   /// Index of the sentence playing at [positionMs] (or the last one before it).
   int indexAt(int positionMs) {
@@ -386,8 +486,43 @@ class ClipDetail {
     return found;
   }
 
+  /// Mini scenes (chapters with their time spans). Empty unless the clip
+  /// has 2+ chapters.
+  List<ClipScene> get scenes {
+    if (chapters.length < 2 || sentences.isEmpty) return const [];
+    final last = sentences.length - 1;
+    return [
+      for (var i = 0; i < chapters.length; i++)
+        ClipScene(
+          index: i,
+          count: chapters.length,
+          chapter: chapters[i],
+          startMs: sentences[chapters[i].fromIdx.clamp(0, last)].startMs,
+          endMs: sentences[chapters[i].toIdx.clamp(0, last)].endMs,
+        ),
+    ];
+  }
+
+  /// Scene still for [positionMs], or null when the clip has none.
+  ClipStill? stillAt(int positionMs) {
+    if (stills.isEmpty) return null;
+    ClipStill? hit;
+    for (final s in stills) {
+      if (positionMs >= s.startMs) hit = s;
+    }
+    return hit ?? stills.first;
+  }
+
   factory ClipDetail.fromJson(Map<String, dynamic> json) => ClipDetail(
         clip: ClipCard.fromJson(Map<String, dynamic>.from(json['clip'] as Map)),
+        chapters: [
+          for (final c in (json['chapters'] as List?) ?? const [])
+            if (ClipChapter.tryParse(c) case final v?) v,
+        ],
+        stills: [
+          for (final s in (json['stills'] as List?) ?? const [])
+            if (ClipStill.tryParse(s) case final v?) v,
+        ],
         sentences: [
           for (final s in (json['sentences'] as List?) ?? const [])
             if (s is Map) ClipSentence.fromJson(Map<String, dynamic>.from(s)),

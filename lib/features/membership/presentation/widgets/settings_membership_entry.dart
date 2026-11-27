@@ -641,7 +641,7 @@ class _MembershipUpgradeMenuButtonState
     final locale = ref.watch(contentLocaleProvider);
     return Semantics(
       button: true,
-      label: 'อัปเกรดเป็น Pro Max ดูแพ็กเกจ Pro และ Pro Max',
+      label: 'อัปเกรดเป็น Pro ดูแพ็กเกจ Pro และ Pro Max',
       child: Stack(
         clipBehavior: Clip.none,
         children: [
@@ -677,7 +677,7 @@ class _MembershipUpgradeMenuButtonState
                                 const SizedBox(width: 12),
                                 Flexible(
                                   child: Text(
-                                    'อัปเกรดเป็น Pro Max',
+                                    'อัปเกรดเป็น Pro',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: _text(16,

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
@@ -24,6 +25,8 @@ import '../../emoji_speak/domain/emoji_speak_progress.dart';
 import '../../emoji_speak/domain/emoji_speak_result.dart';
 import '../../learn/domain/foundation_path.dart';
 import '../../settings/domain/rate_app.dart';
+import '../../tap_mode/tap_answer_board.dart';
+import '../../tap_mode/tap_mode.dart';
 import '../domain/new_words_pools.dart';
 
 enum _Phase { teach, recognise }
@@ -109,6 +112,82 @@ class _NewWordsScreenState extends ConsumerState<NewWordsScreen>
 
   MicSessionFlow get _micFlow => _micSession ??= miniGameMicFlow(ref);
 
+  // Tap Mode ("ไม่สะดวกพูด"), this node only. One word to pick:
+  // recall = the choice cards' words, teach = this word + other pack words.
+  bool _tapOn = false;
+  String _tapBuilt = '';
+  String _tapBuiltFor = '';
+
+  bool get _tapAllowed => ref.watch(tapModeAvailableProvider);
+  String get _tapQuestionKey => '${_phase.name}-$_currentIndex-${_current.answer}';
+
+  List<String> _tapChipsNow() {
+    final seen = <String>{};
+    final words = <String>[];
+    void add(String w) {
+      final t = w.trim();
+      if (t.isNotEmpty && seen.add(t.toLowerCase())) words.add(t);
+    }
+
+    add(_current.answer);
+    if (!_isTeach && _recallChoices.isNotEmpty) {
+      for (final c in _recallChoices) {
+        add(c.answer);
+      }
+    } else {
+      final others = [
+        for (final item in _pack)
+          if (item.answer.toLowerCase() != _current.answer.toLowerCase())
+            item.answer,
+      ]..shuffle(Random(_tapQuestionKey.hashCode));
+      for (final w in others.take(3)) {
+        add(w);
+      }
+    }
+    return words..shuffle(Random(_tapQuestionKey.hashCode ^ 0x5f3759df));
+  }
+
+  void _toggleTap() {
+    final on = !_tapOn;
+    setState(() => _tapOn = on);
+    unawaited(ref.read(analyticsServiceProvider).log('tap_mode_toggle', {
+      'screen': 'new_words',
+      'on': on ? 'true' : 'false',
+    }));
+  }
+
+  /// "ตรวจคำตอบ": the exact word (or an accepted form).
+  void _checkTap() {
+    if (_busy || _tapBuiltFor != _tapQuestionKey) return;
+    final built = _tapBuilt.trim();
+    if (built.isEmpty) return;
+    final passed = [_current.answer, ..._current.acceptedAnswers]
+        .any((a) => tapKey(a) == tapKey(built));
+    reportAnswerMode(
+      ref.read,
+      kind: AnswerKind.newWords,
+      tapped: true,
+      correct: passed,
+      contentId: widget.poolId,
+    );
+    if (passed) {
+      _recordRound(EmojiSpeakRoundOutcome.success);
+      setState(() {
+        _transcript = built;
+        _status = _SpeakStatus.success;
+      });
+      unawaited(_playSuccessSfx());
+      unawaited(ref.read(ttsServiceProvider).speak(_current.answer));
+      _scheduleAdvance(after: _SpeakStatus.success);
+      return;
+    }
+    setState(() {
+      _tapBuilt = '';
+      _tapBuiltFor = '';
+    });
+    _handleMiss(transcript: built);
+  }
+
   bool get _isTeach => _phase == _Phase.teach;
 
   bool get _isListTeach => _isTeach && _style.isList;
@@ -168,7 +247,8 @@ class _NewWordsScreenState extends ConsumerState<NewWordsScreen>
     setState(() {
       _style = NewWordsPools.style(widget.poolId);
       _pack = items;
-      _items = items;
+      // Growable copy: a miss is requeued at the end (the API list is fixed-length).
+      _items = List.of(items);
       _currentIndex = 0;
       _recallChoices = const [];
       _selectedChoiceIndex = null;
@@ -363,6 +443,13 @@ class _NewWordsScreenState extends ConsumerState<NewWordsScreen>
           normalizedTranscript,
           answer.toLowerCase().trim(),
         ),
+      );
+      reportAnswerMode(
+        ref.read,
+        kind: AnswerKind.newWords,
+        tapped: false,
+        correct: passed,
+        contentId: widget.poolId,
       );
 
       if (passed) {
@@ -797,7 +884,11 @@ class _NewWordsScreenState extends ConsumerState<NewWordsScreen>
                               )
                             : Column(
                                 children: [
-                                  if (!_isTeach)
+                                  // Tap Mode: the chips are the help, and the
+                                  // board needs the room (no Hint row).
+                                  if (_tapAllowed && _tapOn)
+                                    const SizedBox.shrink()
+                                  else if (!_isTeach)
                                     Visibility(
                                       visible:
                                           _status != _SpeakStatus.success &&
@@ -817,70 +908,93 @@ class _NewWordsScreenState extends ConsumerState<NewWordsScreen>
                                     )
                                   else
                                     const SizedBox(height: 52),
-                                  const SizedBox(height: AppSpacing.lg),
-                                  Row(
-                                    children: [
-                                      const Expanded(child: SizedBox()),
-                                      if (_status == _SpeakStatus.evaluating)
-                                        const SizedBox(
-                                          width: 84,
-                                          height: 84,
-                                          child: DecoratedBox(
-                                            decoration: BoxDecoration(
-                                              color: AppColors.bananaYellow,
-                                              shape: BoxShape.circle,
-                                            ),
-                                            child: Padding(
-                                              padding: EdgeInsets.all(26),
-                                              child: CircularProgressIndicator(
-                                                strokeWidth: 3,
-                                                color: AppColors.white,
+                                  if (!(_tapAllowed && _tapOn))
+                                    const SizedBox(height: AppSpacing.lg),
+                                  if (_tapAllowed && _tapOn) ...[
+                                    TapAnswerBoard(
+                                      key: ValueKey('new-words-tap-$_tapQuestionKey-${_status == _SpeakStatus.retry}'),
+                                      chips: _tapChipsNow(),
+                                      enabled: !_busy,
+                                      onChanged: (text) => setState(() {
+                                        _tapBuilt = text;
+                                        _tapBuiltFor = _tapQuestionKey;
+                                      }),
+                                    ),
+                                    const SizedBox(height: AppSpacing.md),
+                                    TapModeCheckBar(
+                                      onCheck: !_busy &&
+                                              _tapBuiltFor == _tapQuestionKey &&
+                                              _tapBuilt.trim().isNotEmpty
+                                          ? _checkTap
+                                          : null,
+                                      onBackToSpeaking: _toggleTap,
+                                      right: _isTeach
+                                          ? SideControlButton(
+                                              emoji: '⏭️',
+                                              icon: Icons.skip_next_outlined,
+                                              label: en ? 'Skip' : 'ข้าม',
+                                              onTap: _skipTeachWord,
+                                              enabled: _canSkipTeachWord,
+                                            )
+                                          : null,
+                                    ),
+                                  ] else
+                                  TapModeSpeakBar(
+                                    onTapMode: _tapAllowed ? _toggleTap : null,
+                                    toggleEnabled: !_busy &&
+                                        _status != _SpeakStatus.listening &&
+                                        _status != _SpeakStatus.preparing,
+                                    right: _isTeach
+                                        ? SideControlButton(
+                                            emoji: '⏭️',
+                                            icon: Icons.skip_next_outlined,
+                                            label: en ? 'Skip' : 'ข้าม',
+                                            onTap: _skipTeachWord,
+                                            enabled: _canSkipTeachWord,
+                                          )
+                                        : null,
+                                    mic: _status == _SpeakStatus.evaluating
+                                        ? const SizedBox(
+                                            width: 84,
+                                            height: 84,
+                                            child: DecoratedBox(
+                                              decoration: BoxDecoration(
+                                                color: AppColors.bananaYellow,
+                                                shape: BoxShape.circle,
+                                              ),
+                                              child: Padding(
+                                                padding: EdgeInsets.all(26),
+                                                child: CircularProgressIndicator(
+                                                  strokeWidth: 3,
+                                                  color: AppColors.white,
+                                                ),
                                               ),
                                             ),
+                                          )
+                                        : HoldToSpeakMicButton(
+                                            size: 84,
+                                            idleColor: AppColors.bananaYellow,
+                                            phase: holdToSpeakPhase(
+                                              isPreparing: _status ==
+                                                  _SpeakStatus.preparing,
+                                              isListening: _status ==
+                                                  _SpeakStatus.listening,
+                                            ),
+                                            enabled: !_busy &&
+                                                (_status == _SpeakStatus.idle ||
+                                                    _status ==
+                                                        _SpeakStatus.preparing ||
+                                                    _status ==
+                                                        _SpeakStatus.listening ||
+                                                    _status ==
+                                                        _SpeakStatus.retry),
+                                            onLongPressStart: () =>
+                                                unawaited(_startListening()),
+                                            onLongPressEnd: () =>
+                                                unawaited(_stopListening()),
                                           ),
-                                        )
-                                      else
-                                        HoldToSpeakMicButton(
-                                          size: 84,
-                                          idleColor: AppColors.bananaYellow,
-                                          phase: holdToSpeakPhase(
-                                            isPreparing: _status ==
-                                                _SpeakStatus.preparing,
-                                            isListening: _status ==
-                                                _SpeakStatus.listening,
-                                          ),
-                                          enabled: !_busy &&
-                                              (_status == _SpeakStatus.idle ||
-                                                  _status ==
-                                                      _SpeakStatus.preparing ||
-                                                  _status ==
-                                                      _SpeakStatus.listening ||
-                                                  _status ==
-                                                      _SpeakStatus.retry),
-                                          onLongPressStart: () =>
-                                              unawaited(_startListening()),
-                                          onLongPressEnd: () =>
-                                              unawaited(_stopListening()),
-                                        ),
-                                      Expanded(
-                                        child: _isTeach
-                                            ? Padding(
-                                                padding: const EdgeInsets.only(
-                                                  left: AppSpacing.md,
-                                                ),
-                                                child: SideControlButton(
-                                                  emoji: '⏭️',
-                                                  icon:
-                                                      Icons.skip_next_outlined,
-                                                  label: en ? 'Skip' : 'ข้าม',
-                                                  onTap: _skipTeachWord,
-                                                  enabled: _canSkipTeachWord,
-                                                ),
-                                              )
-                                            : const SizedBox(),
-                                      ),
-                                    ],
                                   ),
+                                  if (!(_tapAllowed && _tapOn)) ...[
                                   const SizedBox(height: 10),
                                   Text(
                                     _status == _SpeakStatus.evaluating
@@ -899,6 +1013,7 @@ class _NewWordsScreenState extends ConsumerState<NewWordsScreen>
                                       color: _navy,
                                     ),
                                   ),
+                                  ],
                                 ],
                               ),
                       ),

@@ -83,15 +83,19 @@ class AuthService {
     final auth = _resolvedAuth;
     if (auth == null) return;
 
-    final user = auth.currentUser;
-    final shouldLink = link || (user?.isAnonymous ?? false);
-
-    if (user != null && !user.isAnonymous) {
+    // Always finish with an anonymous Firebase session first, then decide
+    // whether to link. Computing shouldLink before ensureAnonymous used to
+    // force signInWithCredential for new emails and drop guest Pro / progress.
+    final existing = auth.currentUser;
+    if (existing != null && !existing.isAnonymous) {
       await auth.signOut();
       await _ensureAnonymousUser();
-    } else if (user == null) {
+    } else if (existing == null) {
       await _ensureAnonymousUser();
     }
+
+    final user = auth.currentUser;
+    final shouldLink = link || (user?.isAnonymous ?? false);
 
     // Drop the previous Google session first. authenticate() otherwise
     // reuses the last account and a second Gmail on the phone can replace
@@ -116,10 +120,19 @@ class AuthService {
     if (defaultTargetPlatform != TargetPlatform.iOS) {
       throw UnsupportedError('Apple sign-in is only available on iOS');
     }
-    await _ensureAnonymousUser();
 
     final auth = _resolvedAuth;
-    final user = auth?.currentUser;
+    if (auth == null) return;
+
+    final existing = auth.currentUser;
+    if (existing != null && !existing.isAnonymous) {
+      await auth.signOut();
+      await _ensureAnonymousUser();
+    } else if (existing == null) {
+      await _ensureAnonymousUser();
+    }
+
+    final user = auth.currentUser;
     final shouldLink = link || (user?.isAnonymous ?? false);
 
     final rawNonce = _generateNonce();

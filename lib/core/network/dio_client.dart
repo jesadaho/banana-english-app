@@ -88,7 +88,24 @@ Dio createDioClient({
         }
         handler.next(options);
       },
-      onError: (error, handler) {
+      onError: (error, handler) async {
+        // Soft retry for warm/bootstrap GETs during deploy blips only.
+        if (_shouldRetryIdempotentGet(error)) {
+          final opts = error.requestOptions;
+          final attempt = (opts.extra[_retryExtraKey] as int?) ?? 0;
+          if (attempt < _maxIdempotentGetRetries) {
+            opts.extra[_retryExtraKey] = attempt + 1;
+            await Future<void>.delayed(
+              Duration(milliseconds: 250 * (attempt + 1)),
+            );
+            try {
+              final response = await dio.fetch(opts);
+              return handler.resolve(response);
+            } catch (_) {
+              // Fall through to normal error mapping.
+            }
+          }
+        }
         final apiError = ApiException.fromDio(error);
         if (apiError.statusCode == 401 &&
             isAuthSessionReplacedError(apiError)) {
@@ -119,6 +136,24 @@ Dio createDioClient({
   );
 
   return dio;
+}
+
+const _retryExtraKey = 'be_idempotent_get_retry';
+const _maxIdempotentGetRetries = 2;
+
+bool _shouldRetryIdempotentGet(DioException error) {
+  final method = error.requestOptions.method.toUpperCase();
+  if (method != 'GET') return false;
+  final status = error.response?.statusCode;
+  if (status == 502 || status == 503 || status == 504) return true;
+  return switch (error.type) {
+    DioExceptionType.connectionTimeout ||
+    DioExceptionType.sendTimeout ||
+    DioExceptionType.receiveTimeout ||
+    DioExceptionType.connectionError =>
+      true,
+    _ => false,
+  };
 }
 
 /// Firebase Analytics string params are capped at 100 chars.

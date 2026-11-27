@@ -69,6 +69,7 @@ class _DescribeItResultScreenState
             widget.poolId,
             correctCount: result.correctCount,
             totalCount: total,
+            hintsUsed: result.hintsUsed,
           );
       await refreshLearnPaths(ref);
       ref.invalidate(userProfileProvider);

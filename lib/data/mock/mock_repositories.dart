@@ -415,6 +415,7 @@ class MockChatRepository implements ChatRepository {
     required int currentTurn,
     required bool thaiMixEnabled,
     required bool generateAudio,
+    String? inputMode,
   }) async {
     await Future<void>.delayed(
       const Duration(milliseconds: AppConstants.mockAiThinkingDelayMs),

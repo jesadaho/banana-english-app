@@ -10,6 +10,8 @@ import '../../../core/providers/app_providers.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_page_header.dart';
+import '../../../core/widgets/pro_pill.dart';
+import '../../membership/presentation/membership_routes.dart';
 import '../../main_shell/presentation/main_tab_currency.dart';
 import '../../subscription/subscription_access.dart';
 import '../clip_analytics.dart';
@@ -113,6 +115,21 @@ const _railLimit = 5;
 /// Popular Now: a top 10, no "See all".
 const _popularLimit = 10;
 
+/// Episode number from `toeic_s1_ep07` / `EP07 …` (else a large sentinel).
+int _episodeOrder(ClipCard c) {
+  final fromId = RegExp(r'_ep(\d+)$', caseSensitive: false).firstMatch(c.id);
+  if (fromId != null) return int.parse(fromId.group(1)!);
+  final fromTitle = RegExp(r'^EP(\d+)\b', caseSensitive: false).firstMatch(c.title);
+  if (fromTitle != null) return int.parse(fromTitle.group(1)!);
+  return 1 << 20;
+}
+
+/// TOEIC (and other `*_epNN` series) stay in episode order for browse rails.
+List<ClipCard> _sortedByEpisode(List<ClipCard> clips) {
+  final out = [...clips]..sort((a, b) => _episodeOrder(a).compareTo(_episodeOrder(b)));
+  return out;
+}
+
 class _ClipsTabScreenState extends ConsumerState<ClipsTabScreen> {
   String _level = 'all';
   String _query = '';
@@ -187,6 +204,12 @@ class _ClipsTabScreenState extends ConsumerState<ClipsTabScreen> {
       'practice_pct': (clip.practiceFraction * 100).round(),
     };
     logClipEvent(ref, ClipEvents.cardClicked, base);
+    // Banana Original (Pro): free users go straight to the plans page.
+    if (clipNeedsPro(clip, ref.read(effectiveSubscriptionProvider).tier)) {
+      logClipEvent(ref, 'clip_pro_paywall', base);
+      await context.push(MembershipRoutes.plansFor(proMax: false));
+      return;
+    }
     final mode = await showClipModeSheet(context, clip: clip, english: english);
     if (!mounted) return;
     if (mode == null) {
@@ -204,20 +227,32 @@ class _ClipsTabScreenState extends ConsumerState<ClipsTabScreen> {
     required List<ClipCard> clips,
     required bool english,
     bool continueBars = false,
+    bool groupByCategory = false,
+    List<ClipSection> categoryTitles = const [],
   }) {
     AppHaptics.selection();
     final vp = ref.read(clipsDarkThemeProvider) ? _Vp.black : _Vp.light;
-    Navigator.of(context).push(MaterialPageRoute<void>(
+    // Full-screen over the tab shell so the bottom bar is hidden.
+    Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(
       builder: (_) => _VpScope(
         vp: vp,
-        child: _ClipListPage(
-        title: title,
-        clips: clips,
-        english: english,
-        continueBars: continueBars,
-        onOpen: (c, i) =>
-            _open(c, english: english, section: section, position: i),
-        ),
+        child: groupByCategory
+            ? _ClipGroupedListPage(
+                title: title,
+                clips: clips,
+                english: english,
+                categoryTitles: categoryTitles,
+                onOpen: (c, i) =>
+                    _open(c, english: english, section: section, position: i),
+              )
+            : _ClipListPage(
+                title: title,
+                clips: clips,
+                english: english,
+                continueBars: continueBars,
+                onOpen: (c, i) =>
+                    _open(c, english: english, section: section, position: i),
+              ),
       ),
     ));
   }
@@ -490,9 +525,19 @@ class _ClipsTabScreenState extends ConsumerState<ClipsTabScreen> {
                     final ch = c.channel;
                     if (ch != null) (byChannel[ch] ??= []).add(c);
                   }
-                  final channels = data.channels
-                      .where((c) => (byChannel[c.id] ?? const []).isNotEmpty)
-                      .toList();
+                  // Banana Original series: keep EP01 → EP18 order.
+                  final banana = byChannel['banana'];
+                  if (banana != null) {
+                    byChannel['banana'] = _sortedByEpisode(banana);
+                  }
+                  // Keep Banana Original as the first channel even when the
+                  // API returns the partner channels before it.
+                  final withClips = data.channels
+                      .where((c) => (byChannel[c.id] ?? const []).isNotEmpty);
+                  final channels = [
+                    ...withClips.where((c) => c.id == 'banana'),
+                    ...withClips.where((c) => c.id != 'banana'),
+                  ];
 
                   return [
                     if (cont.isNotEmpty)
@@ -525,10 +570,23 @@ class _ClipsTabScreenState extends ConsumerState<ClipsTabScreen> {
                             channels: channels,
                             english: english,
                             onTap: (ch) => _seeAll(
-                              title: english ? ch.titleEn : ch.titleTh,
+                              title: ch.id == 'banana'
+                                  ? 'Banana Original'
+                                  : english
+                                      ? ch.titleEn
+                                      : ch.titleTh,
                               section: 'channel_${ch.id}',
                               clips: byChannel[ch.id] ?? const [],
                               english: english,
+                              // Banana Original (and any multi-category channel):
+                              // show series rails instead of one flat grid.
+                              groupByCategory: ch.id == 'banana' ||
+                                  ((byChannel[ch.id] ?? const [])
+                                          .map((c) => c.category)
+                                          .toSet()
+                                          .length >
+                                      1),
+                              categoryTitles: data.sections,
                             ),
                           ),
                         ),
@@ -540,7 +598,9 @@ class _ClipsTabScreenState extends ConsumerState<ClipsTabScreen> {
                       ...group(
                         title: english ? s.titleEn : s.titleTh,
                         section: s.id,
-                        clips: s.clips,
+                        clips: s.id == 'toeic'
+                            ? _sortedByEpisode(s.clips)
+                            : s.clips,
                       ),
                     const SliverToBoxAdapter(child: SizedBox(height: 28)),
                   ];
@@ -858,6 +918,164 @@ class _ClipListPage extends StatelessWidget {
   }
 }
 
+/// Channel browse with category rails (e.g. Banana Original → TOEIC …).
+class _ClipGroupedListPage extends StatelessWidget {
+  const _ClipGroupedListPage({
+    required this.title,
+    required this.clips,
+    required this.english,
+    required this.onOpen,
+    this.categoryTitles = const [],
+  });
+
+  final String title;
+  final List<ClipCard> clips;
+  final bool english;
+  final List<ClipSection> categoryTitles;
+  final void Function(ClipCard clip, int index) onOpen;
+
+  static const _catOrder = [
+    'toeic',
+    'ielts',
+    'listening',
+    'learning',
+    'daily',
+    'movies',
+    'cartoons',
+    'celebs',
+    'songs',
+    'motivation',
+  ];
+
+  String _titleFor(String categoryId) {
+    for (final s in categoryTitles) {
+      if (s.id == categoryId) return english ? s.titleEn : s.titleTh;
+    }
+    return switch (categoryId) {
+      'toeic' => 'TOEIC Listening Practice',
+      'ielts' => 'IELTS Listening',
+      'listening' => english ? 'Listening practice' : 'ฝึกฟัง',
+      'learning' => 'Learning',
+      _ => categoryId,
+    };
+  }
+
+  void _openCategory(
+    BuildContext context, {
+    required String catTitle,
+    required List<ClipCard> group,
+  }) {
+    AppHaptics.selection();
+    final vp = _Vp.of(context);
+    Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(
+      builder: (_) => _VpScope(
+        vp: vp,
+        child: _ClipListPage(
+          title: catTitle,
+          clips: group,
+          english: english,
+          onOpen: onOpen,
+        ),
+      ),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hPad = AppPageHeaderMetrics.horizontalPaddingOf(context);
+    final available = MediaQuery.sizeOf(context).width - hPad * 2;
+    final columns = available >= 520 ? 3 : 2;
+    final cardW = (available - _railGap * (columns - 1)) / columns;
+    final vp = _Vp.of(context);
+    final style = english ? AppTheme.latin : AppTheme.thai;
+
+    final byCat = <String, List<ClipCard>>{};
+    for (final c in clips) {
+      (byCat[c.category] ??= []).add(c);
+    }
+    for (final e in byCat.entries) {
+      if (e.key == 'toeic' || e.value.any((c) => c.id.contains('_ep'))) {
+        byCat[e.key] = _sortedByEpisode(e.value);
+      }
+    }
+    final keys = [
+      ..._catOrder.where(byCat.containsKey),
+      ...byCat.keys.where((k) => !_catOrder.contains(k)),
+    ];
+
+    return Scaffold(
+      backgroundColor: vp.bg,
+      appBar: AppBar(
+        backgroundColor: vp.bg,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        foregroundColor: vp.title,
+        systemOverlayStyle:
+            vp.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+        title: Text(
+          title,
+          style: style(
+            fontSize: 18,
+            fontWeight: FontWeight.w800,
+            color: vp.title,
+          ),
+        ),
+      ),
+      body: ListView.builder(
+        padding: const EdgeInsets.only(bottom: 28),
+        itemCount: keys.length,
+        itemBuilder: (context, gi) {
+          final cat = keys[gi];
+          final group = byCat[cat]!;
+          final catTitle = _titleFor(cat);
+          final shown = group.take(_railLimit).toList();
+          final more = group.length > shown.length;
+          void seeAll() => _openCategory(
+                context,
+                catTitle: catTitle,
+                group: group,
+              );
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _GroupHead(
+                title: catTitle,
+                english: english,
+                hPad: hPad,
+                topGap: gi == 0 ? 8 : 18,
+                onSeeAll: more ? seeAll : null,
+                count: group.length,
+              ),
+              SizedBox(
+                height: _PosterCard.heightFor(cardW),
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding: EdgeInsets.symmetric(horizontal: hPad),
+                  itemCount: shown.length + (more ? 1 : 0),
+                  separatorBuilder: (_, __) =>
+                      const SizedBox(width: _railGap),
+                  itemBuilder: (context, i) => i == shown.length
+                      ? _SeeAllCard(
+                          width: cardW * 0.62,
+                          english: english,
+                          count: group.length,
+                          onTap: seeAll,
+                        )
+                      : _PosterCard(
+                          width: cardW,
+                          clip: shown[i],
+                          onTap: () => onOpen(shown[i], i),
+                        ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
 class _GroupHead extends StatelessWidget {
   const _GroupHead({
     required this.title,
@@ -943,7 +1161,8 @@ class _GroupHead extends StatelessWidget {
 }
 
 /// Poster card: thumbnail (level badge, duration, optional progress) + title.
-class _PosterCard extends StatelessWidget {
+/// Banana Original seen by a free user: gold frame + PRO pill (like Games).
+class _PosterCard extends ConsumerWidget {
   const _PosterCard({
     required this.width,
     required this.clip,
@@ -968,17 +1187,21 @@ class _PosterCard extends StatelessWidget {
   static double heightFor(double width) => imageHeightFor(width) + 46;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final imgH = imageHeightFor(width);
     final p = progress;
     final vp = _Vp.of(context);
+    final proLocked =
+        clipNeedsPro(clip, ref.watch(effectiveSubscriptionProvider).tier);
     return SizedBox(
       width: width,
       child: Material(
         color: vp.card,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(13),
-          side: BorderSide(color: vp.cardBorder),
+          side: proLocked
+              ? const BorderSide(color: ProPill.frameColor, width: 2)
+              : BorderSide(color: vp.cardBorder),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -1053,6 +1276,15 @@ class _PosterCard extends StatelessWidget {
                         left: 4,
                         bottom: 2,
                         child: _RankNumber(rank!),
+                      ),
+                    if (proLocked)
+                      const Positioned(
+                        top: 6,
+                        right: 6,
+                        child: ProPill(
+                          compact: true,
+                          semanticsLabel: 'Banana Original · Pro',
+                        ),
                       ),
                     if (p != null && p > 0)
                       Positioned(
@@ -1231,14 +1463,39 @@ class _ChannelTiles extends StatelessWidget {
           ),
         _ => (
             const [Color(0xFFFFDB36), Color(0xFFF3A300)],
-            Image.asset(
-              'assets/images/home/banana_icon.webp',
-              width: 26,
-              height: 26,
-              errorBuilder: (_, __, ___) =>
-                  Text('🍌', style: AppTheme.emoji(20)),
+            // White chip so the yellow banana mark doesn't melt into the tile.
+            Container(
+              width: 34,
+              height: 34,
+              padding: const EdgeInsets.all(5),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: Color(0x33000000),
+                    blurRadius: 3,
+                    offset: Offset(0, 1),
+                  ),
+                ],
+              ),
+              child: Image.asset(
+                'assets/images/onboarding_v2/banana_logo_icon.webp',
+                fit: BoxFit.contain,
+                errorBuilder: (_, __, ___) => const Icon(
+                  Icons.play_arrow_rounded,
+                  size: 20,
+                  color: Color(0xFF3B2A20),
+                ),
+              ),
             ),
           ),
+      };
+
+  /// White reads poorly on the yellow Banana tile; dark brand brown there.
+  static Color _ink(String id) => switch (id) {
+        'bbc' || 'voa' || 'listening_time' => Colors.white,
+        _ => const Color(0xFF3B2A20),
       };
 
   /// White logo (rendered from the official SVG) on the tile gradient.
@@ -1276,7 +1533,11 @@ class _ChannelTiles extends StatelessWidget {
 
   Widget _tile(ClipChannel ch) {
     final (colors, mark) = _look(ch.id);
-    final title = english ? ch.titleEn : ch.titleTh;
+    final title = ch.id == 'banana'
+        ? 'Banana Original'
+        : english
+            ? ch.titleEn
+            : ch.titleTh;
     return Semantics(
       button: true,
       label: '$title · ${ch.count}',
@@ -1299,7 +1560,7 @@ class _ChannelTiles extends StatelessWidget {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  SizedBox(height: 27, child: Center(child: mark)),
+                  SizedBox(height: 32, child: Center(child: mark)),
                   const SizedBox(height: 4),
                   Text(
                     title,
@@ -1309,7 +1570,7 @@ class _ChannelTiles extends StatelessWidget {
                     style: AppTheme.latin(
                       fontSize: 9,
                       fontWeight: FontWeight.w800,
-                      color: Colors.white,
+                      color: _ink(ch.id),
                       height: 1.05,
                     ),
                   ),

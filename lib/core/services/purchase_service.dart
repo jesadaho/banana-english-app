@@ -282,13 +282,36 @@ class PurchaseService {
       await configure();
       final offerings = await Purchases.getOfferings();
       final offering = offerings.getOffering(offeringId);
+      final packages = offering?.availablePackages ?? const <Package>[];
+      final introEligible = await _introEligibility(packages);
       final out = <String, MembershipStoreProduct>{};
-      for (final package in offering?.availablePackages ?? const <Package>[]) {
-        final id = membershipProductId(package.storeProduct.identifier);
+      for (final package in packages) {
+        final product = package.storeProduct;
+        final id = membershipProductId(product.identifier);
         out[id] = MembershipStoreProduct(
           productId: id,
-          priceString: package.storeProduct.priceString,
+          priceString: product.priceString,
           package: package,
+          introPriceString: _introPriceFor(product, introEligible),
+        );
+        final opts = product.subscriptionOptions ?? const [];
+        final optSummary = opts
+            .map((o) {
+              final tag = o.isBasePlan ? 'base' : 'offer';
+              final intro = o.introPhase?.price.formatted ?? '-';
+              final first = o.pricingPhases.isEmpty
+                  ? '-'
+                  : o.pricingPhases.first.price.formatted;
+              return '${o.id}:$tag intro=$intro first=$first';
+            })
+            .join(' | ');
+        _log(
+          'price $id: ${product.priceString} '
+          'intro=${out[id]!.introPriceString ?? '-'} '
+          'ios=${product.introductoryPrice?.priceString ?? '-'} '
+          'opt=${product.defaultOption?.id ?? '-'} '
+          'introPhase=${product.defaultOption?.introPhase?.price.formatted ?? '-'} '
+          'opts=${opts.length} [$optSummary]',
         );
       }
       _log('subscription offering=$offeringId products=${out.keys.join(",")}');
@@ -297,6 +320,61 @@ class PurchaseService {
       _log('fetchSubscriptionProducts($offeringId) FAILED: $e');
       return const {};
     }
+  }
+
+  /// iOS: which products' introductory offers this user can still use (one
+  /// intro per subscription group). Android needs no check: Play only returns
+  /// offers the user is eligible for.
+  Future<Set<String>> _introEligibility(List<Package> packages) async {
+    if (defaultTargetPlatform != TargetPlatform.iOS) return const {};
+    final ids = [
+      for (final p in packages)
+        if (p.storeProduct.introductoryPrice != null) p.storeProduct.identifier,
+    ];
+    if (ids.isEmpty) return const {};
+    try {
+      final result = await Purchases.checkTrialOrIntroductoryPriceEligibility(ids);
+      return {
+        for (final e in result.entries)
+          // Unknown (e.g. no receipt yet) = never subscribed in practice.
+          if (e.value.status ==
+                  IntroEligibilityStatus.introEligibilityStatusEligible ||
+              e.value.status ==
+                  IntroEligibilityStatus.introEligibilityStatusUnknown)
+            e.key,
+      };
+    } catch (e) {
+      _log('intro eligibility FAILED: $e');
+      return const {};
+    }
+  }
+
+  String? _introPriceFor(StoreProduct product, Set<String> iosEligible) {
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      final intro = product.introductoryPrice;
+      if (intro == null || !iosEligible.contains(product.identifier)) return null;
+      return intro.price > 0 ? intro.priceString : null;
+    }
+    // Android: Play only returns offers this Google account may use. Prefer
+    // defaultOption (RC: cheapest intro / longest trial), then any option
+    // with an intro phase — some base-plan setups leave defaultOption as the
+    // bare plan while the promo still sits in subscriptionOptions.
+    PricingPhase? phase = product.defaultOption?.introPhase;
+    if (phase == null || (phase.price.amountMicros) <= 0) {
+      PricingPhase? best;
+      for (final option in product.subscriptionOptions ?? const []) {
+        final intro = option.introPhase;
+        if (intro == null || intro.price.amountMicros <= 0) continue;
+        if (best == null ||
+            intro.price.amountMicros < best.price.amountMicros) {
+          best = intro;
+        }
+      }
+      phase = best;
+    }
+    final formatted = phase?.price.formatted;
+    if (formatted == null || (phase?.price.amountMicros ?? 0) <= 0) return null;
+    return formatted;
   }
 
   /// Buys a store subscription. The server grants the plan via
@@ -398,9 +476,19 @@ class MembershipStoreProduct {
     required this.productId,
     required this.priceString,
     required this.package,
+    this.introPriceString,
   });
 
   final String productId;
+
+  /// Regular (renewal) price, e.g. "฿360.00".
   final String priceString;
   final Package package;
+
+  /// First-period price this user will actually pay (App Store introductory
+  /// offer / Play offer such as `pro-launch-299`), or null when the product
+  /// has none or the user is not eligible. The store applies it at purchase.
+  final String? introPriceString;
+
+  bool get hasIntroOffer => introPriceString != null;
 }

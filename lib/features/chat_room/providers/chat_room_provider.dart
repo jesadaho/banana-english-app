@@ -27,6 +27,7 @@ import '../../../core/services/tts_style_prompt.dart';
 import '../../../domain/entities/entities.dart';
 import '../../../domain/repositories/repositories.dart';
 import '../../../domain/simulation_display.dart';
+import '../../learn/domain/foundation_path.dart' show isFoundationPathContentId;
 import '../../learn/domain/free_talk_options.dart';
 import '../../learn/domain/lesson_briefings.dart';
 import '../../learn/domain/lesson_teaching_language.dart';
@@ -42,6 +43,7 @@ import '../domain/tutor_turn_category.dart';
 import '../../describe_it/presentation/widgets/describe_it_prompt_card.dart';
 import '../../onboarding_v2/domain/onboarding_v2_state.dart';
 import '../../onboarding_v2/domain/onboarding_version.dart';
+import '../../tap_mode/tap_mode.dart';
 
 class HintsLoadResult {
   const HintsLoadResult({
@@ -497,6 +499,7 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
     _placementEntrySource = placementEntrySource;
     _completingSession = false;
     _freeTalkOutcomeLogged = false;
+    _chatBgmAllowed = true;
     _sessionTimer?.cancel();
     await _playbackService.stop(resetCloudTtsFallback: true);
     if (_disposed) return;
@@ -522,8 +525,12 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
     // Lessons in Thai teaching mode: textEn is already Thai — hide subtitle.
     // English teaching mode: follow the global Thai Subtitle setting.
     if (isLessonChatKey(topicId)) {
-      final englishTeaching = ref.read(lessonTeachingLanguageProvider) ==
-          LessonTeachingLanguage.english;
+      final lessonId = lessonIdFromChatKey(topicId);
+      final foundationA1 =
+          lessonId != null && isFoundationPathContentId(lessonId);
+      final englishTeaching = !foundationA1 &&
+          ref.read(lessonTeachingLanguageProvider) ==
+              LessonTeachingLanguage.english;
       if (!englishTeaching) return false;
     }
     return ref
@@ -535,6 +542,8 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
   final Ref _ref;
   final String topicId;
   bool _disposed = false;
+  /// Cleared on leave/end so late TTS `onComplete` cannot restart classroom BGM.
+  bool _chatBgmAllowed = true;
   bool _completingSession = false;
   String? _startedLaunchKey;
   String? _placementEntrySource;
@@ -604,10 +613,14 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
 
   bool get _isStructuredExchange => _isSimulation || _isLesson || _isScenario;
 
-  bool get _isEnglishTeaching =>
-      _isLesson &&
-      _ref.read(lessonTeachingLanguageProvider) ==
-          LessonTeachingLanguage.english;
+  /// English teaching avatar/voice — Foundation A1 always stays Teacher B.
+  bool get _isEnglishTeaching {
+    if (!_isLesson) return false;
+    final lessonId = _lessonId;
+    if (lessonId != null && isFoundationPathContentId(lessonId)) return false;
+    return _ref.read(lessonTeachingLanguageProvider) ==
+        LessonTeachingLanguage.english;
+  }
 
   String? get _simulationId => simulationIdFromChatKey(topicId);
 
@@ -882,9 +895,7 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
     if (_isScenario) {
       return _scenarioTalkingTeacher()?.ttsVoice;
     }
-    if (_isLesson &&
-        _ref.read(lessonTeachingLanguageProvider) ==
-            LessonTeachingLanguage.english) {
+    if (_isEnglishTeaching) {
       return _ref.read(englishTalkingTeacherProvider).ttsVoice;
     }
     return null;
@@ -925,9 +936,7 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
         )) {
       return TtsStylePrompt.roleplayNpc(state.roleplayNpc!.name);
     }
-    if (_isLesson &&
-        _ref.read(lessonTeachingLanguageProvider) ==
-            LessonTeachingLanguage.english) {
+    if (_isEnglishTeaching) {
       return _ref.read(englishTalkingTeacherProvider).ttsPrompt;
     }
     return null;
@@ -1157,15 +1166,27 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
   }
 
   void _startChatBgmIfNeeded() {
-    if (_disposed || (!_isFreeTalk && !_isLesson && !_isScenario)) return;
+    if (_disposed ||
+        !_chatBgmAllowed ||
+        (!_isFreeTalk && !_isLesson && !_isScenario)) {
+      return;
+    }
     if (!_ref.read(lessonBgmEnabledProvider)) return;
     final bgm = _ref.read(freeTalkBgmServiceProvider);
     if (bgm.isStarted) return;
     unawaited(() async {
       await bgm.start();
-      if (_disposed) return;
+      // Leave/end can land while start() is in flight — don't keep playing.
+      if (_disposed || !_chatBgmAllowed) {
+        await bgm.stop();
+        return;
+      }
       bgm.updateForCharacterState(state.characterState);
     }());
+  }
+
+  void suppressChatBgm() {
+    _chatBgmAllowed = false;
   }
 
   bool get _isFreeTalk => topicId == AppConstants.freeTalkTopicId;
@@ -1629,8 +1650,10 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
 
     try {
       _debugInit('api', 'POST /sessions training lessonId=$lessonId');
-      final teachingLanguage =
-          _ref.read(lessonTeachingLanguageProvider).apiValue;
+      // A1 Foundation always Thai teaching (Teacher B + bank); ignore Settings.
+      final teachingLanguage = isFoundationPathContentId(lessonId)
+          ? LessonTeachingLanguage.thai.apiValue
+          : _ref.read(lessonTeachingLanguageProvider).apiValue;
       final result = await _sessionRepo.startTraining(
         lessonId,
         teachingLanguage: teachingLanguage,
@@ -1796,10 +1819,18 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
       _lastPlaybackPhase = phase;
 
       // Don't let a late TTS phase steal the mic after barge-in.
-      final micBusy = state.characterState == ChatCharacterState.preparingMic ||
-          state.characterState == ChatCharacterState.listening ||
-          state.characterState == ChatCharacterState.thinking;
-      if (micBusy) return;
+      final bargeIn = state.characterState == ChatCharacterState.preparingMic ||
+          state.characterState == ChatCharacterState.listening;
+      if (bargeIn) return;
+
+      // Stale idle from stop()/playClipSequence must not clear the
+      // "waiting for API" thinking spinner. loadingTts / speaking may —
+      // otherwise the UI stays on loading for the whole teacher line and
+      // Tap Mode stays locked until playback ends.
+      if (phase == AudioPlaybackPhase.idle &&
+          state.characterState == ChatCharacterState.thinking) {
+        return;
+      }
 
       final characterState = switch (phase) {
         AudioPlaybackPhase.loadingTts => ChatCharacterState.preparingSpeech,
@@ -2161,8 +2192,7 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
     final explicit = line.voice?.trim();
     if (explicit != null && explicit.isNotEmpty) return explicit;
     if (line.isTeacher) {
-      if (_ref.read(lessonTeachingLanguageProvider) ==
-          LessonTeachingLanguage.english) {
+      if (_isEnglishTeaching) {
         return _ref.read(englishTalkingTeacherProvider).ttsVoice;
       }
       return null; // default Teacher B voice
@@ -2173,8 +2203,7 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
 
   String _promptForSceneLine(LessonSceneLine line) {
     if (line.isTeacher) {
-      if (_ref.read(lessonTeachingLanguageProvider) ==
-          LessonTeachingLanguage.english) {
+      if (_isEnglishTeaching) {
         return _ref.read(englishTalkingTeacherProvider).ttsPrompt;
       }
       return TtsStylePrompt.teacherB;
@@ -2609,6 +2638,40 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
     }
   }
 
+  /// Set while a Tap Mode answer is in flight (sent as `inputMode: tap`).
+  bool _tapAnswerInFlight = false;
+
+  /// Tap Mode ("ไม่สะดวกพูด"): send the sentence built from word chips as
+  /// this lesson turn's answer. The API grades it exactly (no AI "close").
+  Future<void> submitTappedAnswer(String text) async {
+    final answer = text.trim();
+    if (answer.isEmpty ||
+        state.sessionId == null ||
+        !_isLesson ||
+        !state.expectsUserSpeech ||
+        state.isEndingSession) {
+      return;
+    }
+    if (state.characterState == ChatCharacterState.thinking ||
+        state.characterState == ChatCharacterState.preparingMic ||
+        state.characterState == ChatCharacterState.listening) {
+      return;
+    }
+    await _playbackService.stop();
+    state = state.copyWith(
+      characterState: ChatCharacterState.thinking,
+      lastTranscript: answer,
+      clearError: true,
+    );
+    _startTurnThinkingTimeout();
+    _tapAnswerInFlight = true;
+    try {
+      await _sendLessonOrSimulationTurn(answer);
+    } finally {
+      _tapAnswerInFlight = false;
+    }
+  }
+
   Future<void> _sendLessonOrSimulationTurn(String transcript) async {
     try {
       final prevCheckpoints = state.checkpointStates;
@@ -2621,8 +2684,25 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
         currentTurn: state.simulationCurrentTurn,
         thaiMixEnabled: false,
         generateAudio: _playbackTtsMode == TtsMode.server,
+        inputMode: _tapAnswerInFlight ? 'tap' : null,
       );
       _cancelTurnThinkingTimeout();
+
+      // Speak vs Tap analytics: real lesson answers only (not continue /
+      // skip / Emoji Speak card completion).
+      if (_isLesson &&
+          response.assessmentTier != null &&
+          transcript != _tapToContinueText &&
+          transcript != _lessonSkipText &&
+          transcript != _emojiSpeakCompleteText) {
+        reportAnswerMode(
+          _ref.read,
+          kind: AnswerKind.lesson,
+          tapped: _tapAnswerInFlight,
+          correct: response.assessmentTier != 'incorrect',
+          contentId: _lessonId,
+        );
+      }
 
       if (_isScenario &&
           transcript != _tapToContinueText &&
@@ -3351,6 +3431,8 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
   void requestEndSession({bool markComplete = false}) {
     if (state.isEndingSession || state.sessionId == null) return;
     if (markComplete && _isLesson) _markCompleteOnEnd = true;
+    _chatBgmAllowed = false;
+    unawaited(_ref.read(freeTalkBgmServiceProvider).stop());
 
     if (_isFreeTalk) {
       unawaited(completeSessionForReport());
@@ -3442,11 +3524,15 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
   }
 
   Future<void> abandonSession() async {
+    _chatBgmAllowed = false;
     _startedLaunchKey = null;
     _completingSession = false;
     _sessionTimer?.cancel();
     _introCompleteTimer?.cancel();
     _cancelSimulationCompleteFallback();
+    // Stop classroom BGM before cutting TTS — playback onComplete can otherwise
+    // call [_startChatBgmIfNeeded] and restart music after Leave.
+    await _ref.read(freeTalkBgmServiceProvider).stop();
     await _playbackService.stop(resetCloudTtsFallback: true);
     state = const ChatRoomState(isLoading: false);
   }
@@ -3661,6 +3747,8 @@ String formatChatRoomError(Object e, {required bool showDebug}) {
     if (e.message.contains('PLACEMENT_MONTHLY_LIMIT')) {
       return 'เดือนนี้วัดระดับแล้ว ลองใหม่เดือนหน้านะ';
     }
+    final locked = _lockedContentUserMessage(e.message);
+    if (locked != null) return locked;
     if (showDebug && e.debugDetail != null) {
       debugPrint('Chat API error: ${e.displayMessage}');
       return e.displayMessage;
@@ -3673,6 +3761,8 @@ String formatChatRoomError(Object e, {required bool showDebug}) {
   if (e is DioException) {
     final nested = e.error;
     if (nested is ApiException) {
+      final locked = _lockedContentUserMessage(nested.message);
+      if (locked != null) return locked;
       if (showDebug && nested.debugDetail != null) {
         debugPrint('Chat API error: ${nested.displayMessage}');
         return nested.displayMessage;
@@ -3684,4 +3774,13 @@ String formatChatRoomError(Object e, {required bool showDebug}) {
     if (msg != null && msg.isNotEmpty) return msg;
   }
   return e.toString();
+}
+
+/// Adventure / lesson progression lock — not a Pro paywall.
+String? _lockedContentUserMessage(String message) {
+  final lower = message.toLowerCase();
+  if (lower.contains('series locked') || lower.contains('lesson locked')) {
+    return 'บทนี้ยังไม่ปลดล็อก — เล่นบทก่อนหน้าให้จบก่อนนะ';
+  }
+  return null;
 }

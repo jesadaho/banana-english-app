@@ -20,6 +20,10 @@ import '../../../core/widgets/hold_to_speak_mic_button.dart';
 import '../../emoji_speak/domain/emoji_speak_match.dart';
 import '../../learn/data/skip_quiz_repository.dart';
 import '../../settings/domain/rate_app.dart';
+import '../../tap_mode/tap_answer_board.dart';
+import '../../../core/hints/item_hint.dart';
+import '../../tap_mode/speak_word_bank.dart';
+import '../../tap_mode/tap_mode.dart';
 import '../data/say_it_providers.dart';
 import '../domain/say_it_hints.dart';
 import '../domain/say_it_item.dart';
@@ -97,6 +101,105 @@ class _SayItScreenState extends ConsumerState<SayItScreen> {
 
   MicSessionFlow get _micFlow => _micSession ??= miniGameMicFlow(ref);
 
+  // Tap Mode ("ไม่สะดวกพูด"): chips per item id from the API, and the
+  // sentence built for the item at [_tapBuiltIndex].
+  Map<String, List<String>> _tapChips = const {};
+  String _tapBuilt = '';
+  int _tapBuiltIndex = -1;
+
+  /// Skip quiz is a test: always spoken.
+  bool get _tapAllowed => !widget.isSkipQuiz && ref.watch(tapModeAvailableProvider);
+  /// This node only: every node starts spoken.
+  bool _tapOn = false;
+  bool get _tapMode => _tapAllowed && _tapOn;
+
+  List<String> _chipsFor(SayItItem item) =>
+      _tapChips[item.id] ?? fallbackChips(item.answerEn);
+
+  /// Items missed once (they come back later for a second try).
+  final Set<String> _missedIds = {};
+
+  bool get _isRetry => _missedIds.contains(_current.id);
+
+  /// Word bank while speaking, as the API hint says (never in skip quiz or
+  /// guided packs, which already show choices).
+  bool get _showWordBank =>
+      _current.hint.showWordBank(retry: _isRetry) &&
+      !widget.isSkipQuiz &&
+      !_isGuidedPack &&
+      !_tapMode &&
+      !_current.isGuided &&
+      _status != _SayItStatus.success &&
+      _status != _SayItStatus.reveal;
+
+  void _speakBankWord(String word) {
+    unawaited(ref.read(ttsServiceProvider).speak(word));
+    unawaited(ref.read(analyticsServiceProvider).log('speak_word_bank_tap', {
+      'screen': 'say_it',
+      'content_id': widget.topicId,
+    }));
+  }
+
+  Future<void> _loadTapChips() async {
+    if (widget.isSkipQuiz) return;
+    final anyBank = _items.any((i) => i.hint.wordBank != WordBankMode.never);
+    if (!ref.read(tapModeAvailableProvider) && !anyBank) return;
+    final chips = await ref.read(tapModeApiProvider).choices(
+          topicId: widget.topicId,
+          items: [
+            for (final item in _items)
+              TapItemRequest(
+                id: item.id,
+                answer: item.answerEn,
+                accepted: item.acceptedAnswers,
+              ),
+          ],
+        );
+    if (!mounted || chips.isEmpty) return;
+    setState(() => _tapChips = chips);
+  }
+
+  Future<void> _toggleTapMode() async {
+    final on = _tapOn;
+    setState(() => _tapOn = !on);
+    if (!on && _tapChips.isEmpty) unawaited(_loadTapChips());
+    unawaited(ref.read(analyticsServiceProvider).log('tap_mode_toggle', {
+      'screen': 'say_it',
+      'on': on ? 'false' : 'true',
+    }));
+  }
+
+  /// "ตรวจคำตอบ": exact words in order (no speech fuzziness).
+  void _checkTapAnswer() {
+    if (_busy || _tapBuiltIndex != _currentIndex) return;
+    final built = _tapBuilt.trim();
+    if (built.isEmpty) return;
+    final ok = _current.allAccepted.any((a) => tapKey(a) == tapKey(built));
+    reportAnswerMode(
+      ref.read,
+      kind: AnswerKind.sayIt,
+      tapped: true,
+      correct: ok,
+      contentId: widget.topicId,
+    );
+    if (ok) {
+      _recordRound(success: true);
+      unawaited(_markDiscovered(_current.id));
+      setState(() {
+        _transcript = built;
+        _status = _SayItStatus.success;
+      });
+      unawaited(_playSuccessSfx());
+      unawaited(ref.read(ttsServiceProvider).speak(_current.answerEn));
+      _scheduleAdvance(
+        after: _SayItStatus.success,
+        delay: _correctFeedbackDelay,
+      );
+      return;
+    }
+    _handleMiss(transcript: built);
+  }
+
   SayItTopic? get _topic => SayItTopics.byId(widget.topicId);
 
   @override
@@ -147,11 +250,13 @@ class _SayItScreenState extends ConsumerState<SayItScreen> {
         );
     if (!mounted) return;
     setState(() {
-      _items = items;
+      // Growable copy: a miss is requeued at the end (the API list is fixed-length).
+      _items = List.of(items);
       _currentIndex = 0;
       _lives = _maxLives;
       _hintVisible = false;
-      _hintsLeft = SayItHints.maxHints;
+      _hintsLeft =
+          items.isEmpty ? SayItHints.maxHints : items.first.hint.letterHints;
       _requeuedKeys.clear();
       _rounds.clear();
       _loaded = true;
@@ -159,6 +264,7 @@ class _SayItScreenState extends ConsumerState<SayItScreen> {
     });
     if (_items.isNotEmpty) {
       unawaited(_speakPrompt());
+      unawaited(_loadTapChips());
     }
   }
 
@@ -181,6 +287,7 @@ class _SayItScreenState extends ConsumerState<SayItScreen> {
         promptTh: _current.promptTh,
         answerEn: _current.answerEn,
         success: success,
+        assisted: _hintVisible || _current.hint.showWordBank(retry: _isRetry),
       ),
     );
   }
@@ -320,6 +427,34 @@ class _SayItScreenState extends ConsumerState<SayItScreen> {
     });
   }
 
+  /// "ขอเฉลย": show and say the answer. Costs a heart and the card comes
+  /// back later, the same as a wrong answer.
+  void _onReveal() {
+    if (widget.isSkipQuiz || _busy) return;
+    final nextLives = _lives - 1;
+    _recordRound(success: false);
+    unawaited(_markDiscovered(_current.id));
+    if (nextLives > 0) _requeueCurrentMiss();
+    unawaited(ref.read(analyticsServiceProvider).log(
+      'say_it_reveal_tap',
+      {'screen': 'say_it', 'item': _current.id},
+    ));
+    setState(() {
+      _lives = nextLives.clamp(0, _maxLives);
+      _transcript = null;
+      _status = _SayItStatus.reveal;
+    });
+    unawaited(ref.read(ttsServiceProvider).speak(_current.answerEn));
+    if (nextLives <= 0) {
+      _scheduleFinish();
+      return;
+    }
+    _scheduleAdvance(
+      after: _SayItStatus.reveal,
+      delay: _wrongFeedbackDelay,
+    );
+  }
+
   Future<void> _startListening() async {
     if (_busy ||
         _status == _SayItStatus.preparing ||
@@ -384,6 +519,15 @@ class _SayItScreenState extends ConsumerState<SayItScreen> {
         answer: _current.answerEn,
         acceptedAnswers: _current.acceptedAnswers,
       );
+      if (!widget.isSkipQuiz) {
+        reportAnswerMode(
+          ref.read,
+          kind: AnswerKind.sayIt,
+          tapped: false,
+          correct: ok,
+          contentId: widget.topicId,
+        );
+      }
 
       if (ok) {
         _recordRound(success: true);
@@ -432,6 +576,7 @@ class _SayItScreenState extends ConsumerState<SayItScreen> {
     final nextLives = widget.isSkipQuiz ? _lives : _lives - 1;
 
     _recordRound(success: false);
+    _missedIds.add(_current.id);
     unawaited(_markDiscovered(_current.id));
     // Skip chapter quiz: wrong answers just advance — no requeue, no early end.
     if (!widget.isSkipQuiz && nextLives > 0) _requeueCurrentMiss();
@@ -517,37 +662,54 @@ class _SayItScreenState extends ConsumerState<SayItScreen> {
                 ),
               ),
               const SizedBox(height: AppSpacing.md),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-                child: _PromptCard(
-                  emoji: widget.isSkipQuiz ? '⏭️' : (topic?.emoji ?? '⏰'),
-                  promptTh: _current.promptTh,
-                  answerEn: _current.answerEn,
-                  level: _current.level,
-                  isCorrect: _status == _SayItStatus.success,
-                  isWrong: _status == _SayItStatus.reveal,
-                  hintVisible: !widget.isSkipQuiz && _hintVisible,
-                  hintText: SayItHints.buildBlankHint(_current.answerEn),
-                  guidedHint: widget.isSkipQuiz
-                      ? null
-                      : (_current.isGuided ? _current.hintEn : null),
-                  softError: _status == _SayItStatus.retry ? _transcript : null,
-                  textStyle: textStyle,
-                  onSpeakPrompt: () => unawaited(_speakPrompt()),
-                ),
-              ),
-              if ((_status == _SayItStatus.success ||
-                      _status == _SayItStatus.reveal) &&
-                  (_transcript ?? '').trim().isNotEmpty) ...[
-                const SizedBox(height: AppSpacing.md),
-                Center(
-                  child: _HeardPill(
-                    text: _transcript!.trim(),
-                    success: _status == _SayItStatus.success,
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+                  child: Column(
+                    children: [
+                      _PromptCard(
+                        emoji: widget.isSkipQuiz ? '⏭️' : (topic?.emoji ?? '⏰'),
+                        promptTh: _current.promptTh,
+                        answerEn: _current.answerEn,
+                        level: _current.level,
+                        isCorrect: _status == _SayItStatus.success,
+                        isWrong: _status == _SayItStatus.reveal,
+                        hintVisible: !widget.isSkipQuiz && _hintVisible,
+                        hintText: SayItHints.buildBlankHint(_current.answerEn),
+                        guidedHint: widget.isSkipQuiz
+                            ? null
+                            : (_current.isGuided ? _current.hintEn : null),
+                        softError:
+                            _status == _SayItStatus.retry ? _transcript : null,
+                        textStyle: textStyle,
+                        onSpeakPrompt: () => unawaited(_speakPrompt()),
+                      ),
+                      if (_showWordBank) ...[
+                        const SizedBox(height: AppSpacing.md),
+                        SpeakWordBank(
+                          key: ValueKey(
+                            'say-it-bank-$_currentIndex-${_current.id}',
+                          ),
+                          words: _chipsFor(_current),
+                          english: en,
+                          onWord: _busy ? null : _speakBankWord,
+                        ),
+                      ],
+                      if ((_status == _SayItStatus.success ||
+                              _status == _SayItStatus.reveal) &&
+                          (_transcript ?? '').trim().isNotEmpty) ...[
+                        const SizedBox(height: AppSpacing.md),
+                        Center(
+                          child: _HeardPill(
+                            text: _transcript!.trim(),
+                            success: _status == _SayItStatus.success,
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
-              ],
-              const Spacer(),
+              ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(
                   AppSpacing.lg,
@@ -557,7 +719,18 @@ class _SayItScreenState extends ConsumerState<SayItScreen> {
                 ),
                 child: Column(
                   children: [
-                    if (!widget.isSkipQuiz &&
+                    if (_tapMode) ...[
+                      TapAnswerBoard(
+                        key: ValueKey('say-it-tap-$_currentIndex-${_current.id}'),
+                        chips: _chipsFor(_current),
+                        enabled: !_busy,
+                        onChanged: (text) => setState(() {
+                          _tapBuilt = text;
+                          _tapBuiltIndex = _currentIndex;
+                        }),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                    ] else if (!widget.isSkipQuiz &&
                         _current.isGuided &&
                         _current.choices.isNotEmpty) ...[
                       SayItGuidedChoices(
@@ -575,50 +748,87 @@ class _SayItScreenState extends ConsumerState<SayItScreen> {
                         maintainSize: true,
                         maintainAnimation: true,
                         maintainState: true,
-                        child: _HintButton(
-                          locale: locale,
-                          textStyle: textStyle,
-                          hintsLeft: _hintsLeft,
-                          enabled: !_busy && !_hintVisible && _hintsLeft > 0,
-                          onTap: _onHint,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            if (_current.hint.letterHints > 0)
+                              _HintButton(
+                                locale: locale,
+                                textStyle: textStyle,
+                                hintsLeft: _hintsLeft,
+                                enabled:
+                                    !_busy && !_hintVisible && _hintsLeft > 0,
+                                onTap: _onHint,
+                              ),
+                            if (_current.hint.letterHints > 0 &&
+                                _current.hint.reveal)
+                              const SizedBox(width: 10),
+                            if (_current.hint.reveal)
+                            _RevealButton(
+                              english: en,
+                              textStyle: textStyle,
+                              enabled: !_busy &&
+                                  _status != _SayItStatus.preparing &&
+                                  _status != _SayItStatus.listening,
+                              onTap: _onReveal,
+                            ),
+                          ],
                         ),
                       ),
                       const SizedBox(height: AppSpacing.lg),
                     ],
-                    if (_status == _SayItStatus.evaluating)
-                      const SizedBox(
-                        width: 84,
-                        height: 84,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: AppColors.bananaYellow,
-                            shape: BoxShape.circle,
-                          ),
-                          child: Padding(
-                            padding: EdgeInsets.all(26),
-                            child: CircularProgressIndicator(
-                              strokeWidth: 3,
-                              color: AppColors.white,
-                            ),
-                          ),
-                        ),
+                    if (_tapMode)
+                      TapModeCheckBar(
+                        onCheck: !_busy &&
+                                _tapBuiltIndex == _currentIndex &&
+                                _tapBuilt.trim().isNotEmpty
+                            ? _checkTapAnswer
+                            : null,
+                        onBackToSpeaking: () => unawaited(_toggleTapMode()),
                       )
                     else
-                      HoldToSpeakMicButton(
-                        size: 84,
-                        idleColor: AppColors.bananaYellow,
-                        phase: holdToSpeakPhase(
-                          isPreparing: _status == _SayItStatus.preparing,
-                          isListening: _status == _SayItStatus.listening,
+                      TapModeSpeakBar(
+                        onTapMode: _tapAllowed
+                            ? () => unawaited(_toggleTapMode())
+                            : null,
+                        toggleEnabled: !_busy &&
+                            _status != _SayItStatus.listening &&
+                            _status != _SayItStatus.preparing,
+                        mic: _status == _SayItStatus.evaluating
+                            ? const SizedBox(
+                                width: 84,
+                                height: 84,
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: AppColors.bananaYellow,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: Padding(
+                                    padding: EdgeInsets.all(26),
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 3,
+                                      color: AppColors.white,
+                                    ),
+                                  ),
+                                ),
+                              )
+                            : HoldToSpeakMicButton(
+                          size: 84,
+                          idleColor: AppColors.bananaYellow,
+                          phase: holdToSpeakPhase(
+                            isPreparing: _status == _SayItStatus.preparing,
+                            isListening: _status == _SayItStatus.listening,
+                          ),
+                          enabled: !_busy &&
+                              (_status == _SayItStatus.idle ||
+                                  _status == _SayItStatus.preparing ||
+                                  _status == _SayItStatus.listening ||
+                                  _status == _SayItStatus.retry),
+                          onLongPressStart: () => unawaited(_startListening()),
+                          onLongPressEnd: () => unawaited(_stopListening()),
                         ),
-                        enabled: !_busy &&
-                            (_status == _SayItStatus.idle ||
-                                _status == _SayItStatus.preparing ||
-                                _status == _SayItStatus.listening ||
-                                _status == _SayItStatus.retry),
-                        onLongPressStart: () => unawaited(_startListening()),
-                        onLongPressEnd: () => unawaited(_stopListening()),
                       ),
+                    if (!_tapMode) ...[
                     const SizedBox(height: 10),
                     Text(
                       _status == _SayItStatus.evaluating
@@ -632,6 +842,7 @@ class _SayItScreenState extends ConsumerState<SayItScreen> {
                         color: _navy,
                       ),
                     ),
+                    ],
                   ],
                 ),
               ),
@@ -1008,6 +1219,57 @@ class _HeardPill extends StatelessWidget {
             color: color,
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _RevealButton extends StatelessWidget {
+  const _RevealButton({
+    required this.english,
+    required this.textStyle,
+    required this.enabled,
+    required this.onTap,
+  });
+
+  final bool english;
+  final _TextStyleBuilder textStyle;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.white,
+      borderRadius: BorderRadius.circular(28),
+      child: InkWell(
+        onTap: enabled ? onTap : null,
+        borderRadius: BorderRadius.circular(28),
+        child: Opacity(
+          opacity: enabled ? 1 : 0.45,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(28),
+              border: Border.all(color: AppColors.cardBorder),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('🔑', style: TextStyle(fontSize: 18)),
+                const SizedBox(width: 8),
+                Text(
+                  english ? 'Show answer' : 'ขอเฉลย',
+                  style: textStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: const Color(0xFF1E3A5F),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

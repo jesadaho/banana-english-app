@@ -52,8 +52,23 @@ android {
             } else {
                 signingConfigs.getByName("debug")
             }
+            // Play Console DEX optimization (need ≥25% by Feb 2027 when DEX > 10 MB).
+            // Without R8, Optimization / Obfuscation / Shrinking report as 0%.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
+}
+
+// RevenueCat pulls purchases-store-amazon, whose consumer ProGuard rules include
+// `-dontoptimize` and zero out Play's "Optimization" score for the whole app.
+// This app only sells on Google Play — drop Amazon billing.
+configurations.configureEach {
+    exclude(group = "com.revenuecat.purchases", module = "purchases-store-amazon")
 }
 
 kotlin {

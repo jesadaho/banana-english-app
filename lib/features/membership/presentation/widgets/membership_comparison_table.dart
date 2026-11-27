@@ -17,11 +17,17 @@ class MembershipComparisonTable extends StatelessWidget {
   static const _rows = [
     ('กล้วยต่อวัน', '5 ลูก', '24 ลูก', 'ไม่จำกัด*'),
     ('ไม่มีโฆษณา', '✕', '✓', '✓'),
-    ('Free Talk กับ\nBanana Teacher', '✕', '✕', '✓'),
-    ('Story', '✕', '✓', '✓'),
+    ('Free Talk กับ\nBanana Teacher', '✕', '✓', '✓'),
+    ('ปลดล็อกทุกบทเรียน', '✕', '✓', '✓'),
+    ('ปลดล็อกทุก minigame', '✕', '✓', '✓'),
+    ('Banana Original Series', '✕', '✓', '✓'),
     ('Live Talk + ซับ CC', '✓', '✓', '✓'),
     ('แปลไทยอัตโนมัติ\nใน Live Talk', '✕', '✕', '✓'),
+    ('Story', '✕', '✓', '✓'),
   ];
+
+  /// Index where the “Future Features” band starts (Story only).
+  static const _futureFeaturesFrom = 8;
 
   static const _border = BorderSide(color: Color(0xFF393A42));
 
@@ -119,7 +125,7 @@ class MembershipComparisonTable extends StatelessWidget {
     ];
     for (var i = 0; i < _rows.length; i++) {
       final (label, free, pro, max) = _rows[i];
-      if (i == 3) {
+      if (i == _futureFeaturesFrom) {
         children.add(Container(
           width: double.infinity,
           alignment: Alignment.centerLeft,

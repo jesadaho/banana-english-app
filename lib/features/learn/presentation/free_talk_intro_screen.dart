@@ -12,6 +12,8 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/mission_banner.dart';
 import '../../../core/widgets/shared_widgets.dart';
+import '../../../domain/entities/entities.dart' show SubscriptionTier;
+import '../../membership/presentation/membership_routes.dart';
 import '../domain/free_talk_options.dart';
 import '../free_talk_start.dart';
 import '../../home/presentation/widgets/out_of_bananas_sheet.dart';
@@ -34,6 +36,30 @@ class _FreeTalkIntroScreenState extends ConsumerState<FreeTalkIntroScreen> {
 
   int get _bananaCost => _duration.bananaCost;
 
+  String get _playedKey =>
+      'free_talk_played_${ref.read(anonymousUserIdProvider)}';
+
+  /// Free users get one Free Talk; from the 2nd one it needs Pro or Pro Max.
+  bool _needsPaidUpgrade({bool watch = true}) {
+    final sub = watch
+        ? ref.watch(effectiveSubscriptionProvider)
+        : ref.read(effectiveSubscriptionProvider);
+    if (sub.tier == SubscriptionTier.pro ||
+        sub.tier == SubscriptionTier.proMax) {
+      return false;
+    }
+    return ref.read(sharedPreferencesProvider).getBool(_playedKey) ?? false;
+  }
+
+  void _openUpgrade() {
+    unawaited(ref.read(analyticsServiceProvider).log(
+      'free_talk_upgrade_hint_tap',
+      {'screen': 'free_talk_intro'},
+    ));
+    // Free Talk is on Pro (and Pro Max); open the Pro tab.
+    unawaited(context.push(MembershipRoutes.plansFor(proMax: false)));
+  }
+
   Future<void> _setLevel(FreeTalkLanguageLevel value) async {
     await ref.read(freeTalkLanguageLevelProvider.notifier).setLevel(value);
   }
@@ -49,10 +75,15 @@ class _FreeTalkIntroScreenState extends ConsumerState<FreeTalkIntroScreen> {
     final en = ContentLocaleResolver.isEnglish(locale);
     final textStyle = en ? AppTheme.latin : AppTheme.thai;
     final muted = AppColors.landingBrown.withValues(alpha: 0.55);
-    final canStart = watchCanAffordBananas(ref, profile.bananaBalance, _bananaCost);
-    final startLabel = canStart
-        ? ContentLocaleResolver.freeTalkStartLabel(locale)
-        : ContentLocaleResolver.notEnoughBananasShortLabel(locale);
+    // Already used the free Free Talk and not Pro/Pro Max: upgrade first.
+    final locked = _needsPaidUpgrade();
+    final canStart = !locked &&
+        watchCanAffordBananas(ref, profile.bananaBalance, _bananaCost);
+    final startLabel = locked
+        ? (en ? 'Upgrade to Pro to talk again' : 'อัปเกรด Pro เพื่อคุยต่อ')
+        : canStart
+            ? ContentLocaleResolver.freeTalkStartLabel(locale)
+            : ContentLocaleResolver.notEnoughBananasShortLabel(locale);
 
     Widget bananaCostLeading({required bool enabled}) {
       final costColor = enabled ? AppColors.charcoal : AppColors.mutedGray;
@@ -208,15 +239,23 @@ class _FreeTalkIntroScreenState extends ConsumerState<FreeTalkIntroScreen> {
               ),
               child: Column(
                 children: [
-                  if (!canStart) ...[
+                  if (!canStart && !locked) ...[
                     const InviteFriendsCard(),
+                    const SizedBox(height: AppSpacing.sm),
+                  ],
+                  if (locked) ...[
+                    _UpgradeHint(english: en, onTap: _openUpgrade),
                     const SizedBox(height: AppSpacing.sm),
                   ],
                   PrimaryButton(
                     label: startLabel,
-                    enabled: canStart,
-                    leading: bananaCostLeading(enabled: canStart),
-                    onPressed: canStart ? () => _handleStart(locale) : null,
+                    enabled: locked || canStart,
+                    leading: locked ? null : bananaCostLeading(enabled: canStart),
+                    onPressed: locked
+                        ? _openUpgrade
+                        : canStart
+                            ? () => _handleStart(locale)
+                            : null,
                   ),
                   const SizedBox(height: 10),
                   Row(
@@ -250,6 +289,10 @@ class _FreeTalkIntroScreenState extends ConsumerState<FreeTalkIntroScreen> {
   }
 
   Future<void> _handleStart(ContentLocale locale) async {
+    if (_needsPaidUpgrade(watch: false)) {
+      _openUpgrade();
+      return;
+    }
     final profile = ref.read(homeProfileProvider);
     if (!canAffordBananas(ref, profile.bananaBalance, _bananaCost)) {
       unawaited(showOutOfBananasSheet(context, cost: _bananaCost));
@@ -266,9 +309,98 @@ class _FreeTalkIntroScreenState extends ConsumerState<FreeTalkIntroScreen> {
         .read(freeTalkLanguageLevelProvider.notifier)
         .setLevel(_selectedLevel);
     await ref.read(freeTalkDurationProvider.notifier).setDuration(_duration);
+    await ref.read(sharedPreferencesProvider).setBool(_playedKey, true);
     if (!mounted) return;
 
     await enterFreeTalk(context: context, ref: ref);
+  }
+}
+
+class _UpgradeHint extends StatelessWidget {
+  const _UpgradeHint({required this.english, required this.onTap});
+
+  final bool english;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final textStyle = english ? AppTheme.latin : AppTheme.thai;
+    return Semantics(
+      button: true,
+      label: english
+          ? 'Pro: talk with Teacher B every day'
+          : 'Pro คุยกับครูพี่บีได้ทุกวัน',
+      child: Material(
+        color: const Color(0xFFFFFBEB),
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(16),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: const Color(0xFFFFC107), width: 1.5),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  height: 24,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [Color(0xFFFFD54F), Color(0xFFFFB300)],
+                    ),
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.workspace_premium_rounded,
+                        size: 14,
+                        color: Color(0xFF5D4037),
+                      ),
+                      const SizedBox(width: 3),
+                      Text(
+                        'PRO',
+                        style: AppTheme.latin(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 0.5,
+                          color: const Color(0xFF5D4037),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    english
+                        ? 'Free try used · talk with Teacher B every day'
+                        : 'ใช้สิทธิ์ทดลองฟรีแล้ว · คุยกับครูพี่บีได้ทุกวัน',
+                    style: textStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.headingBrown,
+                    ),
+                  ),
+                ),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  size: 20,
+                  color: AppColors.headingBrown,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 

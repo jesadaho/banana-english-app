@@ -185,6 +185,23 @@ els.nav.addEventListener('click', (e) => {
 });
 
 els.page.addEventListener('click', (e) => {
+  const goto = e.target.closest('[data-goto-page]');
+  if (goto) {
+    e.preventDefault();
+    state.page = goto.dataset.gotoPage;
+    els.nav.querySelectorAll('.nav-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.page === state.page);
+    });
+    loadPage();
+    return;
+  }
+  const cohortTier = e.target.closest('[data-cohort-tier]');
+  if (cohortTier) {
+    e.preventDefault();
+    state.cohortTier = cohortTier.dataset.cohortTier;
+    loadPage();
+    return;
+  }
   const ttsFilter = e.target.closest('[data-tts-source]');
   if (ttsFilter) {
     state.ttsSource = ttsFilter.dataset.ttsSource;
@@ -451,6 +468,12 @@ els.page.addEventListener('submit', (e) => {
   if (credit) {
     e.preventDefault();
     submitLedgerCredit(credit);
+    return;
+  }
+  const grantAvatar = e.target.closest('#ledger-grant-avatar-form');
+  if (grantAvatar) {
+    e.preventDefault();
+    submitLedgerGrantAvatar(grantAvatar);
     return;
   }
   const articleForm = e.target.closest('#article-form');
@@ -847,6 +870,8 @@ function stageScoreKindLabel(kind) {
     interactive_scenario: 'Scenario',
     skip_quiz: 'Skip Quiz',
     word_cards: 'Word Cards',
+    listen_drill: 'Listen Up',
+    listen_up: 'Listen Up',
     speak_challenge: 'Speak Challenge',
     word_choice: 'Word Choice',
     story_builder: 'Story Builder',
@@ -881,7 +906,7 @@ function stageScoreRowsHtml(rows) {
       const nodeNumber = stageNodeNumber(s);
       return [
         nodeNumber == null ? '—' : fmt(nodeNumber),
-        `<div><strong>${s.pathCode ? `<span class="mono">${escapeHtml(s.pathCode)}</span> · ` : ''}${escapeHtml(s.titleEn || s.gameId)}</strong><div class="dim mono">${escapeHtml(s.gameId)}</div></div>`,
+        `<div><strong>${s.pathCode ? `<span class="mono">${escapeHtml(s.pathCode)}</span> · ` : ''}${escapeHtml(s.titleEn || s.nodeId || s.gameId)}</strong><div class="dim mono">${escapeHtml(s.nodeId || s.gameId)}</div>${s.nodeId && s.gameId && s.nodeId !== s.gameId ? `<div class="dim mono" style="opacity:.65">${escapeHtml(s.gameId)}</div>` : ''}</div>`,
         stageScoreKindLabel(s.kind),
         fmt(s.attempts),
         fmt(s.users),
@@ -894,13 +919,69 @@ function stageScoreRowsHtml(rows) {
   );
 }
 
+/**
+ * The API tags every row that has a path position as `foundation`, A2 ones
+ * too. A2 stage ids are `a2_…` (or `kind:a2_…`), same rule as the API's
+ * classifyContentCourse.
+ */
+function stageCourseOf(row) {
+  const id = String(row.gameId || '');
+  const bare = id.includes(':') ? id.slice(id.indexOf(':') + 1) : id;
+  if (bare.startsWith('a2_') || bare.startsWith('adventure_a2_')) return 'adventure_a2';
+  return row.course;
+}
+
+/**
+ * Hardest nodes first: Pass % when the game reports pass/fail, otherwise Avg %
+ * (share of items right). Only nodes with enough players to trust.
+ */
+function lowPassNodesHtml(rows, minPlayers = 10, limit = 20) {
+  const scored = rows
+    .map((s) => {
+      const played = (s.scoredAttempts ?? s.attempts) > 0;
+      const pass = s.passRate != null ? s.passRate : played && s.avgPct != null ? s.avgPct : null;
+      return { s, pass, basis: s.passRate != null ? 'pass' : 'avg' };
+    })
+    .filter((r) => r.pass != null && (r.s.users || 0) >= minPlayers)
+    .sort((a, b) => a.pass - b.pass)
+    .slice(0, limit);
+  if (!scored.length) return '';
+  const tone = (v) =>
+    v < 60
+      ? 'background:#FDE7E7;color:#A1281F;font-weight:700'
+      : v < 75
+        ? 'background:#FFF3C4;color:#8A5A00;font-weight:700'
+        : '';
+  return `<div class="stage-chapter">
+    <h3>Lowest pass rate</h3>
+    <p class="chart-note dim">${scored.length} nodes with the lowest Pass % (or Avg % when the game has no pass/fail) · players ≥ ${minPlayers} · red &lt; 60%, yellow &lt; 75% · aim for ~80–85%</p>
+    ${table(
+      ['Chapter', 'Stage', 'Kind', 'Players', 'Attempts', 'Avg ★', 'Rate'],
+      scored.map(({ s, pass, basis }) => {
+        const chapter = stageChapterOf(s);
+        const a2 = stageCourseOf(s) === 'adventure_a2';
+        return [
+          chapter == null ? '—' : `${a2 ? 'A2 · ' : ''}Ch ${chapter}`,
+          `<div><strong>${s.pathCode ? `<span class="mono">${escapeHtml(s.pathCode)}</span> · ` : ''}${escapeHtml(s.titleEn || s.nodeId || s.gameId)}</strong><div class="dim mono">${escapeHtml(s.nodeId || s.gameId)}</div></div>`,
+          stageScoreKindLabel(s.kind),
+          fmt(s.users),
+          fmt(s.attempts),
+          ratingCell(s.rating),
+          `<span style="${tone(pass)};padding:2px 6px;border-radius:6px">${pass}%</span> <span class="dim">${basis === 'pass' ? 'pass' : 'avg'}</span>`,
+        ];
+      }),
+    )}
+  </div>`;
+}
+
 function stageScoresHtml(stageScores, courseFilter) {
-  const rows = (stageScores || []).filter((row) =>
-    !courseFilter || courseFilter === 'all'
+  const rows = (stageScores || []).filter((row) => {
+    const course = stageCourseOf(row);
+    return !courseFilter || courseFilter === 'all'
       ? true
-      : row.course === courseFilter ||
-        (courseFilter === 'foundation' && row.course === 'basic'),
-  );
+      : course === courseFilter ||
+          (courseFilter === 'foundation' && course === 'basic');
+  });
   const groups = new Map();
   const loose = [];
   for (const row of rows) {
@@ -909,20 +990,24 @@ function stageScoresHtml(stageScores, courseFilter) {
       loose.push(row);
       continue;
     }
-    let group = groups.get(chapter);
+    // Foundation and A2 both have a Chapter 1: keep them apart.
+    const a2 = stageCourseOf(row) === 'adventure_a2';
+    const key = `${a2 ? 'a2' : 'fnd'}:${chapter}`;
+    let group = groups.get(key);
     if (!group) {
-      group = { chapter, title: '', rows: [] };
-      groups.set(chapter, group);
+      group = { chapter, a2, title: '', rows: [] };
+      groups.set(key, group);
     }
     if (!group.title && row.chapterTitleEn) group.title = row.chapterTitleEn;
     group.rows.push(row);
   }
   const sections = [...groups.values()]
-    .sort((a, b) => a.chapter - b.chapter)
+    .sort((a, b) => Number(a.a2) - Number(b.a2) || a.chapter - b.chapter)
     .map((group) => {
+      const label = `${group.a2 ? 'A2 · ' : ''}Chapter ${group.chapter}`;
       const title = group.title
-        ? `Chapter ${group.chapter} · ${escapeHtml(group.title)}`
-        : `Chapter ${group.chapter}`;
+        ? `${label} · ${escapeHtml(group.title)}`
+        : label;
       return `<div class="stage-chapter"><h3>${title}</h3>${stageScoreRowsHtml(group.rows)}</div>`;
     });
   if (loose.length) {
@@ -933,6 +1018,7 @@ function stageScoresHtml(stageScores, courseFilter) {
   return `<section class="panel">
     <h2>Stage scores</h2>
     <p class="chart-note dim">ทุกโหนดบนแผนที่ของบทนั้น เรียงเหมือนในแอป · # คือลำดับในบท ไม่ใช่ลำดับทั้งเส้นทาง · Skip Quiz ไม่ได้อยู่บนแผนที่ · บทเรียนกับ conversation ไม่มีคะแนนด่านจึงขึ้น — · Avg ★ คือดาวที่ user ให้ในช่วงวันที่ที่เลือก</p>
+    ${lowPassNodesHtml(rows)}
     ${sections.join('') || '<p class="empty">No stage scores in this range</p>'}
   </section>`;
 }
@@ -1037,6 +1123,10 @@ async function loadPage() {
     else if (state.page === 'videos') body = await renderVideos();
     else if (state.page === 'ledger') body = await renderLedger();
     else if (state.page === 'tts') body = await renderLiveTts();
+    else if (state.page === 'errors') body = await renderErrors();
+    else if (state.page === 'ab') body = await renderAbTests();
+    else if (state.page === 'cohorts') body = await renderCohorts();
+    else if (state.page === 'onboarding') body = await renderOnboardingFunnel();
     els.page.innerHTML = body;
     document.getElementById('presale-q')?.addEventListener('keydown', (event) => {
       if (event.key !== 'Enter') return;
@@ -1235,7 +1325,11 @@ async function renderLiveTts() {
 }
 
 async function renderOverview() {
-  const data = await apiGet('/admin/metrics/overview');
+  const [data, errors] = await Promise.all([
+    apiGet('/admin/metrics/overview'),
+    // GA errors are optional here: a GA hiccup must not break Overview.
+    apiGet('/admin/metrics/errors').catch((err) => ({ failed: String(err.message || err) })),
+  ]);
   const k = data.kpis;
   const installs = k.newUsers.installs ?? k.newUsers.rawUnfiltered;
   const newSub =
@@ -1354,17 +1448,21 @@ async function renderOverview() {
     </div>
     <section class="panel">
       <h2>Daily activity</h2>
-      <p class="chart-note dim">UTC days · <b>count (people)</b> · Speakers = unique users who spoke in any lesson, mission, chat, mini-game or Daily Speak · Times spoken = every spoken turn (lessons, missions, chat, all sessions) + mini-game utterances from Sep 28; earlier days = turns in completed sessions only · Daily Speak = Speak Today finishes incl. replays (people; finishes tracked from Sep 28)</p>
+      <p class="chart-note dim">UTC days · <b>count (people)</b> · Speakers = unique users who spoke in any lesson, mission, chat, mini-game or Daily Speak · Times spoken = every spoken turn (lessons, missions, chat, all sessions) + mini-game utterances from Sep 28; earlier days = turns in completed sessions only · Daily Speak = Speak Today finishes incl. replays (people; finishes tracked from Sep 28) · Tap Mode = answers via tap (people) from AnswerModeDaily</p>
       ${
         (data.charts.completionsByDay || []).some((d) => d.dailySpeak != null)
           ? `<div class="table-scroll">${table(
-              ['Day', 'Speakers', 'Times spoken', 'Daily Speak', 'Lessons', 'Missions', 'Mini-games'],
+              ['Day', 'Speakers', 'Times spoken', 'Tap Mode', 'Daily Speak', 'Lessons', 'Missions', 'Mini-games'],
               (data.charts.completionsByDay || [])
                 .slice()
                 .reverse()
                 .map((d) => {
                   const withUsers = (count, users) =>
                     users == null ? fmt(count) : `${fmt(count)} (${fmt(users)})`;
+                  const tapCell =
+                    d.tapUsers == null && d.tapAnswers == null
+                      ? '—'
+                      : withUsers(d.tapAnswers || 0, d.tapUsers);
                   return [
                     d.day,
                     d.speakers == null ? '—' : fmt(d.speakers),
@@ -1373,6 +1471,7 @@ async function renderOverview() {
                       : d.spokenSessions == null
                         ? '—'
                         : fmt(d.spokenSessions),
+                    tapCell,
                     d.dailySpeakCompletions == null
                       ? fmt(d.dailySpeak)
                       : `${fmt(Math.max(d.dailySpeakCompletions, d.dailySpeak || 0))} (${fmt(d.dailySpeak)})`,
@@ -1397,7 +1496,262 @@ async function renderOverview() {
         ]),
       )}
     </section>
+    ${errorsOverviewHtml(errors)}
   `;
+}
+
+const ERROR_EVENT_LABELS = {
+  app_error: 'App errors',
+  api_error: 'API errors',
+  stt_error: 'Speech (STT) errors',
+  error_shown: 'Error shown to user',
+};
+
+/** GA error responses the API maps to a setup step. */
+function gaErrorsSetupHtml(message) {
+  const m = String(message || '');
+  if (m.includes('ga_no_access')) {
+    return `<p class="empty">The API's service account can't read GA yet. In GA → Admin → Property access management, add the service account email (FIREBASE_CLIENT_EMAIL, or GA_SERVICE_ACCOUNT_JSON) as <b>Viewer</b>. Also enable "Google Analytics Data API" in the GCP project.</p>`;
+  }
+  if (m.includes('ga_not_configured')) {
+    return '<p class="empty">Set GA_SERVICE_ACCOUNT_JSON (or FIREBASE_CLIENT_EMAIL + FIREBASE_PRIVATE_KEY) on the API.</p>';
+  }
+  if (m.includes('404')) return '<p class="empty">Need API deploy (admin/metrics/errors)</p>';
+  return `<p class="empty">GA error: ${escapeHtml(m.slice(0, 200))}</p>`;
+}
+
+/** Overview: one panel with the share of users hitting each error kind. */
+function errorsOverviewHtml(data) {
+  const head = `<h2>Errors (GA) <a class="dim" href="#" data-goto-page="errors" style="font-size:13px;font-weight:600">open Errors →</a></h2>`;
+  if (!data || data.failed) {
+    return `<section class="panel">${head}${gaErrorsSetupHtml(data?.failed)}</section>`;
+  }
+  const topApp = data.top?.find((t) => t.event === 'app_error')?.rows?.[0];
+  return `<section class="panel">${head}
+    <p class="chart-note dim">${escapeHtml(data.from)} → ${escapeHtml(data.to)} · % of ${fmt(data.activeUsers)} active users (GA)</p>
+    <div class="kpi-row">${(data.totals || [])
+      .map((t) =>
+        kpiCard(
+          ERROR_EVENT_LABELS[t.event] || t.event,
+          `${t.usersPct == null ? '—' : `${t.usersPct}%`}`,
+          false,
+          `${fmt(t.users)} users · ${fmt(t.events)} events`,
+        ),
+      )
+      .join('')}</div>
+    ${
+      topApp
+        ? `<p class="dim">Top app error: <b>${escapeHtml(topApp.values[0] || '(not set)').slice(0, 160)}</b> · ${fmt(topApp.users)} users</p>`
+        : ''
+    }
+  </section>`;
+}
+
+/** Admin → Errors: what breaks for users, from GA error events. */
+async function renderErrors() {
+  let data;
+  try {
+    data = await apiGet('/admin/metrics/errors');
+  } catch (err) {
+    return `<section class="panel"><h2>Errors</h2>${gaErrorsSetupHtml(err.message)}</section>`;
+  }
+  const colors = { app_error: '#c0392b', api_error: '#d4a017', stt_error: '#2e86c1', error_shown: '#7d3c98' };
+  const days = [...new Set((data.daily || []).map((d) => d.day))].sort();
+  const series = (event) =>
+    days.map((day) => ({
+      day,
+      value: (data.daily || []).find((d) => d.day === day && d.event === event)?.events ?? 0,
+    }));
+  const missing = data.missingDimensions || [];
+  const topHtml = (data.top || [])
+    .map((t) => {
+      const title = ERROR_EVENT_LABELS[t.event] || t.event;
+      if (!t.params.length) {
+        return `<section class="panel"><h2>${escapeHtml(title)}</h2><p class="empty">Register a custom dimension for its params to see the breakdown.</p></section>`;
+      }
+      return `<section class="panel"><h2>${escapeHtml(title)} · top ${t.rows.length}</h2>
+        <div class="table-wrap">${table(
+          [...t.params, 'Events', 'Users'],
+          t.rows.map((r) => [
+            ...r.values.map((v) => `<span title="${escapeHtml(v)}">${escapeHtml(v.length > 140 ? `${v.slice(0, 140)}…` : v)}</span>`),
+            fmt(r.events),
+            fmt(r.users),
+          ]),
+        )}</div></section>`;
+    })
+    .join('');
+  return `
+    <p class="chart-note dim">GA4 property ${escapeHtml(data.propertyId)} · ${escapeHtml(data.from)} → ${escapeHtml(data.to)} · cached 10 min · ${fmt(data.activeUsers)} active users</p>
+    <div class="kpi-row">${(data.totals || [])
+      .map((t) =>
+        kpiCard(
+          ERROR_EVENT_LABELS[t.event] || t.event,
+          fmt(t.users),
+          false,
+          `${t.usersPct == null ? '—' : `${t.usersPct}% of active users`} · ${fmt(t.events)} events`,
+        ),
+      )
+      .join('')}</div>
+    <div class="grid-2">
+      ${['app_error', 'api_error', 'stt_error', 'error_shown']
+        .map(
+          (e) => `<section class="panel"><h2>${ERROR_EVENT_LABELS[e]} per day</h2><div class="chart-wrap">${sparkline(series(e), colors[e])}</div></section>`,
+        )
+        .join('')}
+    </div>
+    ${topHtml}
+    <section class="panel"><h2>App errors by app version</h2>
+      <p class="chart-note dim">A fix shipped in a new build should drop here.</p>
+      ${table(
+        ['App version', 'Platform', 'Events', 'Users'],
+        (data.byVersion || []).map((v) => [escapeHtml(v.appVersion || '(not set)'), escapeHtml(v.platform), fmt(v.events), fmt(v.users)]),
+      )}
+    </section>
+    ${
+      missing.length
+        ? `<section class="panel"><h2>Not in GA reports yet</h2><p class="dim">Register these event params as <b>event-scoped custom dimensions</b> (GA → Admin → Custom definitions) to see them above: ${missing
+            .map((m) => `<code>${escapeHtml(m)}</code>`)
+            .join(', ')}. Data shows from the day they are registered.</p></section>`
+        : ''
+    }
+  `;
+}
+
+/** Onboarding v2/v3 screens in order (GA `onboarding_v2_step_viewed` → `step`). */
+const ONBOARDING_STEPS = [
+  ['landing', 'Landing'],
+  ['name', 'Name'],
+  ['about_you', 'About you'],
+  ['source', 'How did you find us'],
+  ['mic', 'Mic permission'],
+  ['path', 'Choose path'],
+  ['placement', 'Placement chat (Teacher Bee)', 'placement'],
+  ['placement_result', 'Placement result', 'placement'],
+  ['notify3_placement', 'Notification ask (after placement)', 'placement'],
+  ['ready', 'Ready'],
+];
+
+const ONBOARDING_BRANCHES = [
+  ['Choose path', [['path_placement', 'Take the level test'], ['path_basics', 'Start from basics']]],
+  ['About you', [['about_you_skipped', 'Skipped']]],
+  [
+    'Notification ask (v3)',
+    [
+      ['notify3_placement', 'Asked after placement'],
+      ['notify3_intro', 'Asked after hello chat (basics)'],
+      ['notify3_lesson', 'Asked after 1st lesson'],
+      ['notify3_lesson_again', 'Asked again (later day)'],
+      ['notify3_granted', 'Allowed'],
+      ['notify3_denied', 'Denied (system prompt)'],
+      ['notify3_later', 'Later'],
+      ['notify3_time_morning', 'Time: morning'],
+      ['notify3_time_noon', 'Time: noon'],
+      ['notify3_time_evening', 'Time: evening'],
+    ],
+  ],
+  [
+    'Notification ask (v2, older app versions)',
+    [
+      ['notify', 'Asked (time picker first)'],
+      ['notify_granted_morning', 'Allowed · morning'],
+      ['notify_granted_noon', 'Allowed · noon'],
+      ['notify_granted_evening', 'Allowed · evening'],
+      ['notify_denied', 'Denied (system prompt)'],
+      ['notify_later', 'Later'],
+    ],
+  ],
+];
+
+async function renderOnboardingFunnel() {
+  let ga;
+  let acq = null;
+  try {
+    [ga, acq] = await Promise.all([
+      apiGet('/admin/metrics/onboarding-funnel'),
+      apiGet('/admin/metrics/acquisition').catch(() => null),
+    ]);
+  } catch (err) {
+    const m = String(err.message || err);
+    return `<section class="panel"><h2>Onboarding funnel</h2><p class="empty">${
+      m.includes('404') ? 'Need API deploy (admin/metrics/onboarding-funnel)' : escapeHtml(m.slice(0, 200))
+    }</p></section>`;
+  }
+  if (ga.missingDimensions?.length) {
+    return `<section class="panel"><h2>Onboarding funnel</h2><p class="empty">Register the event param <code>step</code> as an <b>event-scoped custom dimension</b> in GA (Admin → Custom definitions). Data shows from the day it is registered.</p></section>`;
+  }
+  const users = Object.fromEntries((ga.steps || []).map((r) => [r.step, r.users]));
+  const plat = {};
+  for (const r of ga.byPlatform || []) {
+    (plat[r.step] ??= {})[r.platform] = (plat[r.step]?.[r.platform] || 0) + r.users;
+  }
+  const top = ga.firstOpen?.users || users.landing || 0;
+  const rows = [['first_open', 'App opened (first_open)'], ...ONBOARDING_STEPS];
+  const valueOf = (key) => (key === 'first_open' ? top : users[key] || 0);
+  const placementBase = users.path_placement || 0;
+  let prev = null;
+  const lines = rows.map(([key, label, branch]) => {
+    const n = valueOf(key);
+    // Placement steps only see learners who chose the level test.
+    const base = branch === 'placement' ? placementBase : prev;
+    const fromPrev = base ? Math.round((n / base) * 1000) / 10 : null;
+    const drop = base != null ? Math.max(0, base - n) : null;
+    if (!branch) prev = n; // branch steps do not move the main line
+    return { key, label, n, fromPrev, drop, branch, pctTop: top ? Math.round((n / top) * 1000) / 10 : null };
+  });
+  const biggest = lines
+    .filter((l) => l.drop != null && l.fromPrev != null && l.key !== 'first_open')
+    .sort((a, b) => a.fromPrev - b.fromPrev)
+    .slice(0, 3)
+    .map((l) => l.key);
+  const bar = (l) => {
+    const w = top ? Math.min(100, Math.round((l.n / top) * 100)) : 0;
+    const red = biggest.includes(l.key);
+    return `<div class="funnel-step">
+      <div>${l.branch ? '&nbsp;&nbsp;↳ ' : ''}${escapeHtml(l.label)}</div>
+      <div class="funnel-track"><div class="funnel-fill" style="width:${w}%;${red ? 'background:#E5534B' : ''}"></div></div>
+      <div><strong>${fmt(l.n)}</strong></div>
+    </div>`;
+  };
+  const p = (v) => (v == null ? '<span class="dim">—</span>' : `${v}%`);
+  const onboarded = acq?.funnel?.onboardingCompleted;
+  const branchTable = ONBOARDING_BRANCHES.map(
+    ([title, items]) => `<h3 style="margin-top:14px">${escapeHtml(title)}</h3>${table(
+      ['Choice', 'Users', 'iOS', 'Android'],
+      items.map(([key, label]) => [
+        escapeHtml(label),
+        fmt(users[key] || 0),
+        fmt(plat[key]?.ios || 0),
+        fmt(plat[key]?.android || 0),
+      ]),
+    )}`,
+  ).join('');
+  return `
+    <section class="panel">
+      <h2>Onboarding funnel</h2>
+      <p class="chart-note dim">GA <code>${escapeHtml(ga.event)}</code> by <code>step</code>, users who reached each screen ${escapeHtml(ga.from)} → ${escapeHtml(ga.to)}. Red = the 3 steps that lose the biggest share. Placement steps (↳) count only learners who chose the level test (${fmt(placementBase)}). GA counts can differ a little from the database.</p>
+      <div class="funnel">${lines.map(bar).join('')}</div>
+      ${table(
+        ['Step', 'Users', '% of opened', '% from previous', 'Lost', 'iOS', 'Android'],
+        lines.map((l) => [
+          `${l.branch ? '↳ ' : ''}${biggest.includes(l.key) ? `<b style="color:#C0392B">${escapeHtml(l.label)}</b>` : escapeHtml(l.label)}`,
+          fmt(l.n),
+          p(l.pctTop),
+          p(l.fromPrev),
+          l.drop == null ? '—' : fmt(l.drop),
+          fmt(l.key === 'first_open' ? ga.firstOpen?.byPlatform?.ios || 0 : plat[l.key]?.ios || 0),
+          fmt(l.key === 'first_open' ? ga.firstOpen?.byPlatform?.android || 0 : plat[l.key]?.android || 0),
+        ]),
+      )}
+      ${
+        onboarded != null
+          ? `<p class="chart-note dim">Database: <b>${fmt(acq.funnel.signedUp)}</b> signed up · <b>${fmt(onboarded)}</b> finished onboarding · <b>${fmt(acq.funnel.firstLessonCompleted)}</b> finished a first lesson (header filters apply).</p>`
+          : ''
+      }
+    </section>
+    <section class="panel">
+      <h2>Choices along the way</h2>
+      ${branchTable}
+    </section>`;
 }
 
 async function renderAcquisition() {
@@ -1798,6 +2152,7 @@ const AVATAR_LABELS = {
   ray: 'Ray',
   linda: 'Linda',
   captain_banana: 'Captain Banana',
+  frog_chick: 'Frog Chick (Live Talk)',
   unset: 'ยังไม่เลือก',
 };
 
@@ -1893,10 +2248,32 @@ async function renderVideos() {
   } catch (err) {
     return `<section class="panel"><h2>Videos</h2><p class="empty">Couldn’t load — needs the API deploy with /admin/clips/top (${escapeHtml(err.message || err)})</p></section>`;
   }
+  let dailyData = null;
+  try {
+    dailyData = await apiGet('/admin/clips/daily');
+  } catch (_) {
+    dailyData = null;
+  }
   const mode = VIDEO_MODES.some(([id]) => id === state.videosMode)
     ? state.videosMode
     : 'all';
   const clips = data.clips || [];
+  const daily = dailyData?.daily || [];
+  const dayValue = (d, key) => {
+    if (mode === 'all') return d[key] || 0;
+    return d.byMode?.[mode]?.[key] || 0;
+  };
+  const dailyPlays = daily.map((d) => ({ day: d.day, value: dayValue(d, 'plays') }));
+  const dailyDone = daily.map((d) => ({ day: d.day, value: dayValue(d, 'completed') }));
+  const dailyPlayers = daily.map((d) => ({
+    day: d.day,
+    value: mode === 'all' ? d.players || 0 : d.byMode?.[mode]?.players || 0,
+  }));
+  const modeTrend = (m, color) =>
+    sparkline(
+      daily.map((d) => ({ day: d.day, value: d.byMode?.[m]?.plays || 0 })),
+      color,
+    );
   const statOf = (c) =>
     mode === 'all'
       ? {
@@ -1949,6 +2326,37 @@ async function renderVideos() {
           pct(s.completed, s.plays),
         ];
   });
+  const trendNote = dailyData
+    ? `<p class="chart-note dim">Bangkok days in the selected range. Plays = mode opened on a clip page. Finished = Watch past the last line · Dictation / Shadowing reached the summary. Players = unique users that day${mode === 'all' ? '' : ' in this mode'}.</p>`
+    : `<p class="empty">Daily trend needs API deploy with <code>/admin/clips/daily</code>.</p>`;
+  const trendCharts = dailyData
+    ? `<div class="grid-2">
+        <section class="panel">
+          <h2>Daily plays · ${VIDEO_MODES.find(([id]) => id === mode)[1]}</h2>
+          ${sparkline(dailyPlays)}
+        </section>
+        <section class="panel">
+          <h2>Daily finished</h2>
+          ${sparkline(dailyDone, '#3ddc84')}
+        </section>
+      </div>
+      <div class="grid-2">
+        <section class="panel">
+          <h2>Daily players</h2>
+          ${sparkline(dailyPlayers, '#91CBFA')}
+        </section>
+        <section class="panel">
+          <h2>Daily plays by mode</h2>
+          ${mode === 'all'
+            ? `<div class="stack" style="gap:12px">
+                <div><span class="dim">Watch</span>${modeTrend('watch', '#d4a017')}</div>
+                <div><span class="dim">Dictation</span>${modeTrend('dictation', '#91CBFA')}</div>
+                <div><span class="dim">Shadowing</span>${modeTrend('shadowing', '#3ddc84')}</div>
+              </div>`
+            : sparkline(dailyPlays)}
+        </section>
+      </div>`
+    : '';
   return `
     ${seg}
     <div class="kpi-row">
@@ -1956,6 +2364,8 @@ async function renderVideos() {
       ${kpiCard('Plays', fmt(plays), null)}
       ${kpiCard('Played to the end', fmt(completed), null, pct(completed, plays))}
     </div>
+    ${trendNote}
+    ${trendCharts}
     <section class="panel">
       <h2>Most played clips · ${VIDEO_MODES.find(([id]) => id === mode)[1]}</h2>
       <p class="chart-note dim">Plays = mode opened on a clip page (one per visit; locked practice counts once unlocked). Finished = Watch played past the last line · Dictation / Shadowing reached the summary. Data starts from the API deploy with ClipSession.</p>
@@ -1975,7 +2385,28 @@ async function renderRetention() {
   } catch (_) {
     videoRows = [];
   }
-  const mix = [...(r.sessionMix || []), ...videoRows];
+  // Pronunciation nodes are lesson (training) sessions: split them out
+  // (separate endpoint; the plain list stays until the API is deployed).
+  let extraRows = [];
+  try {
+    const x = await apiGet('/admin/metrics/session-mix-extra');
+    extraRows = x.rows || [];
+  } catch (_) {
+    extraRows = [];
+  }
+  const extraTypes = new Set(extraRows.map((row) => row.sessionType));
+  // Tap Mode vs speaking (separate endpoint; hidden until the API is deployed).
+  let answerModes = null;
+  try {
+    answerModes = await apiGet('/admin/metrics/answer-modes');
+  } catch (_) {
+    answerModes = null;
+  }
+  const mix = [
+    ...(r.sessionMix || []).filter((row) => !extraTypes.has(row.sessionType)),
+    ...extraRows,
+    ...videoRows,
+  ].sort((a, b) => (b.count || 0) - (a.count || 0));
   return `
     <div class="kpi-row">
       ${kpiCard('Active learners (7d)', fmt(r.activeLearners7d), null)}
@@ -2005,11 +2436,15 @@ async function renderRetention() {
     </div>
     <section class="panel">
       <h2>Session volume by type</h2>
-      <p class="chart-note dim">Lessons/missions/free talk = UserSession. Daily Speak = reward claims. Say It / Explain It = banana starts. Emoji Speak / Word Cards = play pings (free hub included; older data may only show charged foundation starts). Videos = one per mode opened on a clip page (watch / dictation / shadowing; locked practice counts only once unlocked). Players = unique users in the selected range.</p>
+      <p class="chart-note dim">Lessons/missions/free talk = UserSession. Daily Speak = reward claims. Say It / Explain It = banana starts. Emoji Speak / Word Cards / Listen Up = play pings (free hub or path replay included; older Listen Up data may only show charged starts as listen_drill). Videos = one per mode opened on a clip page (watch / dictation / shadowing; locked practice counts only once unlocked). Players = unique users in the selected range.</p>
       ${table(
         ['Type', 'Sessions', 'Players', 'Source'],
         mix.map((s) => [
-          s.sessionType,
+          s.sessionType === 'listen_drill'
+            ? 'Listen Up'
+            : s.sessionType === 'listen_up'
+              ? 'Listen Up (clip)'
+              : s.sessionType,
           fmt(s.count),
           fmt(s.users ?? 0),
           s.source === 'clip_session'
@@ -2018,14 +2453,74 @@ async function renderRetention() {
             ? s.sessionType === 'daily_speak'
               ? 'daily reward'
               : s.sessionType === 'emoji_speak' ||
-                  s.sessionType === 'word_cards'
+                  s.sessionType === 'word_cards' ||
+                  s.sessionType === 'listen_drill'
                 ? 'play ping'
                 : 'minigame start'
             : 'session',
         ]),
       )}
     </section>
+    ${answerModesHtml(answerModes)}
   `;
+}
+
+const ANSWER_KIND_LABELS = {
+  all: 'All',
+  lesson: 'Lesson',
+  say_it: 'Say It',
+  new_words: 'New Words',
+  word_cards: 'Word Cards',
+  see_and_say: 'See & Say',
+  in_on_at: 'in · on · at',
+};
+
+function answerModeCell(m) {
+  if (!m || !m.answers) return '—';
+  const pct = m.correctPct == null ? '' : ` · ${m.correctPct}% ✓`;
+  return `${fmt(m.answers)} <span class="dim">(${fmt(m.users)} คน${pct})</span>`;
+}
+
+/** Retention: answers spoken vs tapped (Tap Mode), totals then per day. */
+function answerModesHtml(data) {
+  if (!data) {
+    return `<section class="panel"><h2>Speak vs Tap</h2><p class="empty">Need API deploy (answer-modes)</p></section>`;
+  }
+  const kinds = ['lesson', 'say_it', 'new_words', 'word_cards', 'see_and_say', 'in_on_at'];
+  const totals = table(
+    ['Node', 'Speak', 'Tap', 'Tap share'],
+    (data.totals || []).map((t) => [
+      ANSWER_KIND_LABELS[t.kind] || t.kind,
+      answerModeCell(t.speak),
+      answerModeCell(t.tap),
+      t.tapSharePct == null ? '—' : `${t.tapSharePct}%`,
+    ]),
+  );
+  const daily = table(
+    ['Day', 'Speak', 'Tap', 'Tap share', ...kinds.map((k) => `${ANSWER_KIND_LABELS[k]} tap / speak`)],
+    (data.days || []).map((d) => {
+      const by = Object.fromEntries((d.kinds || []).map((k) => [k.kind, k]));
+      const all = by.all || {};
+      return [
+        d.day,
+        answerModeCell(all.speak),
+        answerModeCell(all.tap),
+        all.tapSharePct == null ? '—' : `${all.tapSharePct}%`,
+        ...kinds.map((k) => {
+          const row = by[k];
+          if (!row) return '—';
+          return `${fmt(row.tap?.answers || 0)} / ${fmt(row.speak?.answers || 0)}`;
+        }),
+      ];
+    }),
+  );
+  return `<section class="panel">
+    <h2>Speak vs Tap</h2>
+    <p class="chart-note dim">ทุกคำตอบใน Lesson · Say It · New Words · Word Cards · See &amp; Say นับว่า "พูด" หรือ "แตะคำ" (Tap Mode, ปุ่ม ไม่สะดวกพูด) · ตัวเลข = ครั้งที่ตอบ (คน · % ตอบถูก) · Tap share = แตะ ÷ ทั้งหมด · วันตาม UTC</p>
+    ${totals}
+    <h3 style="margin-top:16px">รายวัน</h3>
+    ${daily}
+  </section>`;
 }
 
 async function renderContent() {
@@ -2444,7 +2939,7 @@ function userLabelCell(u) {
   return `${name}${sub ? `<div class="cell-id">${sub}</div>` : ''}`;
 }
 
-const AVATAR_IDS = new Set(['bogy', 'nana', 'sunny', 'zig', 'bloo', 'kenji', 'sky', 'ray', 'linda', 'captain_banana']);
+const AVATAR_IDS = new Set(['bogy', 'nana', 'sunny', 'zig', 'bloo', 'kenji', 'sky', 'ray', 'linda', 'captain_banana', 'frog_chick']);
 const GENDER_LABELS = { female: 'Female', male: 'Male', prefer_not_say: 'Not say' };
 const AGE_LABELS = { under_18: '<18', '18_24': '18–24', '25_34': '25–34', '35_44': '35–44', '45_plus': '45+' };
 
@@ -2726,6 +3221,7 @@ async function renderLiveTalk() {
         <td>${escapeHtml(start)}</td>
         <td>${escapeHtml(s.title)} <span class="dim">${fmt(s.durationMin)} นาที</span></td>
         <td>${escapeHtml(s.host.displayName)} <span class="dim">${escapeHtml(s.host.email || '')}</span></td>
+        <td>${s.interested == null ? '—' : fmt(s.interested)}</td>
       </tr>`;
     })
     .join('');
@@ -2790,7 +3286,7 @@ async function renderLiveTalk() {
         ${
           sessionRows
             ? `<div class="table-wrap"><table class="table">
-          <thead><tr><th>When (Bangkok)</th><th>Session</th><th>Host</th></tr></thead>
+          <thead><tr><th>When (Bangkok)</th><th>Session</th><th>Host</th><th>สนใจ</th></tr></thead>
           <tbody>${sessionRows}</tbody>
         </table></div>`
             : '<p class="muted">ยังไม่มีรอบจองใน 14 วันข้างหน้า</p>'
@@ -3538,7 +4034,7 @@ function ledgerStatusLabel(row) {
 
 async function renderLedger() {
   const q = state.ledgerQuery;
-  const [allPurchases, searchData, selected] = await Promise.all([
+  const [allPurchases, searchData, selected, avatarCatalog] = await Promise.all([
     apiSend('/admin/ledger/purchases'),
     q.length >= 2
       ? apiSend('/admin/ledger/users', { search: { q } })
@@ -3546,9 +4042,11 @@ async function renderLedger() {
     state.ledgerUserId
       ? apiSend(`/admin/ledger/users/${state.ledgerUserId}`)
       : Promise.resolve(null),
+    apiSend('/admin/users/avatars').catch(() => ({ avatars: [] })),
   ]);
   const results = searchData.users || [];
   const purchases = allPurchases.purchases || [];
+  const grantAvatars = (avatarCatalog.avatars || []).filter((a) => a.grantOnly);
 
   const allRows = purchases.length
     ? `<div class="table-scroll table-scroll-tall"><table class="data">
@@ -3610,7 +4108,7 @@ async function renderLedger() {
       : '';
 
   const detail = selected
-    ? renderLedgerDetail(selected)
+    ? renderLedgerDetail(selected, grantAvatars)
     : '<section class="panel"><h2>Credit a user</h2><p class="empty">Search or click a purchase row to open history and credit bananas.</p></section>';
 
   return `
@@ -3631,7 +4129,7 @@ async function renderLedger() {
   `;
 }
 
-function renderLedgerDetail(data) {
+function renderLedgerDetail(data, grantAvatars = []) {
   const u = data.user;
   const txRows = (data.transactions || []).map((row) => [
     fmtWhen(row.createdAt),
@@ -3654,6 +4152,20 @@ function renderLedgerDetail(data) {
     escapeHtml(row.storeTransactionId),
     escapeHtml(row.error || '—'),
   ]);
+  const unlocked = Array.isArray(u.unlockedAvatarIds) ? u.unlockedAvatarIds : [];
+  const unlockedNote = unlocked.length
+    ? unlocked.map((id) => escapeHtml(avatarLabel(id))).join(', ')
+    : '—';
+  const wearing = u.avatarId ? escapeHtml(avatarLabel(u.avatarId)) : '—';
+  const avatarOptions = (grantAvatars.length
+    ? grantAvatars
+    : [{ id: 'frog_chick', label: 'Frog Chick (Live Talk)' }]
+  )
+    .map((a) => {
+      const owned = unlocked.includes(a.id) ? ' ✓ owned' : '';
+      return `<option value="${escapeHtml(a.id)}">${escapeHtml(a.label || a.id)}${owned}</option>`;
+    })
+    .join('');
 
   return `
     <div class="kpi-row">
@@ -3688,6 +4200,24 @@ function renderLedgerDetail(data) {
           <button type="submit" class="btn primary inline">Credit bananas</button>
         </form>
         <p class="chart-note dim">Empty transaction id → <code>admin_credit</code> on saved bananas. With an id → same path as a verified IAP claim.</p>
+        <h2 style="margin-top:20px">Assign avatar</h2>
+        <p class="chart-note">Wearing <strong>${wearing}</strong> · unlocked: ${unlockedNote}</p>
+        <form id="ledger-grant-avatar-form" class="ledger-form" data-user-id="${escapeHtml(u.id)}">
+          <label class="field field-wide">
+            <span>Avatar</span>
+            <select name="avatarId">${avatarOptions}</select>
+          </label>
+          <label class="field field-wide">
+            <span>Note</span>
+            <input type="text" name="note" required minlength="3" placeholder="Joined Live Talk 23 Nov" />
+          </label>
+          <label class="field field-wide" style="flex-direction:row;align-items:center;gap:8px">
+            <input type="checkbox" name="wear" checked />
+            <span>Wear immediately</span>
+          </label>
+          <button type="submit" class="btn primary inline">Grant avatar</button>
+        </form>
+        <p class="chart-note dim">Unlocks without spending seeds. Grant-only avatars stay hidden in the shop until granted.</p>
       </section>
       <section class="panel">
         <h2>IAP records</h2>
@@ -3733,6 +4263,30 @@ async function submitLedgerCredit(form) {
     loadPage();
   } catch (err) {
     window.alert(err.message || 'Credit failed');
+    els.status.textContent = '';
+  }
+}
+
+async function submitLedgerGrantAvatar(form) {
+  const userId = form.dataset.userId;
+  const avatarId = form.avatarId.value;
+  const note = form.note.value.trim();
+  const wear = !!form.wear.checked;
+  const label = avatarLabel(avatarId);
+  if (!window.confirm(`Grant ${label} to this user${wear ? ' and wear it' : ''}?`)) return;
+
+  els.status.textContent = 'Granting avatar…';
+  try {
+    const result = await apiSend(`/admin/users/${encodeURIComponent(userId)}/avatars`, {
+      method: 'POST',
+      body: { avatarId, wear, note },
+    });
+    const extra = result.alreadyUnlocked ? ' (already owned)' : '';
+    window.alert(`Granted ${avatarLabel(result.grantedAvatarId)}${extra}. Wearing ${avatarLabel(result.avatarId) || '—'}.`);
+    state.cache.clear();
+    loadPage();
+  } catch (err) {
+    window.alert(err.message || 'Grant failed');
     els.status.textContent = '';
   }
 }
@@ -4149,3 +4703,250 @@ els.page.addEventListener('click', (e) => {
   );
 });
 
+/** Admin → A/B Tests: signup-day banana bonus (A = Day 0 +2, B = Day 0–2 schedule). */
+const COHORT_DIMS = [
+  ['placement', 'Placement band'],
+  ['day0Sessions', 'Activities on signup day'],
+  ['day0Mission', 'Daily mission on signup day'],
+  ['reminder', 'Reminder'],
+  ['signedIn', 'Account'],
+  ['selfLevel', 'Self-reported level'],
+  ['age', 'Age'],
+  ['gender', 'Gender'],
+  ['source', 'Acquisition source'],
+  ['platform', 'Platform'],
+  ['teaching', 'Teaching language'],
+];
+
+async function renderCohorts() {
+  const tier = state.cohortTier || 'all';
+  let d;
+  try {
+    d = await apiGet('/admin/metrics/cohort-segments', { tier });
+  } catch (err) {
+    const m = String(err.message || err);
+    return `<section class="panel"><h2>Cohorts</h2><p class="empty">${
+      m.includes('404') ? 'Need API deploy (admin/metrics/cohort-segments)' : escapeHtml(m.slice(0, 200))
+    }</p></section>`;
+  }
+  const o = d.overall;
+  const keys = ['d1', 'd2', 'd3', 'd7', 'dropAfterD1', 'comeback'];
+  // Higher is better except drop-off.
+  const cell = (r, k) => {
+    const v = r[k];
+    if (v == null) return '<span class="dim">—</span>';
+    const base = o[k];
+    let style = '';
+    if (base != null && r !== o) {
+      const diff = v - base;
+      const good = k === 'dropAfterD1' ? diff <= -5 : diff >= 5;
+      const bad = k === 'dropAfterD1' ? diff >= 5 : diff <= -5;
+      if (good) style = 'background:#E3F6E8;color:#17663A;font-weight:700';
+      else if (bad) style = 'background:#FDE7E7;color:#A1281F;font-weight:700';
+    }
+    return `<span style="${style};padding:2px 6px;border-radius:6px">${v}%</span>`;
+  };
+  const head = ['Group', 'Users', 'Paid', 'D1', 'D2', 'D3', 'D7', 'Drop after D1', 'Comeback D3–7', 'Activities day 0', 'Activities D0–7', '🍌 used day 0', '🍌 ran out day 0'];
+  const banana = (r) => [
+    r.bananas0 == null ? '<span class="dim">—</span>' : String(r.bananas0),
+    r.outOfBananas0 == null ? '<span class="dim">—</span>' : `${r.outOfBananas0}%`,
+  ];
+  const line = (label, r) => [
+    label,
+    fmt(r.n),
+    r.paid ? `${fmt(r.paid)} <span class="dim">(${r.paidPct}%)</span>` : '<span class="dim">0</span>',
+    ...keys.map((k) => cell(r, k)),
+    r.acts0 == null ? '<span class="dim">—</span>' : String(r.acts0),
+    r.acts7 == null ? '<span class="dim">—</span>' : String(r.acts7),
+    ...banana(r),
+  ];
+  const chip = (v, label) =>
+    `<button type="button" class="chip${tier === v ? ' active' : ''}" data-cohort-tier="${v}">${label}</button>`;
+  // Biggest gaps vs overall → quick read of who drops and who comes back.
+  const flags = [];
+  for (const [dim, title] of COHORT_DIMS) {
+    for (const r of d.segments[dim] || []) {
+      if (r.d1 != null && o.d1 != null && Math.abs(r.d1 - o.d1) >= 8) {
+        flags.push({ gap: Math.abs(r.d1 - o.d1), text: `${title} = <b>${escapeHtml(r.value)}</b>: D1 ${r.d1}% (${r.d1 > o.d1 ? '+' : ''}${(r.d1 - o.d1).toFixed(1)} pts, n=${fmt(r.n)})` });
+      }
+      if (r.comeback != null && o.comeback != null && r.comeback - o.comeback >= 5) {
+        flags.push({ gap: r.comeback - o.comeback, text: `${title} = <b>${escapeHtml(r.value)}</b>: comeback ${r.comeback}% vs ${o.comeback}%` });
+      }
+    }
+  }
+  flags.sort((a, b) => b.gap - a.gap);
+  return `
+    <section class="panel">
+      <h2>Cohorts · first week</h2>
+      <p class="chart-note dim">New users who finished onboarding, signup day ${escapeHtml(d.from)} → ${escapeHtml(d.to)} (Bangkok). Active = any learning activity (lesson, path mini-game, clip, event, Live Talk) on that calendar day; a day counts only once it is over.
+        <b>Drop after D1</b> = came back on D1 but not D2 or D3. <b>Comeback</b> = away on D1 and D2, back on any day 3–7. Green/red = ±5 pts vs overall. Groups under ${fmt(d.minN)} users are hidden. Activities = average lessons, mini-games, clips, events and Live Talk joins per user (D0–7: users whose day 7 is over). 🍌 = bananas spent on signup day, and share who ended that day with 0 bananas.</p>
+      <div class="presets" style="margin:8px 0 12px">${chip('all', 'All')}${chip('paid', 'Paid')}${chip('free', 'Free')}</div>
+      ${table(head, [line('<b>Overall</b>', o)])}
+    </section>
+    <section class="panel">
+      <h2>Paid vs free</h2>
+      <p class="chart-note dim">Paid = a non-sandbox store or presale subscription at any time.</p>
+      ${table(head, (d.paidVsFree || []).map((r) => line(escapeHtml(r.value), r)))}
+    </section>
+    ${flags.length ? `<section class="panel"><h2>Stand-out groups</h2><ul>${flags.slice(0, 10).map((f) => `<li>${f.text}</li>`).join('')}</ul></section>` : ''}
+    ${COHORT_DIMS.map(([dim, title]) => `
+      <section class="panel">
+        <h2>${escapeHtml(title)}</h2>
+        ${table(head, (d.segments[dim] || []).map((r) => line(escapeHtml(r.value), r)))}
+      </section>`).join('')}`;
+}
+
+async function renderAbTests() {
+  const [paywall, notify, banana] = await Promise.all([
+    renderPaywallAb(),
+    renderNotifyAskAb(),
+    renderBananaAb(),
+  ]);
+  return paywall + notify + banana;
+}
+
+async function renderNotifyAskAb() {
+  let d;
+  try {
+    d = await apiGet('/admin/metrics/ab/notify-ask');
+  } catch (err) {
+    const m = String(err.message || err);
+    return `<section class="panel"><h2>Notification ask timing</h2><p class="empty">${
+      m.includes('404') ? 'Need API deploy (admin/metrics/ab/notify-ask)' : escapeHtml(m.slice(0, 200))
+    }</p></section>`;
+  }
+  const cell = (m) => (m ? `${m.pct == null ? '—' : `${m.pct}%`} <span class="dim">(${fmt(m.x)}/${fmt(m.n)})</span>` : '—');
+  const lift = (m) => (m?.a?.pct != null && m?.b?.pct != null ? `${(m.b.pct - m.a.pct > 0 ? '+' : '')}${(m.b.pct - m.a.pct).toFixed(1)} pts` : '—');
+  const verdict = (m) => {
+    if (m?.pValue == null) return '<span class="dim">not enough data</span>';
+    if (m.pValue < 0.05) return `<b>significant</b> <span class="dim">p=${m.pValue}</span>`;
+    return `<span class="dim">no clear difference · p=${m.pValue}</span>`;
+  };
+  const a = d.users.A || 0;
+  const b = d.users.B || 0;
+  const progress = Math.min(100, Math.round((Math.min(a, b) / (d.targetPerArm || 1)) * 100));
+  return `
+    <section class="panel">
+      <h2>${escapeHtml(d.title)} <span class="dim" style="font-size:13px">${escapeHtml(d.experiment)}</span></h2>
+      <p class="chart-note dim">Status: <b>${d.enabled ? 'running' : 'stopped (everyone: after placement)'}</b> · new users from ${escapeHtml(new Date(d.start).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok' }))} split 50/50 · same v3 screen, max 2 asks (2nd after a Lesson on a later day) · granted = push token saved within 3 days of signup</p>
+      <div class="kpi-row">
+        ${kpiCard('A · after placement', fmt(a), false, escapeHtml(d.arms.A))}
+        ${kpiCard('B · after 1st lesson', fmt(b), false, escapeHtml(d.arms.B))}
+        ${kpiCard('Sample progress', `${progress}%`, false, `target ~${fmt(d.targetPerArm)} users per arm (detects ±10 pts)`)}
+      </div>
+      ${table(
+        ['Metric', 'A · after placement', 'B · after 1st lesson', 'B − A', 'Verdict'],
+        [
+          ['Notifications allowed ≤ 3 days', d.metrics.granted3d],
+          ['D1 retention', d.metrics.d1],
+          ['D3 retention', d.metrics.d3],
+        ].map(([label, m]) => [label, cell(m?.a), cell(m?.b), lift(m), verdict(m)]),
+      )}
+      <p class="chart-note dim">Allowed ever (any time): A ${fmt(d.grantedEver.A)} · B ${fmt(d.grantedEver.B)}</p>
+    </section>`;
+}
+
+async function renderPaywallAb() {
+  let d;
+  try {
+    d = await apiGet('/admin/metrics/ab/paywall');
+  } catch (err) {
+    const m = String(err.message || err);
+    return `<section class="panel"><h2>Paywall default plan</h2><p class="empty">${
+      m.includes('404') ? 'Need API deploy (admin/metrics/ab/paywall)' : escapeHtml(m.slice(0, 200))
+    }</p></section>`;
+  }
+  const keys = ['A', 'B', 'C'];
+  const money = (v) => (v == null ? '—' : `฿${fmt(v)}`);
+  const products = (r) =>
+    Object.entries(r.byProduct || {})
+      .map(([k, v]) => `${escapeHtml(k)} ×${v}`)
+      .join(', ') || '<span class="dim">—</span>';
+  const p = (v) => (v == null ? '<span class="dim">—</span>' : v < 0.05 ? `<b>${v}</b>` : `<span class="dim">${v}</span>`);
+  const rows = keys.map((k) => {
+    const r = d.results[k] || {};
+    return [
+      `<b>${k}</b> · ${escapeHtml(d.arms[k] || '')}`,
+      fmt(r.users || 0),
+      fmt(r.buyers || 0),
+      r.conversion == null ? '—' : `${r.conversion}%`,
+      money(r.revenueThb),
+      r.revenuePerUser == null ? '—' : `฿${r.revenuePerUser}`,
+      products(r),
+      p(r.pValueVsA),
+    ];
+  });
+  const segTable = (dim, title) => {
+    const list = (d.segments?.[dim] || []).filter((s) => keys.reduce((n, k) => n + (s.arms[k]?.users || 0), 0) >= 10);
+    if (!list.length) return '';
+    return `<h3 style="margin-top:16px">${title}</h3>${table(
+      ['Group', ...keys.map((k) => `${k} buyers / users`), ...keys.map((k) => `${k} ฿/user`)],
+      list.map((s) => [
+        escapeHtml(s.value),
+        ...keys.map((k) => (s.arms[k] ? `${fmt(s.arms[k].buyers)} / ${fmt(s.arms[k].users)}` : '—')),
+        ...keys.map((k) => (s.arms[k]?.revenuePerUser == null ? '—' : `฿${s.arms[k].revenuePerUser}`)),
+      ]),
+    )}`;
+  };
+  return `
+    <section class="panel">
+      <h2>${escapeHtml(d.title)} <span class="dim" style="font-size:13px">${escapeHtml(d.experiment)}</span></h2>
+      <p class="chart-note dim">Status: <b>${d.enabled ? 'running' : 'stopped (app preselects Pro yearly)'}</b> · from ${escapeHtml(new Date(d.start).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok' }))} · users who opened the plans page are split 1/3 by the plan it preselects (all plans stay visible) · buyer = real store subscription after first exposure · checkout rate per arm: GA <code>membership_purchase_started</code> by <code>paywall_arm</code></p>
+      ${table(['Arm', 'Users', 'Buyers', 'Conversion', 'Revenue', '฿ / user', 'Products bought', 'p vs A'], rows)}
+      ${segTable('age', 'By age')}
+      ${segTable('band', 'By placement band')}
+      ${segTable('platform', 'By platform')}
+    </section>`;
+}
+
+async function renderBananaAb() {
+  let d;
+  try {
+    d = await apiGet('/admin/metrics/ab/banana-bonus');
+  } catch (err) {
+    const m = String(err.message || err);
+    return `<section class="panel"><h2>A/B Tests</h2><p class="empty">${
+      m.includes('404') ? 'Need API deploy (admin/metrics/ab/banana-bonus)' : escapeHtml(m.slice(0, 200))
+    }</p></section>`;
+  }
+  const n = (v, digits = 1) => (v == null ? '—' : Number(v).toFixed(digits));
+  const cell = (m) => (m ? `${m.pct == null ? '—' : `${m.pct}%`} <span class="dim">(${fmt(m.x)}/${fmt(m.n)})</span>` : '—');
+  const lift = (m) => (m?.a?.pct != null && m?.b?.pct != null ? `${(m.b.pct - m.a.pct > 0 ? '+' : '')}${(m.b.pct - m.a.pct).toFixed(1)} pts` : '—');
+  const verdict = (m) => {
+    if (m?.pValue == null) return '<span class="dim">not enough data</span>';
+    if (m.pValue < 0.05) return `<b>significant</b> <span class="dim">p=${m.pValue}</span>`;
+    return `<span class="dim">no clear difference · p=${m.pValue}</span>`;
+  };
+  const rows = [
+    ['D1 retention', d.metrics.d1],
+    ['D3 retention', d.metrics.d3],
+    ['D7 retention', d.metrics.d7],
+    ['Subscribed within 7 days', d.metrics.subscribed7d],
+  ];
+  const a = d.users.A || 0;
+  const b = d.users.B || 0;
+  const progress = Math.min(100, Math.round((Math.min(a, b) / (d.targetPerArm || 1)) * 100));
+  return `
+    <section class="panel">
+      <h2>${escapeHtml(d.title)} <span class="dim" style="font-size:13px">${escapeHtml(d.experiment)}</span></h2>
+      <p class="chart-note dim">Status: <b>${d.enabled ? 'running' : 'stopped (no new users join)'}</b> · new users from ${escapeHtml(new Date(d.start).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok' }))} are split 50/50 · retention = a learning session on that day (Bangkok), counted once the day is over</p>
+      <div class="kpi-row">
+        ${kpiCard('A · control', fmt(a), false, escapeHtml(d.arms.A))}
+        ${kpiCard('B · bonus', fmt(b), false, escapeHtml(d.arms.B))}
+        ${kpiCard('Sample progress', `${progress}%`, false, `target ~${fmt(d.targetPerArm)} users per arm (detects ±8 pts on D1)`)}
+      </div>
+    </section>
+    <section class="panel">
+      <h2>Results</h2>
+      ${table(
+        ['Metric', 'A · no bonus', 'B · bonus', 'B − A', 'Verdict'],
+        [
+          ...rows.map(([label, m]) => [label, cell(m.a), cell(m.b), lift(m), verdict(m)]),
+          ['Sessions on day 0 (avg)', n(d.day0Sessions.A), n(d.day0Sessions.B), '—', ''],
+          ['Bananas spent on day 0 (avg)', n(d.day0BananasSpent.A), n(d.day0BananasSpent.B), '—', ''],
+        ],
+      )}
+      <p class="dim">Decide on D1 / D3 once both arms reach the target. Subscriptions are too few (~1–2%) to call from this test — read them as a direction only. To stop: set <code>BANANA_BONUS_AB=off</code> on the API (users already in a group keep it).</p>
+    </section>
+  `;
+}

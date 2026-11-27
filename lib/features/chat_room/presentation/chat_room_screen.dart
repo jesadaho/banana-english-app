@@ -21,10 +21,12 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/banana_bounce_loading.dart';
 import '../../../domain/simulation_display.dart';
 import '../../learn/domain/around_town_progress.dart';
-import '../../learn/domain/foundation_path.dart' show markLearnPathNodeCompleted;
+import '../../learn/domain/foundation_path.dart'
+    show isFoundationPathContentId, markLearnPathNodeCompleted;
 import '../../learn/domain/learn_chapters.dart';
 import '../../learn/domain/lesson_briefings.dart';
 import '../../learn/domain/lesson_teaching_language.dart';
+
 import '../../learn/learn_navigation.dart';
 import '../../learn/presentation/lesson_leave_sheet.dart';
 import '../../settings/domain/rate_app.dart';
@@ -48,6 +50,9 @@ import 'widgets/placement_question_progress_bar.dart';
 import 'widgets/scenario_goal_chips_row.dart';
 import 'widgets/roleplay_intro_scaffold.dart';
 import 'widgets/savior_buttons.dart';
+import '../../tap_mode/lesson_tap_panel.dart';
+import '../../tap_mode/tap_mode.dart';
+import '../../onboarding_v2/presentation/ov2_flow_screens.dart' show Ov2NotifyScreen;
 
 class ChatRoomScreen extends ConsumerStatefulWidget {
   const ChatRoomScreen({
@@ -57,7 +62,12 @@ class ChatRoomScreen extends ConsumerStatefulWidget {
     this.fromOnboarding = false,
     this.fromGrowth = false,
     this.fromDebug = false,
+    this.introForOnboardingV2 = false,
   });
+
+  /// Intro chat opened from onboarding v2 (basics path): no intro result
+  /// page and no onboarding completion here — the v2 flow finishes it.
+  final bool introForOnboardingV2;
 
   final String topicId;
   final String launchKey;
@@ -71,6 +81,13 @@ class ChatRoomScreen extends ConsumerStatefulWidget {
 
 class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
   bool _navigatedToReport = false;
+
+  /// Debug preview of onboarding (basics → hello chat): the server renames
+  /// the user from the spoken name when the intro ends; put this one back.
+  String? _previewOriginalName;
+
+  /// Tap Mode for this lesson only (every node starts spoken).
+  bool _lessonTapOn = false;
   String? _lastShownError;
   String? _lastShownTtsError;
   ScaffoldMessengerState? _scaffoldMessenger;
@@ -81,13 +98,21 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
       isLessonChatKey(widget.topicId) ||
       isScenarioChatKey(widget.topicId);
 
-  void _stopChatBgm() {
-    unawaited(ref.read(freeTalkBgmServiceProvider).stop());
-  }
+  /// Read once while mounted: dispose() and late listener callbacks used
+  /// `ref.read` after the widget was gone ("Cannot use ref after the widget
+  /// was disposed" — the top app_error in GA). The provider is kept alive.
+  late final _bgm = ref.read(freeTalkBgmServiceProvider);
+
+  Future<void> _stopChatBgm() => _bgm.stop();
 
   @override
   void initState() {
     super.initState();
+    _bgm; // ignore: unnecessary_statements
+    if (widget.introForOnboardingV2 && ref.read(onboardingV2Provider).preview) {
+      _previewOriginalName =
+          ref.read(userProfileProvider).valueOrNull?.displayName;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       ref.read(chatRoomProvider(widget.topicId).notifier).startSession(
@@ -112,7 +137,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
   @override
   void dispose() {
     if (_usesChatBgm) {
-      _stopChatBgm();
+      unawaited(_stopChatBgm());
     }
     _scaffoldMessenger?.hideCurrentSnackBar();
     super.dispose();
@@ -127,7 +152,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
       ref.listen(
         chatRoomProvider(widget.topicId).select((s) => s.characterState),
         (previous, next) {
-          ref.read(freeTalkBgmServiceProvider).updateForCharacterState(next);
+          _bgm.updateForCharacterState(next);
         },
       );
       ref.listen(
@@ -138,12 +163,12 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
               s.simulationSessionComplete,
         ),
         (previous, ending) {
-          if (ending) _stopChatBgm();
+          if (ending) unawaited(_stopChatBgm());
         },
       );
       ref.listen<bool>(lessonBgmEnabledProvider, (previous, enabled) {
         if (!enabled) {
-          _stopChatBgm();
+          unawaited(_stopChatBgm());
           return;
         }
         final chat = ref.read(chatRoomProvider(widget.topicId));
@@ -153,7 +178,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
           return;
         }
         unawaited(() async {
-          final bgm = ref.read(freeTalkBgmServiceProvider);
+          final bgm = _bgm;
           await bgm.start();
           if (!mounted) return;
           bgm.updateForCharacterState(
@@ -181,7 +206,10 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
       isLesson: isLesson,
       isScenario: isScenario,
     );
+    final lessonIdForTeacher = lessonIdFromChatKey(widget.topicId) ?? '';
+    // Foundation A1 stays Teacher B (scripted + TTS bank), even in English teaching.
     final isEnglishTeaching = isLesson &&
+        !isFoundationPathContentId(lessonIdForTeacher) &&
         ref.watch(lessonTeachingLanguageProvider) ==
             LessonTeachingLanguage.english;
     final englishTeacher = ref.watch(englishTalkingTeacherProvider);
@@ -202,6 +230,31 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
     final isPronunciationLesson = LessonBriefings.isPronunciationLessonId(
       lessonIdFromChatKey(widget.topicId) ?? '',
     );
+    // Tap Mode ("ไม่สะดวกพูด"): lesson speak turns with one known answer.
+    // Pronunciation lessons, Emoji Speak cards and roleplay stay spoken.
+    final tapLessonId = lessonIdFromChatKey(widget.topicId) ?? '';
+    // Same source as "คิดคำไม่ออก": the expected sentence, else the guided
+    // board's sentence (older Ch 1 lessons only send the board).
+    final tapGuided = chatState.guidedSpeaking;
+    final tapAnswer = [
+      chatState.expectedSpeech?.trim() ?? '',
+      tapGuided?.speak.trim() ?? '',
+      if (tapGuided != null && tapGuided.options.isNotEmpty)
+        tapGuided.options.first.speak.trim(),
+    ].firstWhere((s) => s.isNotEmpty, orElse: () => '');
+    final lessonTapEligible = isLesson &&
+        !isPronunciationLesson &&
+        tapLessonId.isNotEmpty &&
+        ref.watch(tapModeAvailableProvider) &&
+        chatState.expectsUserSpeech &&
+        tapAnswer.isNotEmpty &&
+        chatState.emojiSpeak == null &&
+        chatState.emojiChoice == null &&
+        chatState.roleplayIntro == null &&
+        chatState.roleplayNpc == null &&
+        !chatState.isClosingTurn &&
+        !chatState.simulationSessionComplete;
+    final lessonTapOn = lessonTapEligible && _lessonTapOn;
     final hasSceneDialogue =
         chatState.currentTurn?.scene?.lines.isNotEmpty == true;
     final englishPrimaryWithThaiSubFlag = englishPrimaryWithThaiSub(
@@ -360,7 +413,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
       }
 
       if (shouldEndScenario) {
-        _stopChatBgm();
+        unawaited(_stopChatBgm());
         if (isPlacement) {
           unawaited(_endOnboardingPlacement(notifier));
         } else {
@@ -370,7 +423,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
       }
 
       if (shouldEndLesson) {
-        _stopChatBgm();
+        unawaited(_stopChatBgm());
         ref.read(pendingLessonSessionIdProvider.notifier).state = sessionId;
         final lessonId = lessonIdFromChatKey(widget.topicId);
         if (!context.mounted) return;
@@ -844,18 +897,61 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
                       },
                     ),
                   ),
+                  if (lessonTapOn)
+                    LessonTapPanel(
+                      key: ValueKey(
+                        'lesson-tap-$tapLessonId-${chatState.simulationCurrentTurn}-$tapAnswer',
+                      ),
+                      lessonId: tapLessonId,
+                      answer: tapAnswer,
+                      options: [
+                        for (final o
+                            in chatState.guidedSpeaking?.options ?? const [])
+                          o.speak,
+                      ],
+                      enabled: !chatState.isEndingSession &&
+                          chatState.characterState !=
+                              ChatCharacterState.thinking,
+                      onSubmit: (text) {
+                        unawaited(notifier.submitTappedAnswer(text));
+                      },
+                      onBackToSpeaking: () {
+                        setState(() => _lessonTapOn = false);
+                        unawaited(ref.read(analyticsServiceProvider).log(
+                          'tap_mode_toggle',
+                          {'screen': 'lesson', 'on': 'false'},
+                        ));
+                      },
+                      onSkip: chatState.canSkipTurn && !chatState.isEndingSession
+                          ? () => unawaited(notifier.skipRepeatTurn())
+                          : null,
+                    )
+                  else
                   SaviorButtonsRow(
+                    onTapMode: lessonTapEligible && !chatState.isEndingSession
+                        ? () {
+                            setState(() => _lessonTapOn = true);
+                            unawaited(ref.read(analyticsServiceProvider).log(
+                              'tap_mode_toggle',
+                              {'screen': 'lesson', 'on': 'true'},
+                            ));
+                          }
+                        : null,
                     onHintsTap: chatState.isEndingSession
                         ? () {}
                         : () => _showHintsSheet(context, chatState, notifier),
-                    showHintsButton: !isLesson ||
-                        (chatState.roleplayNpc != null &&
-                            chatState.expectsUserSpeech &&
-                            chatState.revealableLessonAnswer == null),
-                    showRevealAnswerButton: isLesson &&
+                    showHintsButton: !isPronunciationLesson &&
+                        (!isLesson ||
+                            (chatState.roleplayNpc != null &&
+                                chatState.expectsUserSpeech &&
+                                chatState.revealableLessonAnswer == null)),
+                    // Pronunciation is listen-and-repeat — no "คิดคำไม่ออก".
+                    showRevealAnswerButton: !isPronunciationLesson &&
+                        isLesson &&
                         chatState.expectsUserSpeech &&
                         chatState.revealableLessonAnswer != null,
-                    onRevealAnswer: chatState.isEndingSession
+                    onRevealAnswer: isPronunciationLesson ||
+                            chatState.isEndingSession
                         ? null
                         : notifier.revealLessonAnswer,
                     revealedAnswerLabel: (chatState.lessonAnswerRevealed ||
@@ -948,6 +1044,25 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
       }
 
       if (!context.mounted) return;
+      if (widget.introForOnboardingV2) {
+        if (ref.read(onboardingV2Provider).preview) {
+          final name = _previewOriginalName;
+          if (name != null && name.trim().isNotEmpty) {
+            try {
+              await ref.read(userRepositoryProvider).syncProfile(displayName: name);
+            } catch (_) {}
+          }
+          if (!context.mounted) return;
+        }
+        // Spoke with Teacher Bee: same notification moment as after placement.
+        ref.read(pendingIntroReportProvider.notifier).state = null;
+        context.go(
+          Ov2NotifyScreen.askAfterPlacement(ref)
+              ? '${OnboardingV2Routes.notify}?from=intro'
+              : OnboardingV2Routes.ready,
+        );
+        return;
+      }
       await markOnboardingCompleted(ref.read(sharedPreferencesProvider));
       if (!context.mounted) return;
       context.go('/intro-result/$sessionId');
@@ -1305,13 +1420,19 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
       if (isFreeTalk) {
         notifier.logFreeTalkAbandoned();
       }
-      if (_usesChatBgm) _stopChatBgm();
+      // Block BGM restart from late TTS onComplete, then stop and abandon.
+      notifier.suppressChatBgm();
+      if (_usesChatBgm) await _stopChatBgm();
       await notifier.abandonSession();
+      if (_usesChatBgm) await _stopChatBgm();
       ref.invalidate(chatRoomProvider(widget.topicId));
       if (!context.mounted) return;
       if (isIntro) {
         ref.read(pendingIntroReportProvider.notifier).state = null;
-        context.go('/welcome');
+        // Left the hello chat during onboarding v2: carry on to Ready.
+        context.go(
+          widget.introForOnboardingV2 ? OnboardingV2Routes.ready : '/welcome',
+        );
         return;
       }
       if (isLesson) {

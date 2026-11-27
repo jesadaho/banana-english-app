@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../../domain/entities/entities.dart' show SubscriptionTier;
 import '../../../core/config/content_locale.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/catalog_avatar.dart';
@@ -448,10 +449,14 @@ class _MiniAvatar extends StatelessWidget {
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         color: _bg,
-        border: Border.all(
-          color: border ? _ring : Colors.white.withValues(alpha: 0.35),
-          width: border ? 2 : 1,
-        ),
+        // Paid avatars bring their own silver/gold ring. Keep the card ring
+        // only for free avatars, so the two outlines do not compete.
+        border: person.subscriptionTier == SubscriptionTier.free
+            ? Border.all(
+                color: border ? _ring : Colors.white.withValues(alpha: 0.35),
+                width: border ? 2 : 1,
+              )
+            : null,
       ),
       clipBehavior: Clip.antiAlias,
       child: CatalogAvatar(

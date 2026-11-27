@@ -27,7 +27,16 @@ class ClipTranscriptView extends ConsumerStatefulWidget {
     required this.english,
     this.isActive,
     this.gate,
+    this.scene,
+    this.sceneHeaders = const [],
   });
+
+  /// Voice scenes: only this scene's lines, and free play stops at its end
+  /// (null = the whole clip, straight through).
+  final ClipChapter? scene;
+
+  /// Voice scenes: a "ฉาก N · label" header above each scene's first line.
+  final List<ClipChapter> sceneHeaders;
 
   final ClipDetail detail;
   final ClipPlayback playback;
@@ -73,12 +82,26 @@ class _ClipTranscriptViewState extends ConsumerState<ClipTranscriptView>
     }
   }
 
-  /// Auto-play on: carry on — or start over once past the last line.
+  /// First / last line shown (the picked scene, else the whole clip).
+  int get _from {
+    final n = widget.detail.sentences.length;
+    return n == 0 ? 0 : (widget.scene?.fromIdx ?? 0).clamp(0, n - 1);
+  }
+
+  int get _to {
+    final n = widget.detail.sentences.length;
+    return n == 0 ? 0 : (widget.scene?.toIdx ?? n - 1).clamp(_from, n - 1);
+  }
+
+  /// Auto-play on: carry on — or start over once past the last line (or
+  /// outside the picked scene).
   void _playContinuous() {
     final p = widget.playback;
     final sentences = widget.detail.sentences;
-    if (sentences.isNotEmpty && p.positionMs > sentences.last.endMs) {
-      p.playFrom(sentences.first);
+    if (sentences.isNotEmpty &&
+        (p.positionMs > sentences[_to].endMs ||
+            p.positionMs < sentences[_from].startMs - 500)) {
+      p.playFrom(sentences[_from]);
     } else {
       p.play();
     }
@@ -92,6 +115,7 @@ class _ClipTranscriptViewState extends ConsumerState<ClipTranscriptView>
     final p = widget.playback;
     var i = widget.detail.indexAt(p.positionMs);
     if (p.positionMs >= sentences[i].endMs - 250 && i + 1 < sentences.length) i++;
+    if (i < _from || i > _to) i = _from;
     p.playSentence(sentences[i]);
   }
   /// Played past the last line and stopped: the main button becomes Replay.
@@ -99,7 +123,7 @@ class _ClipTranscriptViewState extends ConsumerState<ClipTranscriptView>
     final sentences = widget.detail.sentences;
     return !p.playing &&
         sentences.isNotEmpty &&
-        p.positionMs >= sentences.last.endMs - 250;
+        p.positionMs >= sentences[_to].endMs - 250;
   }
 
   /// Replay from the first line (Auto on: carry on through; off: one line).
@@ -107,9 +131,10 @@ class _ClipTranscriptViewState extends ConsumerState<ClipTranscriptView>
     final sentences = widget.detail.sentences;
     if (sentences.isEmpty) return;
     // Jump CC to phrase 1 immediately — don't wait for the player seek.
-    setState(() => _current = 0);
+    final first = _from;
+    setState(() => _current = first);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final ctx = _keys[0]?.currentContext;
+      final ctx = _keys[first]?.currentContext;
       if (ctx != null && mounted) {
         Scrollable.ensureVisible(
           ctx,
@@ -120,9 +145,9 @@ class _ClipTranscriptViewState extends ConsumerState<ClipTranscriptView>
     });
     final p = widget.playback;
     if (_auto) {
-      unawaited(p.playFrom(sentences.first));
+      unawaited(p.playFrom(sentences[first]));
     } else {
-      unawaited(p.playSentence(sentences.first));
+      unawaited(p.playSentence(sentences[first]));
     }
   }
 
@@ -205,6 +230,17 @@ class _ClipTranscriptViewState extends ConsumerState<ClipTranscriptView>
         p.positionMs > sentences.last.endMs + _endGraceMs) {
       unawaited(p.pause());
     }
+    // Picked scene: free play stops at its last line (the voice card then
+    // offers ฟังซ้ำ / ฉากถัดไป).
+    if (widget.scene != null &&
+        p.playing &&
+        !p.loop &&
+        !p.seekPending &&
+        sentences.isNotEmpty &&
+        (widget.isActive?.call() ?? true) &&
+        p.positionMs >= sentences[_to].endMs + 200) {
+      unawaited(p.pause());
+    }
     if (!mounted || !(widget.isActive?.call() ?? true)) return;
     final idx = widget.detail.indexAt(widget.playback.positionMs);
     if (idx == _current) return;
@@ -253,7 +289,7 @@ class _ClipTranscriptViewState extends ConsumerState<ClipTranscriptView>
               ),
               const SizedBox(width: 6),
               Text(
-                '${sentences.length} ${english ? 'lines' : 'ประโยค'}',
+                '${_to - _from + 1} ${english ? 'lines' : 'ประโยค'}',
                 style: style(fontSize: 11, color: ClipColors.muted),
               ),
               const Spacer(),
@@ -285,8 +321,9 @@ class _ClipTranscriptViewState extends ConsumerState<ClipTranscriptView>
         Expanded(
           child: ListView.builder(
             padding: const EdgeInsets.only(top: 2, bottom: 16),
-            itemCount: sentences.length,
-            itemBuilder: (context, i) {
+            itemCount: sentences.isEmpty ? 0 : _to - _from + 1,
+            itemBuilder: (context, k) {
+              final i = _from + k;
               final s = sentences[i];
               final now = i == _current;
               final past = i < _current;
@@ -300,7 +337,9 @@ class _ClipTranscriptViewState extends ConsumerState<ClipTranscriptView>
                         ? const Color(0xFF7A6E66)
                         : const Color(0xFF3B2A20),
               );
-              return Material(
+              final headerAt =
+                  widget.sceneHeaders.indexWhere((c) => c.fromIdx == i);
+              final line = Material(
                 key: _keys.putIfAbsent(i, GlobalKey.new),
                 color: now ? const Color(0xFFFCF1C8) : Colors.transparent,
                 child: InkWell(
@@ -362,6 +401,23 @@ class _ClipTranscriptViewState extends ConsumerState<ClipTranscriptView>
                   ),
                 ),
               );
+              if (headerAt < 0) return line;
+              // The scene now playing gets the accent colour.
+              final sceneNow = widget.sceneHeaders
+                      .lastIndexWhere((c) => c.fromIdx <= _current) ==
+                  headerAt;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _SceneHeader(
+                    label: '${english ? 'Scene' : 'ฉาก'} ${headerAt + 1} · '
+                        '${widget.sceneHeaders[headerAt].label}',
+                    now: sceneNow,
+                    english: english,
+                  ),
+                  line,
+                ],
+              );
             },
           ),
         ),
@@ -396,38 +452,53 @@ class _ClipTranscriptViewState extends ConsumerState<ClipTranscriptView>
                   ),
                   Semantics(
                     button: true,
-                    label: p.playing
-                        ? 'Pause'
-                        : _ended(p)
-                            ? (english ? 'Replay' : 'เล่นใหม่')
-                            : 'Play',
+                    enabled: p.ready,
+                    label: !p.ready
+                        ? (english ? 'Loading video' : 'กำลังโหลดวิดีโอ')
+                        : p.playing
+                            ? 'Pause'
+                            : _ended(p)
+                                ? (english ? 'Replay' : 'เล่นใหม่')
+                                : 'Play',
                     child: InkResponse(
-                      onTap: () => p.playing
-                          ? p.pause()
-                          : _ended(p)
-                              ? _replayFromStart()
-                              : p.loop
-                                  ? p.play()
-                                  : _auto
-                                      ? _playContinuous()
-                                      : _playOneLine(),
+                      // Disabled until the embed has loaded: a tap before
+                      // that looked dead (the play waited silently).
+                      onTap: !p.ready
+                          ? null
+                          : () => p.playing
+                              ? p.pause()
+                              : _ended(p)
+                                  ? _replayFromStart()
+                                  : p.loop
+                                      ? p.play()
+                                      : _auto
+                                          ? _playContinuous()
+                                          : _playOneLine(),
                       radius: 36,
                       child: Container(
                         width: 60,
                         height: 60,
-                        decoration: const BoxDecoration(
-                          color: ClipColors.yellow,
+                        decoration: BoxDecoration(
+                          color: p.ready ? ClipColors.yellow : ClipColors.yellowSoft,
                           shape: BoxShape.circle,
                         ),
-                        child: Icon(
-                          p.playing
-                              ? Icons.pause_rounded
-                              : _ended(p)
-                                  ? Icons.replay_rounded
-                                  : Icons.play_arrow_rounded,
-                          size: 32,
-                          color: ClipColors.ink,
-                        ),
+                        child: !p.ready
+                            ? const Padding(
+                                padding: EdgeInsets.all(18),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 3,
+                                  color: ClipColors.brown,
+                                ),
+                              )
+                            : Icon(
+                                p.playing
+                                    ? Icons.pause_rounded
+                                    : _ended(p)
+                                        ? Icons.replay_rounded
+                                        : Icons.play_arrow_rounded,
+                                size: 32,
+                                color: ClipColors.ink,
+                              ),
                       ),
                     ),
                   ),
@@ -496,6 +567,53 @@ class _RoundIcon extends StatelessWidget {
             Text(
               label,
               style: AppTheme.thai(fontSize: 10, color: const Color(0xFF7A6A5A)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// "ฉาก 2 · At the front desk" ─────── above a scene's first line.
+class _SceneHeader extends StatelessWidget {
+  const _SceneHeader({
+    required this.label,
+    required this.now,
+    required this.english,
+  });
+
+  final String label;
+  final bool now;
+  final bool english;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = now ? const Color(0xFFB07A00) : const Color(0xFF8A7B6E);
+    return Semantics(
+      header: true,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
+        child: Row(
+          children: [
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: (english ? AppTheme.latin : AppTheme.thai)(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: color,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Container(
+                height: 1,
+                color: now ? const Color(0xFFF0D58A) : ClipColors.line,
+              ),
             ),
           ],
         ),

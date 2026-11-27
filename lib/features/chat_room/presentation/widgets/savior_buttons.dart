@@ -308,7 +308,12 @@ class SaviorButtonsRow extends StatelessWidget {
     this.closingHelperText,
     this.micNotice,
     this.onSkip,
+    this.onTapMode,
   });
+
+  /// "ไม่สะดวกพูด" (Tap Mode). Takes the left slot (over "คิดคำไม่ออก")
+  /// whenever the turn can be tapped — the chips are the help there.
+  final VoidCallback? onTapMode;
 
   final VoidCallback onHintsTap;
   final bool showTranslation;
@@ -448,7 +453,17 @@ class SaviorButtonsRow extends StatelessWidget {
                   ],
                 ] else ...[
                   Expanded(
-                    child: _showLeftSideButton
+                    child: onTapMode != null
+                        ? SideControlButton(
+                            emoji: '⌨️',
+                            icon: Icons.keyboard_alt_outlined,
+                            label: 'ไม่สะดวกพูด',
+                            onTap: onTapMode,
+                            enabled: micState == ChatCharacterState.idle ||
+                                micState == ChatCharacterState.speaking ||
+                                micState == ChatCharacterState.preparingSpeech,
+                          )
+                        : _showLeftSideButton
                         ? SideControlButton(
                             emoji: '💡',
                             icon: Icons.lightbulb_outline_rounded,

@@ -201,8 +201,6 @@ class FoundationPathNode {
 
   bool get isPlayable {
     if (comingSoon) return false;
-    // Enable after path-specific rounds and completion tracking are connected.
-    if (type == FoundationNodeType.inOnAt) return false;
     if (_hasContentRef) return true;
     return FoundationV5Content.resolve(this)?.isPlayable == true;
   }
@@ -918,6 +916,11 @@ final Map<String, FoundationPath> _activeCoursePaths = {};
 void setActiveFoundationPath(FoundationPath? path) {
   activeFoundationPath = path;
 }
+
+/// True when [contentId] is on the loaded Foundation (A1) path.
+/// A1 lessons stay on Teacher B even if Settings teaching language is English.
+bool isFoundationPathContentId(String contentId) =>
+    activeFoundationPath?.nodeByContentId(contentId) != null;
 
 void setActiveCoursePath(FoundationPath path) {
   _activeCoursePaths[path.pathId] = path;

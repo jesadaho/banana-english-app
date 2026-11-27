@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../domain/presale_config.dart';
+import 'membership_routes.dart';
 import 'widgets/settings_membership_entry.dart';
 
 /// Debug: every Settings membership card (04, 05, 07) with sample dates.
@@ -47,6 +49,10 @@ class DebugMembershipCardsScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
         children: [
+          FilledButton(
+            onPressed: () => context.push(MembershipRoutes.proLaunch),
+            child: const Text('08 · Open Banana Pro Launch Offer'),
+          ),
           for (final (label, card) in sections) ...[
             Padding(
               padding: const EdgeInsets.only(top: 16, bottom: 8),

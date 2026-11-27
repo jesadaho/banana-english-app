@@ -12,6 +12,8 @@ import '../../../core/providers/app_providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../clip_analytics.dart';
 import '../clips_access.dart';
+import '../../membership/presentation/membership_routes.dart';
+import '../../subscription/subscription_access.dart';
 import '../data/clips_repository.dart';
 import '../domain/clip_models.dart';
 import 'clip_access_gate.dart';
@@ -62,11 +64,50 @@ class ClipPlayerScreen extends ConsumerWidget {
             ),
           ),
         ),
-        data: (d) => _ClipPlayerBody(
-          detail: d,
-          initialMode: initialMode,
-          english: english,
-        ),
+        // Opened by a link / notification: Banana Original still needs Pro.
+        data: (d) => clipNeedsPro(
+          d.clip,
+          ref.watch(effectiveSubscriptionProvider).tier,
+        )
+            ? SafeArea(
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          english
+                              ? 'Banana Original is for Pro members'
+                              : 'Banana Original สำหรับสมาชิก Pro',
+                          textAlign: TextAlign.center,
+                          style: AppTheme.thai(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: ClipColors.brown,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        FilledButton(
+                          onPressed: () => context.push(
+                            MembershipRoutes.plansFor(proMax: false),
+                          ),
+                          child: Text(english ? 'See Pro plans' : 'ดูแพ็กเกจ Pro'),
+                        ),
+                        TextButton(
+                          onPressed: () => Navigator.of(context).maybePop(),
+                          child: Text(english ? 'Back' : 'กลับ'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              )
+            : _ClipPlayerBody(
+                detail: d,
+                initialMode: initialMode,
+                english: english,
+              ),
       ),
     );
   }
@@ -89,7 +130,68 @@ class _ClipPlayerBody extends ConsumerStatefulWidget {
 
 class _ClipPlayerBodyState extends ConsumerState<_ClipPlayerBody>
     with SingleTickerProviderStateMixin {
-  late final ClipPlayback _playback = ClipPlayback.forClip(widget.detail.clip);
+  late final ClipPlayback _playback = ClipPlayback.forClip(
+    widget.detail.clip,
+    stills: widget.detail.stills,
+    scenes: _voiceScenes ? widget.detail.scenes : const [],
+  )
+    ..onReplayScene = _replayWatchScene
+    ..onNextScene = _nextWatchScene;
+
+  /// Voice clip without photos, split into 2+ mini scenes: scene label on
+  /// the card, scene picker + headers in Transcript, stop at a picked
+  /// scene's end.
+  late final bool _voiceScenes = widget.detail.clip.isAudioOnly &&
+      widget.detail.stills.isEmpty &&
+      widget.detail.scenes.isNotEmpty;
+
+  /// Transcript scene (null = ทั้งหมด, plays straight through).
+  ClipChapter? _watchScene;
+
+  void _selectWatchScene(ClipChapter? c, {bool play = false}) {
+    setState(() => _watchScene = c);
+    _playback.focusScene = _focusScene();
+    logClipEventWith(_analytics, ClipEvents.settingChanged, {
+      ..._clipParams,
+      'setting': 'scene',
+      'value': c?.id ?? 'all',
+    });
+    if (c == null) return;
+    final sentences = widget.detail.sentences;
+    if (sentences.isEmpty) return;
+    final first = sentences[c.fromIdx.clamp(0, sentences.length - 1)];
+    if (play || _playback.playing) {
+      unawaited(_playback.playFrom(first));
+    } else {
+      unawaited(_playback.seekToMs(first.startMs));
+    }
+  }
+
+  /// The picked scene, on the Transcript tab only (practice tabs play
+  /// their own lines; no end-of-scene choices there).
+  ClipScene? _focusScene() {
+    final c = _watchScene;
+    if (c == null || _mode != ClipMode.watch) return null;
+    return widget.detail.scenes.where((s) => s.chapter.id == c.id).firstOrNull;
+  }
+
+  void _replayWatchScene() {
+    final c = _watchScene;
+    if (c != null) _selectWatchScene(c, play: true);
+  }
+
+  /// Next scene; after the last one: whole clip from the start.
+  void _nextWatchScene() {
+    final chapters = widget.detail.chapters;
+    final i = chapters.indexWhere((c) => c.id == _watchScene?.id);
+    if (i < 0 || i + 1 >= chapters.length) {
+      _selectWatchScene(null);
+      final sentences = widget.detail.sentences;
+      if (sentences.isNotEmpty) unawaited(_playback.playFrom(sentences.first));
+      return;
+    }
+    _selectWatchScene(chapters[i + 1], play: true);
+  }
 
   /// Back button over the video: always shown while the video is paused;
   /// while it plays it hides after a few seconds. Tap the video to show /
@@ -114,6 +216,12 @@ class _ClipPlayerBodyState extends ConsumerState<_ClipPlayerBody>
   DateTime _modeSince = DateTime.now();
   final Map<ClipMode, int> _modeMs = {};
   int _maxPositionMs = 0;
+
+  /// Practice chapter (Part A/B/C). Null = whole episode.
+  /// Defaults to first chapter when the clip exposes chapters.
+  late ClipChapter? _chapter = widget.detail.chapters.isEmpty
+      ? null
+      : widget.detail.chapters.first;
 
   Map<String, Object?> get _clipParams => clipParams(widget.detail.clip);
 
@@ -260,6 +368,7 @@ class _ClipPlayerBodyState extends ConsumerState<_ClipPlayerBody>
           'to': to.name,
         });
         _mode = to;
+        _playback.focusScene = _focusScene();
         // Practice modes count once they're actually open (not locked).
         if (to == ClipMode.watch || _gate.unlocked) unawaited(_logSession(to));
       }
@@ -298,6 +407,9 @@ class _ClipPlayerBodyState extends ConsumerState<_ClipPlayerBody>
   @override
   Widget build(BuildContext context) {
     final english = widget.english;
+    _playback
+      ..english = english
+      ..focusScene = _focusScene();
     final style = english ? AppTheme.latin : AppTheme.thai;
     Widget tab(IconData icon, String label) => Tab(
           height: 40,
@@ -355,57 +467,61 @@ class _ClipPlayerBodyState extends ConsumerState<_ClipPlayerBody>
           if (topBar != null) topBar,
           // Video flush under the status bar (or the iOS top bar); on web /
           // Android back is a round button on the video, tap to show / hide.
-          Stack(
-            children: [
-              // Black behind the player (loading, letterboxing).
-              ColoredBox(color: Colors.black, child: _playback.buildView()),
-              Positioned.fill(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: _toggleChrome,
-                ),
-              ),
-              // Built only while shown (no Opacity layer): on iOS the video
-              // is a native platform view, and a semi-transparent Opacity
-              // layer over it may not be composited, so the button vanished.
-              if (_chrome && !_useTopBar)
-                Positioned(
-                  top: 8,
-                  left: 8,
-                  child: Semantics(
-                    button: true,
-                    label: english ? 'Back' : 'กลับ',
+          ClipRect(
+            child: Stack(
+              children: [
+                // Black behind the player (loading, letterboxing).
+                ColoredBox(color: Colors.black, child: _playback.buildView()),
+                // Video: tap toggles chrome. Voice: keep play/seek interactive.
+                if (!widget.detail.clip.isAudioOnly)
+                  Positioned.fill(
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
-                      // Opened straight from a link / after a web reload
-                      // there's nothing to pop: go to the Clips tab.
-                      onTap: _goBack,
-                      child: Container(
-                        width: 38,
-                        height: 38,
-                        // White like the app's other round buttons; the soft
-                        // shadow keeps it visible on bright video frames.
-                        decoration: const BoxDecoration(
-                          color: Color(0xF2FFFFFF),
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: Color(0x33000000),
-                              blurRadius: 6,
-                              offset: Offset(0, 1),
-                            ),
-                          ],
-                        ),
-                        child: const Icon(
-                          Icons.chevron_left_rounded,
-                          size: 28,
-                          color: ClipColors.ink,
+                      onTap: _toggleChrome,
+                    ),
+                  ),
+                // Built only while shown (no Opacity layer): on iOS the video
+                // is a native platform view, and a semi-transparent Opacity
+                // layer over it may not be composited, so the button vanished.
+                if ((_chrome || widget.detail.clip.isAudioOnly) && !_useTopBar)
+                  Positioned(
+                    top: 8,
+                    left: 8,
+                    child: Semantics(
+                      button: true,
+                      label: english ? 'Back' : 'กลับ',
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        // Opened straight from a link / after a web reload
+                        // there's nothing to pop: go to the Clips tab.
+                        onTap: _goBack,
+                        child: Container(
+                          width: 38,
+                          height: 38,
+                          // White like the app's other round buttons; the soft
+                          // shadow keeps it visible on bright video frames.
+                          decoration: const BoxDecoration(
+                            color: Color(0xF2FFFFFF),
+                            shape: BoxShape.circle,
+                            boxShadow: [
+                              BoxShadow(
+                                color: Color(0x33000000),
+                                blurRadius: 6,
+                                offset: Offset(0, 1),
+                              ),
+                            ],
+                          ),
+                          child: const Icon(
+                            Icons.chevron_left_rounded,
+                            size: 28,
+                            color: ClipColors.ink,
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
           Material(
             color: Colors.white,
@@ -432,6 +548,22 @@ class _ClipPlayerBodyState extends ConsumerState<_ClipPlayerBody>
               ],
             ),
           ),
+          if (widget.detail.chapters.isNotEmpty &&
+              _mode != ClipMode.watch)
+            _ChapterPicker(
+              english: english,
+              chapters: widget.detail.chapters,
+              selected: _chapter,
+              onSelect: (c) => setState(() => _chapter = c),
+            )
+          else if (_voiceScenes && _mode == ClipMode.watch)
+            _ChapterPicker(
+              english: english,
+              chapters: widget.detail.chapters,
+              selected: _watchScene,
+              numbered: true,
+              onSelect: _selectWatchScene,
+            ),
           Expanded(
             child: TabBarView(
               controller: _tabs,
@@ -441,6 +573,9 @@ class _ClipPlayerBodyState extends ConsumerState<_ClipPlayerBody>
                   detail: widget.detail,
                   playback: _playback,
                   english: english,
+                  scene: _voiceScenes ? _watchScene : null,
+                  sceneHeaders:
+                      _voiceScenes ? widget.detail.chapters : const [],
                   gate: _gate,
                   isActive: () =>
                       _tabs.index == ClipMode.watch.index &&
@@ -451,10 +586,13 @@ class _ClipPlayerBodyState extends ConsumerState<_ClipPlayerBody>
                   english: english,
                   trigger: ClipMode.dictation.name,
                   child: ClipDictationView(
+                    key: ValueKey('dict-${_chapter?.id ?? 'all'}'),
                     detail: widget.detail,
                     playback: _playback,
                     english: english,
                     startIdx: _resumeIdx(ClipMode.dictation),
+                    fromIdx: _chapter?.fromIdx ?? 0,
+                    toIdx: _chapter?.toIdx,
                   ),
                 ),
                 ClipPracticeLock(
@@ -462,10 +600,13 @@ class _ClipPlayerBodyState extends ConsumerState<_ClipPlayerBody>
                   english: english,
                   trigger: ClipMode.shadowing.name,
                   child: ClipShadowingView(
+                    key: ValueKey('shadow-${_chapter?.id ?? 'all'}'),
                     detail: widget.detail,
                     playback: _playback,
                     english: english,
                     startIdx: _resumeIdx(ClipMode.shadowing),
+                    fromIdx: _chapter?.fromIdx ?? 0,
+                    toIdx: _chapter?.toIdx,
                   ),
                 ),
               ],
@@ -485,9 +626,70 @@ class _ClipPlayerBodyState extends ConsumerState<_ClipPlayerBody>
 
   /// Continue where they left off (unless they already finished the clip).
   int _resumeIdx(ClipMode mode) {
+    final from = _chapter?.fromIdx ?? 0;
+    final to = _chapter?.toIdx ?? widget.detail.sentences.length - 1;
     final p = widget.detail.clip.progressFor(mode);
-    if (p == null || p.completed) return 0;
+    if (p == null || p.completed) return from;
     final next = p.lastIdx + 1;
-    return next < widget.detail.sentences.length ? next : 0;
+    if (next < from || next > to) return from;
+    return next;
+  }
+}
+
+class _ChapterPicker extends StatelessWidget {
+  const _ChapterPicker({
+    required this.english,
+    required this.chapters,
+    required this.selected,
+    required this.onSelect,
+    this.numbered = false,
+  });
+
+  /// Voice scenes: "1 Arriving" chips.
+  final bool numbered;
+  final bool english;
+  final List<ClipChapter> chapters;
+  final ClipChapter? selected;
+  final ValueChanged<ClipChapter?> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = english ? AppTheme.latin : AppTheme.thai;
+    Widget chip(String label, bool on, VoidCallback tap) => Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: ChoiceChip(
+            label: Text(
+              label,
+              style: style(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: on ? ClipColors.ink : ClipColors.muted,
+              ),
+            ),
+            selected: on,
+            selectedColor: ClipColors.yellow,
+            backgroundColor: Colors.white,
+            side: BorderSide(color: on ? ClipColors.yellow : const Color(0xFFE6DED2)),
+            onSelected: (_) => tap(),
+          ),
+        );
+    return Material(
+      color: ClipColors.bg,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+        child: Row(
+          children: [
+            chip(english ? 'All' : 'ทั้งหมด', selected == null, () => onSelect(null)),
+            for (final (i, c) in chapters.indexed)
+              chip(
+                numbered ? '${i + 1} ${c.label}' : c.label,
+                selected?.id == c.id,
+                () => onSelect(c),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 }

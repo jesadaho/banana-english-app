@@ -7,7 +7,7 @@ void main() {
   const config = PresaleConfig(offerEnabled: true);
   const specialConfig = PresaleConfig(
     specialOfferEnabled: true,
-    offerDays: [1, 3, 7],
+    offerDays: [1, 2, 3, 7],
   );
 
   bool show({
@@ -19,6 +19,7 @@ void main() {
     String? first,
     String? last,
     bool specialOfferEligible = true,
+    bool subscribed = false,
   }) =>
       shouldShowPresaleOffer(
         phase: phase,
@@ -29,6 +30,7 @@ void main() {
         firstOfferDay: first,
         lastShownDay: last,
         specialOfferEligible: specialOfferEligible,
+        subscribed: subscribed,
       );
 
   group('shouldShowPresaleOffer', () {
@@ -37,11 +39,13 @@ void main() {
       expect(show(), isTrue);
     });
 
-    test('days 1, 3, 7 from the first day shown (no day 5)', () {
+    test('days 1, 2, 3, 7 from the first day shown (no day 5)', () {
       const first = '2026-10-25';
       expect(show(today: '2026-10-25', first: first, last: first), isFalse);
-      expect(show(today: '2026-10-26', first: first, last: first), isFalse);
-      expect(show(today: '2026-10-27', first: first, last: first), isTrue);
+      // D2
+      expect(show(today: '2026-10-26', first: first, last: first), isTrue);
+      // D3
+      expect(show(today: '2026-10-27', first: first, last: '2026-10-26'), isTrue);
       expect(show(today: '2026-10-28', first: first), isFalse);
       // Day 5 (index 5) is no longer an offer day.
       expect(show(today: '2026-10-29', first: first), isFalse);
@@ -52,7 +56,24 @@ void main() {
     test('never for reserved users during the reserve phase', () {
       expect(show(reserved: true), isFalse);
       expect(show(phase: PresalePhase.off), isFalse);
-      expect(show(phase: PresalePhase.normal), isFalse);
+    });
+
+    test('regular sale: plans paywall after 3 nodes on D1/D2/D3/D7, free users only',
+        () {
+      expect(show(phase: PresalePhase.normal, nodes: 2), isFalse);
+      expect(show(phase: PresalePhase.normal), isTrue);
+      expect(show(phase: PresalePhase.normal, subscribed: true), isFalse);
+      // Not gated by the Special Offer cohort or reservations.
+      expect(show(phase: PresalePhase.normal, specialOfferEligible: false), isTrue);
+      const first = '2026-10-25';
+      expect(
+        show(phase: PresalePhase.normal, today: '2026-10-26', first: first),
+        isTrue,
+      );
+      expect(
+        show(phase: PresalePhase.normal, today: '2026-10-27', first: first),
+        isTrue,
+      );
     });
 
     test('Early Bird sale shows the purchase paywall after 3 nodes, even if reserved',
@@ -70,7 +91,7 @@ void main() {
       );
     });
 
-    test('Special Offer shows on D1/D3/D7 only for the eligible cohort', () {
+    test('Special Offer shows on D1/D2/D3/D7 only for the eligible cohort', () {
       expect(
         show(phase: PresalePhase.specialOffer, cfg: specialConfig, nodes: 2),
         isFalse,
@@ -105,7 +126,7 @@ void main() {
           first: first,
           last: first,
         ),
-        isFalse,
+        isTrue,
       );
       expect(
         show(
@@ -113,7 +134,7 @@ void main() {
           cfg: specialConfig,
           today: '2026-10-27',
           first: first,
-          last: first,
+          last: '2026-10-26',
         ),
         isTrue,
       );

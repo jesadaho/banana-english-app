@@ -10,10 +10,16 @@ import '../../domain/entities/entities.dart';
 import '../subscription/subscription_access.dart';
 import 'domain/presale_config.dart';
 import 'domain/presale_offer_schedule.dart';
+import 'domain/pro_launch_offer_config.dart';
 
 final presaleConfigProvider = Provider<PresaleConfig>((ref) {
   return ref.watch(featureFlagsProvider).valueOrNull?.presale ??
       PresaleConfig.disabled;
+});
+
+final proLaunchOfferConfigProvider = Provider<ProLaunchOfferConfig>((ref) {
+  return ref.watch(featureFlagsProvider).valueOrNull?.proLaunchOffer ??
+      ProLaunchOfferConfig.defaults;
 });
 
 final subscriptionSaleEnabledProvider = Provider<bool>((ref) {
@@ -98,9 +104,14 @@ class MembershipActions {
   Future<SubscriptionStatus> purchase(
     MembershipStoreProduct product, {
     required String screen,
+    String? paywallArm,
   }) async {
     final analytics = _ref.read(analyticsServiceProvider);
-    final params = {'product_id': product.productId, 'screen': screen};
+    final params = {
+      'product_id': product.productId,
+      'screen': screen,
+      if (paywallArm != null) 'paywall_arm': paywallArm,
+    };
     unawaited(analytics.log('membership_purchase_started', params));
     try {
       await _ref.read(purchaseServiceProvider).purchaseSubscription(product);

@@ -199,14 +199,14 @@ class WordCardsLeaderboardCard extends ConsumerWidget {
                       rank: row.rank,
                       avatar: row.isYou
                           ? const UserAvatar(
-                              size: 32,
-                              borderWidth: 1.5,
+                              size: 40,
+                              borderWidth: 0,
                               showShadow: false,
                               showMembershipFrame: true,
                             )
                           : GameLeaderboardAvatar(
                               avatarId: row.avatarId ?? 'bogy',
-                              size: 32,
+                              size: 40,
                               membership: row.subscriptionTier,
                             ),
                       textStyle: textStyle,
@@ -221,8 +221,8 @@ class WordCardsLeaderboardCard extends ConsumerWidget {
                           score: '${me.score}',
                           rank: me.rank,
                           avatar: const UserAvatar(
-                            size: 32,
-                            borderWidth: 1.5,
+                            size: 40,
+                            borderWidth: 0,
                             showShadow: false,
                             showMembershipFrame: true,
                           ),

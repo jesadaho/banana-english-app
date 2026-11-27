@@ -4,12 +4,17 @@ class SayItRoundResult {
     required this.promptTh,
     required this.answerEn,
     required this.success,
+    this.assisted = false,
   });
 
   final String itemId;
   final String promptTh;
   final String answerEn;
   final bool success;
+
+  /// A hint was on screen for this answer (word bank, letter hint, or the
+  /// full frame on a missed item's second try).
+  final bool assisted;
 }
 
 class SayItResultArgs {
@@ -32,4 +37,7 @@ class SayItResultArgs {
   int get correctCount => rounds.where((r) => r.success).length;
 
   int get totalCount => rounds.length;
+
+  /// Answers given with a hint on screen (sent as `hintsUsed`).
+  int get hintsUsed => rounds.where((r) => r.assisted).length;
 }

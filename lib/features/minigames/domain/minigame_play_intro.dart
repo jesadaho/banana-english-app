@@ -9,7 +9,15 @@ import '../../new_words/domain/new_words_pools.dart';
 import '../../say_it_in_english/domain/say_it_pools.dart';
 import '../../say_it_in_english/domain/say_it_topics.dart';
 
-enum MinigamePlayKind { sayIt, emojiSpeak, newWords, describeIt, listenUp, listenDrill }
+enum MinigamePlayKind {
+  sayIt,
+  emojiSpeak,
+  newWords,
+  describeIt,
+  listenUp,
+  listenDrill,
+  timeHop
+}
 
 /// Path เรียนซ้ำ is free. Games-tab intros always cost [normalCost].
 int _bananaCostForContent(
@@ -72,6 +80,8 @@ class MinigamePlayIntroSpec {
         return '/learn/listen-up/$itemId';
       case MinigamePlayKind.listenDrill:
         return '/learn/listen-drill/$itemId';
+      case MinigamePlayKind.timeHop:
+        return '/games/time-hop';
     }
   }
 
@@ -95,6 +105,8 @@ class MinigamePlayIntroSpec {
         return '/learn/listen-up/$itemId/intro';
       case MinigamePlayKind.listenDrill:
         return '/learn/listen-drill/$itemId/intro';
+      case MinigamePlayKind.timeHop:
+        return '/games/time-hop/intro';
     }
   }
 
@@ -116,6 +128,20 @@ class MinigamePlayIntroSpec {
         return _listenUp(itemId);
       case MinigamePlayKind.listenDrill:
         return _listenDrill(itemId);
+      case MinigamePlayKind.timeHop:
+        return const MinigamePlayIntroSpec(
+          kind: MinigamePlayKind.timeHop,
+          itemId: 'time_hop',
+          gameName: 'Time Hop',
+          gameIconAsset: 'assets/images/time_hop/game_icon.webp',
+          gameEmoji: '⏰',
+          bannerAsset: 'assets/images/time_hop/header_banner.jpg',
+          titleEn: 'Every day · Yesterday · Now · Tomorrow',
+          titleTh: 'ทุกวัน · เมื่อวาน · ตอนนี้ · พรุ่งนี้',
+          questionCount: 10,
+          bananaCost: 1,
+          estimatedMinutes: 3,
+        );
     }
   }
 

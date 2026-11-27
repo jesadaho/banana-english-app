@@ -34,7 +34,7 @@ class PresaleConfig {
     this.priceThb = earlyBirdPriceThb,
     this.showCountdown = true,
     this.lessonsPerDay = 3,
-    this.offerDays = const [1, 3, 7],
+    this.offerDays = const [1, 2, 3, 7],
   });
 
   final bool offerEnabled;
@@ -70,7 +70,7 @@ class PresaleConfig {
               .whereType<int>()
               .where((d) => d > 0)
               .toList()
-          : const [1, 3, 7];
+          : const [1, 2, 3, 7];
       return PresaleConfig(
         offerEnabled: map['offerEnabled'] == true,
         earlySaleEnabled: map['earlySaleEnabled'] == true,
@@ -80,7 +80,7 @@ class PresaleConfig {
         priceThb: _earlyBirdPriceThb(_int(map['priceThb'])),
         showCountdown: map['showCountdown'] != false,
         lessonsPerDay: (_int(map['lessonsPerDay']) ?? 3).clamp(1, 50),
-        offerDays: offerDays.isEmpty ? const [1, 3, 7] : offerDays,
+        offerDays: offerDays.isEmpty ? const [1, 2, 3, 7] : offerDays,
       );
     } catch (e) {
       debugPrint('pro_max_presale parse failed (disabled): $e');

@@ -28,6 +28,8 @@ int presaleOfferDayIndex({required String today, String? firstOfferDay}) {
 /// - reserve: hold-your-spot offer on [offerDays] (legacy)
 /// - earlyBird: purchase paywall every day (legacy sale window)
 /// - specialOffer: purchase paywall on [offerDays] for the eligible cohort only
+/// - normal (regular sale): plans paywall on [offerDays] for free users
+///   (paywall default-plan A/B test)
 bool shouldShowPresaleOffer({
   required PresalePhase phase,
   required PresaleConfig config,
@@ -37,13 +39,17 @@ bool shouldShowPresaleOffer({
   String? firstOfferDay,
   String? lastShownDay,
   bool specialOfferEligible = true,
+  bool subscribed = false,
 }) {
   if (phase != PresalePhase.reserve &&
       phase != PresalePhase.earlyBird &&
-      phase != PresalePhase.specialOffer) {
+      phase != PresalePhase.specialOffer &&
+      phase != PresalePhase.normal) {
     return false;
   }
-  if (phase == PresalePhase.specialOffer) {
+  if (phase == PresalePhase.normal) {
+    if (subscribed) return false;
+  } else if (phase == PresalePhase.specialOffer) {
     if (!specialOfferEligible || reserved) return false;
   } else if (phase == PresalePhase.reserve && reserved) {
     return false;

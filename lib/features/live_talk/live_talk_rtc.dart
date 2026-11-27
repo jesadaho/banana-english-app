@@ -96,7 +96,12 @@ class LiveTalkRtc extends ChangeNotifier {
   Set<String> _speaking = const {};
   Set<String> _micOn = const {};
   bool _roomAudioOn = true;
+
+  /// Room audio held off for a moment (Game Mic "Hold to answer").
+  bool _roomAudioHeld = false;
   bool _selfDisconnect = false;
+
+  bool get _hearRoom => _roomAudioOn && !_roomAudioHeld;
 
   /// Whether we hear the room (remote audio). Local only — others are unaffected.
   bool get roomAudioOn => _roomAudioOn;
@@ -150,8 +155,8 @@ class LiveTalkRtc extends ChangeNotifier {
       })
       ..on<TrackSubscribedEvent>((event) {
         final track = event.track;
-        if (!_roomAudioOn && track is RemoteAudioTrack) {
-          unawaited(track.disable());
+        if (!_hearRoom && track is RemoteAudioTrack) {
+          unawaited(_setPublicationAudio(event.publication, track, false));
         }
       })
       ..on<TrackMutedEvent>((_) => _refreshMics())
@@ -291,22 +296,45 @@ class LiveTalkRtc extends ChangeNotifier {
   Future<void> setRoomAudioEnabled(bool enabled) async {
     _roomAudioOn = enabled;
     notifyListeners();
+    await _applyRoomAudio();
+  }
+
+  /// Silence the room while the Game Mic records, then restore the user's
+  /// own setting (the speaker button state is not changed).
+  Future<void> holdRoomAudio(bool held) async {
+    if (_roomAudioHeld == held) return;
+    _roomAudioHeld = held;
+    await _applyRoomAudio();
+  }
+
+  Future<void> _applyRoomAudio() async {
     final room = _room;
     if (room == null) return;
+    final on = _hearRoom;
     for (final p in room.remoteParticipants.values) {
       for (final pub in p.audioTrackPublications) {
-        final track = pub.track;
-        if (track == null) continue;
-        try {
-          if (enabled) {
-            await track.enable();
-          } else {
-            await track.disable();
-          }
-        } catch (e) {
-          debugPrint('LiveTalkRtc room audio toggle failed: $e');
-        }
+        await _setPublicationAudio(pub, pub.track, on);
       }
+    }
+  }
+
+  /// Disabling only the local media track still played on some iPhones;
+  /// the publication disable also asks the server to stop sending it.
+  Future<void> _setPublicationAudio(
+    RemoteTrackPublication pub,
+    Track? track,
+    bool on,
+  ) async {
+    try {
+      if (on) {
+        await pub.enable();
+        await track?.enable();
+      } else {
+        await track?.disable();
+        await pub.disable();
+      }
+    } catch (e) {
+      debugPrint('LiveTalkRtc room audio toggle failed: $e');
     }
   }
 

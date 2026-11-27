@@ -33,12 +33,16 @@ class ClipShadowingView extends ConsumerStatefulWidget {
     required this.playback,
     required this.english,
     this.startIdx = 0,
+    this.fromIdx = 0,
+    this.toIdx,
   });
 
   final ClipDetail detail;
   final ClipPlayback playback;
   final bool english;
   final int startIdx;
+  final int fromIdx;
+  final int? toIdx;
 
   @override
   ConsumerState<ClipShadowingView> createState() => _ClipShadowingViewState();
@@ -46,7 +50,13 @@ class ClipShadowingView extends ConsumerStatefulWidget {
 
 class _ClipShadowingViewState extends ConsumerState<ClipShadowingView>
     with AutomaticKeepAliveClientMixin {
-  late int _idx = widget.startIdx;
+  late int _idx = _clampStart(widget.startIdx);
+
+  int get _first => widget.fromIdx.clamp(0, widget.detail.sentences.length - 1);
+  int get _last =>
+      (widget.toIdx ?? widget.detail.sentences.length - 1)
+          .clamp(_first, widget.detail.sentences.length - 1);
+  int _clampStart(int i) => i.clamp(_first, _last);
   _Phase _phase = _Phase.idle;
   ShadowResult? _result;
   bool _thai = false;
@@ -85,7 +95,7 @@ class _ClipShadowingViewState extends ConsumerState<ClipShadowingView>
   bool _heard = false;
 
   void _goTo(int i) {
-    if (i < 0 || i >= widget.detail.sentences.length) return;
+    if (i < _first || i > _last) return;
     widget.playback.pause();
     _attempts = 0;
     setState(() {
@@ -193,10 +203,10 @@ class _ClipShadowingViewState extends ConsumerState<ClipShadowingView>
               idx: _idx,
               correct: r.passed,
               score: r.score,
-              completed: _idx == widget.detail.sentences.length - 1,
+              completed: _idx >= _last,
             );
       }
-      if (_autoNext && r.passed && _idx < widget.detail.sentences.length - 1) {
+      if (_autoNext && r.passed && _idx < _last) {
         Timer(const Duration(milliseconds: 1400), () {
           if (mounted && _result == r) _next();
         });
@@ -221,12 +231,12 @@ class _ClipShadowingViewState extends ConsumerState<ClipShadowingView>
       _log(ClipEvents.shadowingSkipped, {'idx': _idx, 'heard': _heard});
     }
     _attempts = 0;
-    if (_idx < widget.detail.sentences.length - 1) {
+    if (_idx < _last) {
       _goTo(_idx + 1);
       unawaited(_listen());
       return;
     }
-    final total = widget.detail.sentences.length;
+    final total = _last - _first + 1;
     final avg = _best.isEmpty
         ? 0
         : (_best.values.reduce((a, b) => a + b) / _best.length).round();
@@ -261,9 +271,10 @@ class _ClipShadowingViewState extends ConsumerState<ClipShadowingView>
     super.build(context);
     final english = widget.english;
     final style = english ? AppTheme.latin : AppTheme.thai;
-    final total = widget.detail.sentences.length;
+    final total = _last - _first + 1;
     final result = _result;
     final s = _sentence;
+    final localIdx = _idx - _first + 1;
 
     return Column(
       children: [
@@ -283,7 +294,7 @@ class _ClipShadowingViewState extends ConsumerState<ClipShadowingView>
                 ),
               ),
               Text(
-                '${_idx + 1} / $total',
+                '$localIdx / $total',
                 style: AppTheme.latin(fontSize: 12, color: ClipColors.muted),
               ),
               const SizedBox(width: 10),
@@ -301,13 +312,17 @@ class _ClipShadowingViewState extends ConsumerState<ClipShadowingView>
         ),
         ClipSentencePills(
           count: total,
-          stateOf: (i) => i == _idx
-              ? PillState.current
-              : switch (_best[i]) {
-                  null => PillState.todo,
-                  final v => v >= 70 ? PillState.good : PillState.bad,
-                },
-          onTap: (i) {
+          stateOf: (local) {
+            final i = _first + local;
+            return i == _idx
+                ? PillState.current
+                : switch (_best[i]) {
+                    null => PillState.todo,
+                    final v => v >= 70 ? PillState.good : PillState.bad,
+                  };
+          },
+          onTap: (local) {
+            final i = _first + local;
             if (i == _idx) return;
             _goTo(i);
             unawaited(_listen()); // video jumps to that line and plays it
@@ -504,7 +519,7 @@ class _ClipShadowingViewState extends ConsumerState<ClipShadowingView>
                         onLongPressEnd: () => unawaited(_stop()),
                       ),
                 right: ClipMoveOnButton(
-                  label: _idx == total - 1
+                  label: _idx >= _last
                       ? (english ? 'Finish' : 'ดูสรุป')
                       : result == null
                           ? (english ? 'Skip ›' : 'ข้าม ›')

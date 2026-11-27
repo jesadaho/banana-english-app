@@ -1073,20 +1073,27 @@ Future<bool> adoptProfileIdentity(WidgetRef ref, UserProfile profile) async {
 }
 
 /// Google/Apple sign-in, then attach the Firebase user to this app account.
+///
+/// Guests always link into the current anonymous Firebase session so a **new**
+/// email keeps this device's progress / Pro. An email that already owns another
+/// Banana profile is handled separately by the API (adopt / conflict).
 Future<UserProfile> completeSocialSignIn({
   required WidgetRef ref,
   required AuthProviderKind provider,
   bool link = false,
 }) async {
   final auth = ref.read(authServiceProvider);
+  final authStatus = ref.read(userAuthStatusProvider).valueOrNull;
+  final forceLink = link || (authStatus?.isGuest ?? true);
   switch (provider) {
     case AuthProviderKind.google:
-      await auth.signInWithGoogle(link: link);
+      await auth.signInWithGoogle(link: forceLink);
     case AuthProviderKind.apple:
-      await auth.signInWithApple(link: link);
+      await auth.signInWithApple(link: forceLink);
   }
   final repo = ref.read(userRepositoryProvider);
-  final profile = link ? await repo.linkProvider() : await repo.linkAuth();
+  final profile =
+      forceLink ? await repo.linkProvider() : await repo.linkAuth();
   // Store the new session before adopting the other profile's anonymousId:
   // any request sent with the adopted id but no session gets
   // AUTH_SESSION_REPLACED, and that kick turns the learner back into a guest

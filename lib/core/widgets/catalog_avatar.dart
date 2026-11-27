@@ -115,7 +115,8 @@ class CatalogAvatar extends ConsumerWidget {
       ),
     );
     if (!circular) {
-      return SizedBox(width: size, height: size, child: ClipRect(child: portrait));
+      return SizedBox(
+          width: size, height: size, child: ClipRect(child: portrait));
     }
     return SizedBox(
       width: size,
@@ -124,12 +125,14 @@ class CatalogAvatar extends ConsumerWidget {
         fit: StackFit.expand,
         children: [
           Container(
-            decoration: BoxDecoration(shape: BoxShape.circle, color: background),
+            decoration:
+                BoxDecoration(shape: BoxShape.circle, color: background),
             clipBehavior: Clip.antiAlias,
             child: portrait,
           ),
           if (membership != SubscriptionTier.free)
-            IgnorePointer(child: CustomPaint(painter: _AvatarFrame(membership))),
+            IgnorePointer(
+                child: CustomPaint(painter: _AvatarFrame(membership))),
         ],
       ),
     );
@@ -141,20 +144,40 @@ class _AvatarFrame extends CustomPainter {
   final SubscriptionTier membership;
   @override
   void paint(Canvas canvas, Size size) {
-    final width = (size.width * .025).clamp(1.0, 4.0);
-    final rect = (Offset.zero & size).deflate(width);
-    // Pro = silver, Pro Max = gold (+ sparkle): silver < gold reads at a glance.
+    // Match the membership ring used in the leaderboard / Live Talk mock.
+    // Keep the stroke legible on 30px listeners without covering the face.
+    final width = size.width <= 32
+        ? 1.7
+        : size.width < 48
+            ? 2.0
+            : 2.5;
+    final rect = (Offset.zero & size).deflate(width / 2);
     final colors = membership == SubscriptionTier.proMax
-        ? const [Color(0xFFFFEBA1), Color(0xFFBC8B30), Color(0xFFFFE6A0)]
-        : const [Color(0xFFF4F6F9), Color(0xFF9AA3B2), Color(0xFFE6EAF0)];
+        ? const [
+            Color(0xFFFFF2B6),
+            Color(0xFFE9BD51),
+            Color(0xFFA97920),
+            Color(0xFFFFE8A0),
+          ]
+        : const [
+            Color(0xFFF8FBFF),
+            Color(0xFFA5BBD1),
+            Color(0xFF617E9E),
+            Color(0xFFE9F2FB),
+          ];
     final paint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = width
-      ..shader = LinearGradient(colors: colors).createShader(rect);
+      ..shader = LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: colors,
+      ).createShader(rect);
     canvas.drawOval(rect, paint);
-    if (membership == SubscriptionTier.proMax) {
-      final center = Offset(size.width * .84, size.height * .16);
-      final r = size.width * .07;
+    // At listener/leaderboard sizes a sparkle reads as a stray pixel.
+    if (membership == SubscriptionTier.proMax && size.width >= 48) {
+      final center = Offset(size.width * .85, size.height * .12);
+      final r = size.width * .055;
       final path = Path()
         ..moveTo(center.dx, center.dy - r)
         ..lineTo(center.dx + r * .3, center.dy - r * .3)
@@ -165,7 +188,14 @@ class _AvatarFrame extends CustomPainter {
         ..lineTo(center.dx - r, center.dy)
         ..lineTo(center.dx - r * .3, center.dy - r * .3)
         ..close();
-      canvas.drawPath(path, Paint()..color = const Color(0xFFFFEBA1));
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = const Color(0xFFA97920)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = .7,
+      );
+      canvas.drawPath(path, Paint()..color = const Color(0xFFFFF2B6));
     }
   }
 

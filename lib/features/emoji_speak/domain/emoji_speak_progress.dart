@@ -161,12 +161,26 @@ String emojiSpeakPracticeKey(EmojiSpeakItem item) => jsonEncode([
 ]);
 
 /// Authoritative item identities, not the randomly dealt round size.
+/// Falls back to the bundled pools when the API has no catalog yet (older
+/// deploy → 404) or the request fails, so the card never shows "Retry".
 final emojiSpeakPracticeCatalogProvider = FutureProvider<Map<String, Set<String>>>((ref) async {
-  final response = await ref.watch(dioProvider).get<Map<String, dynamic>>(
-    '/mini-games/emoji-speak/progress-catalog',
-  );
-  final pools = response.data?['pools'] as Map<String, dynamic>? ?? {};
-  return pools.map((id, keys) => MapEntry(id, (keys as List).cast<String>().toSet()));
+  final catalog = <String, Set<String>>{
+    for (final id in EmojiSpeakPools.poolIds)
+      id: {for (final item in EmojiSpeakPools.poolFor(id)!) emojiSpeakPracticeKey(item)},
+  };
+  try {
+    final response = await ref.watch(dioProvider).get<Map<String, dynamic>>(
+      '/mini-games/emoji-speak/progress-catalog',
+    );
+    final pools = response.data?['pools'] as Map<String, dynamic>? ?? {};
+    for (final entry in pools.entries) {
+      final keys = (entry.value as List).cast<String>().toSet();
+      if (keys.isNotEmpty) catalog[entry.key] = keys;
+    }
+  } catch (_) {
+    // Bundled catalog is good enough for the progress bar.
+  }
+  return catalog;
 });
 
 final emojiSpeakPracticedProvider = NotifierProvider.family<

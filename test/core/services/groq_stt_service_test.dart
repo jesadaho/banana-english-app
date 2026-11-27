@@ -144,4 +144,31 @@ void main() {
       expect(prompt, isNot(contains("I'm a little tired today.")));
     });
   });
+
+  group('GroqSttService.looksLikeSilenceHallucination', () {
+    test('rejects common Whisper silence fillers', () {
+      expect(
+        GroqSttService.looksLikeSilenceHallucination(
+          "I'm not sure what I'm saying",
+        ),
+        isTrue,
+      );
+      expect(
+        GroqSttService.looksLikeSilenceHallucination("I'm not sure what to say."),
+        isTrue,
+      );
+      expect(
+        GroqSttService.looksLikeSilenceHallucination('Thanks for watching!'),
+        isTrue,
+      );
+    });
+
+    test('keeps real learner replies', () {
+      expect(
+        GroqSttService.looksLikeSilenceHallucination("I'm from Thailand."),
+        isFalse,
+      );
+      expect(GroqSttService.looksLikeSilenceHallucination('Hello'), isFalse);
+    });
+  });
 }

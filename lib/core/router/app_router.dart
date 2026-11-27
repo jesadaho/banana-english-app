@@ -10,6 +10,8 @@ import '../constants/session_routing.dart';
 import '../theme/app_colors.dart';
 import 'minigame_result_transition.dart';
 import '../../features/clips/clips_access.dart';
+import '../../features/time_hop/presentation/time_hop_screen.dart';
+import '../../features/subscription/presentation/pro_game_gate.dart';
 import '../../features/clips/domain/clip_models.dart';
 import '../../features/clips/presentation/clip_player_screen.dart';
 import '../../features/clips/presentation/clips_tab_screen.dart';
@@ -115,12 +117,14 @@ import '../../features/in_on_at/presentation/in_on_at_hub_screen.dart';
 import '../../features/in_on_at/presentation/in_on_at_learn_screen.dart';
 import '../../features/in_on_at/presentation/in_on_at_play_screen.dart';
 import '../../features/in_on_at/presentation/in_on_at_result_screen.dart';
+import '../../features/in_on_at/presentation/in_on_at_start.dart' show inOnAtPathPassProvider;
 import '../../features/speak_card/domain/speak_card_rules.dart';
 import '../../features/speak_card/presentation/speak_card_hub_screen.dart';
 import '../../features/speak_card/presentation/speak_card_play_screen.dart';
 import '../../features/speak_card/presentation/speak_card_result_screen.dart';
 import '../../features/speak_card/presentation/word_cards_review_screen.dart';
 import '../../features/listen_drill/presentation/listen_drill_screen.dart';
+import '../../features/membership/domain/membership_catalog.dart';
 import '../../features/membership/presentation/debug_membership_cards_screen.dart';
 import '../../features/membership/presentation/early_bird_offer_screen.dart';
 import '../../features/membership/presentation/early_bird_purchase_screen.dart';
@@ -128,6 +132,7 @@ import '../../features/membership/presentation/early_bird_reserved_screen.dart';
 import '../../features/membership/presentation/membership_routes.dart';
 import '../../features/membership/presentation/membership_sales_screen.dart';
 import '../../features/membership/presentation/membership_theme.dart';
+import '../../features/membership/presentation/pro_launch_offer_screen.dart';
 import '../../features/onboarding_v2/domain/onboarding_version.dart';
 import '../../features/onboarding_v2/presentation/onboarding_entry_gate.dart';
 import '../../features/onboarding_v2/presentation/ov2_flow_screens.dart';
@@ -249,7 +254,9 @@ GoRouter createAppRouter(SharedPreferences prefs) {
         path: OnboardingV2Routes.notify,
         pageBuilder: (context, state) => ov2Page(
           key: state.pageKey,
-          child: const Ov2NotifyScreen(),
+          child: Ov2NotifyScreen(
+            source: state.uri.queryParameters['from'] ?? 'lesson',
+          ),
         ),
       ),
       GoRoute(
@@ -271,6 +278,21 @@ GoRouter createAppRouter(SharedPreferences prefs) {
         pageBuilder: (context, state) => ov2Page(
           key: state.pageKey,
           child: const Ov2LandingScreen(preview: true),
+        ),
+      ),
+      /// Current flow (v2 screens + v3 notify after Teacher Bee).
+      GoRoute(
+        path: '/debug/onboarding-v3',
+        pageBuilder: (context, state) => ov2Page(
+          key: state.pageKey,
+          child: const Ov2LandingScreen(preview: true),
+        ),
+      ),
+      GoRoute(
+        path: '/debug/onboarding-v3/notify',
+        pageBuilder: (context, state) => ov2Page(
+          key: state.pageKey,
+          child: const Ov2NotifyScreen(source: 'placement'),
         ),
       ),
       GoRoute(
@@ -412,12 +434,35 @@ GoRouter createAppRouter(SharedPreferences prefs) {
         builder: (context, state) => const EarlyBirdPurchaseScreen(),
       ),
       GoRoute(
+        path: MembershipRoutes.proLaunch,
+        builder: (context, state) => const ProLaunchOfferScreen(),
+      ),
+      GoRoute(
         path: MembershipRoutes.plans,
-        builder: (context, state) => MembershipSalesScreen(
-          initialPlan: state.uri.queryParameters['plan'] == 'pro'
-              ? MembershipPlan.pro
-              : MembershipPlan.proMax,
-        ),
+        builder: (context, state) {
+          final q = state.uri.queryParameters;
+          final initialPeriod = switch (q['period']) {
+            'month1' => MembershipPeriod.month1,
+            'month3' => MembershipPeriod.month3,
+            'year1' => MembershipPeriod.year1,
+            _ => MembershipPeriod.year1,
+          };
+          final serverDefault = switch (q['serverDefault']) {
+            '1' || 'true' => true,
+            '0' || 'false' => false,
+            // Pro Max–only upsells keep Pro Max; everything else follows the
+            // server's default plan (paywall A/B test).
+            _ => q['plan'] != 'max',
+          };
+          return MembershipSalesScreen(
+            initialPlan: q['plan'] == 'max'
+                ? MembershipPlan.proMax
+                : MembershipPlan.pro,
+            initialPeriod: initialPeriod,
+            serverDefault: serverDefault,
+            source: q['source'],
+          );
+        },
       ),
       GoRoute(
         path: '/settings/account',
@@ -456,7 +501,9 @@ GoRouter createAppRouter(SharedPreferences prefs) {
       ),
       GoRoute(
         path: '/learn/pronunciation',
-        builder: (context, state) => const LearnPronunciationScreen(),
+        // Games hub stays Pro; path nodes use /learn/lesson/…?from=foundation.
+        builder: (context, state) =>
+            const ProGameGate(child: LearnPronunciationScreen()),
       ),
       GoRoute(
         path: '/learn/free-talk',
@@ -489,12 +536,20 @@ GoRouter createAppRouter(SharedPreferences prefs) {
         path: '/learn/lesson/:lessonId',
         builder: (context, state) {
           final lessonId = state.pathParameters['lessonId']!;
-          return LearnLessonIntroScreen(
+          final from = state.uri.queryParameters['from'];
+          final fromPath = from == 'foundation';
+          final pronunciationStyle = from == 'pronunciation' ||
+              LessonBriefings.isPronunciationLessonId(lessonId);
+          final lesson = LearnLessonIntroScreen(
             lessonId: lessonId,
-            pronunciationStyle:
-                state.uri.queryParameters['from'] == 'pronunciation' ||
-                    LessonBriefings.isPronunciationLessonId(lessonId),
+            pronunciationStyle: pronunciationStyle,
           );
+          // Path pronunciation (?from=foundation) is free so chapters continue.
+          // Games → Pronunciation catalog stays Pro-gated.
+          if (pronunciationStyle && !fromPath) {
+            return ProGameGate(child: lesson);
+          }
+          return lesson;
         },
       ),
       GoRoute(
@@ -508,6 +563,7 @@ GoRouter createAppRouter(SharedPreferences prefs) {
         path: '/learn/lesson/:lessonId/vocab-drill',
         builder: (context, state) {
           final lessonId = state.pathParameters['lessonId']!;
+          // Follow-on after a pronunciation lesson (path or Pro catalog).
           return VocabDrillScreen(
             lessonId: lessonId,
             words: PronunciationLessons.drillWordsFor(lessonId),
@@ -582,20 +638,45 @@ GoRouter createAppRouter(SharedPreferences prefs) {
       ),
       GoRoute(
         path: '/games/in-on-at',
-        builder: (context, state) => const InOnAtHubScreen(),
+        builder: (context, state) =>
+            const ProGameGate(child: InOnAtHubScreen()),
+      ),
+      GoRoute(
+        path: '/games/time-hop/intro',
+        builder: (context, state) => const ProGameGate(
+            child: MinigamePlayIntroScreen(
+          kind: MinigamePlayKind.timeHop,
+          itemId: 'time_hop',
+        )),
+      ),
+      GoRoute(
+        path: '/games/time-hop',
+        pageBuilder: (context, state) => minigamePlayPage(
+          pageKey: state.pageKey,
+          child: const ProGameGate(child: TimeHopScreen()),
+        ),
       ),
       GoRoute(
         path: '/games/in-on-at/:topicId/learn',
-        builder: (context, state) => InOnAtLearnScreen(
+        builder: (context, state) => ProGameGate(
+            allowFree: (ref) =>
+                ref.read(inOnAtPathPassProvider) ==
+                state.pathParameters['topicId'],
+            child: InOnAtLearnScreen(
           topicId: state.pathParameters['topicId']!,
           preview: state.uri.queryParameters['preview'] == '1',
-        ),
+        )),
       ),
       GoRoute(
         path: '/games/in-on-at/:topicId',
         pageBuilder: (context, state) => minigamePlayPage(
           pageKey: state.pageKey,
-          child: InOnAtPlayScreen(topicId: state.pathParameters['topicId']!),
+          child: ProGameGate(
+              allowFree: (ref) =>
+                  ref.read(inOnAtPathPassProvider) ==
+                  state.pathParameters['topicId'],
+              child:
+                  InOnAtPlayScreen(topicId: state.pathParameters['topicId']!)),
         ),
       ),
       GoRoute(
@@ -604,10 +685,14 @@ GoRouter createAppRouter(SharedPreferences prefs) {
           final extra = state.extra;
           return fadeMinigameResultPage(
             pageKey: state.pageKey,
-            child: InOnAtResultScreen(
+            child: ProGameGate(
+                allowFree: (ref) =>
+                    ref.read(inOnAtPathPassProvider) ==
+                    state.pathParameters['topicId'],
+                child: InOnAtResultScreen(
               topicId: state.pathParameters['topicId']!,
               args: extra is InOnAtResultArgs ? extra : null,
-            ),
+            )),
           );
         },
       ),
@@ -1167,9 +1252,8 @@ GoRouter createAppRouter(SharedPreferences prefs) {
             key: ValueKey('$chatKey-$sessionKey'),
             topicId: chatKey,
             launchKey: sessionKey,
-            fromOnboarding: from == 'onboarding-v2' ||
-                from == 'growth' ||
-                from == 'debug',
+            fromOnboarding:
+                from == 'onboarding-v2' || from == 'growth' || from == 'debug',
             fromGrowth: from == 'growth',
             fromDebug: from == 'debug',
           );
@@ -1184,6 +1268,9 @@ GoRouter createAppRouter(SharedPreferences prefs) {
             key: ValueKey('$topicId-$sessionKey'),
             topicId: topicId,
             launchKey: sessionKey,
+            // Onboarding v2 "start from basics": the v1 hello chat with
+            // Teacher Bee, then back into the v2 flow.
+            introForOnboardingV2: state.uri.queryParameters['from'] == 'ov2',
           );
         },
       ),

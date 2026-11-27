@@ -5,6 +5,8 @@ import 'package:firebase_remote_config/firebase_remote_config.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../features/membership/domain/presale_config.dart';
+import '../../features/membership/domain/pro_launch_offer_config.dart';
+import '../constants/app_constants.dart';
 
 /// Firebase Remote Config keys for product feature toggles.
 ///
@@ -17,13 +19,25 @@ import '../../features/membership/domain/presale_config.dart';
 /// - [keyDailySpeakEnabled] bool — Conversation Speak Today card (default true)
 /// - [keyOnboardingVersion] string — new-user onboarding flow (`v1` / `v2`, default `v2`)
 /// - [keyProMaxPresale] JSON — Early Bird stages, see [PresaleConfig] (default off)
+/// - [keyProLaunchOffer] JSON — Banana Pro Launch Offer UI prices, see
+///   [ProLaunchOfferConfig] (default ฿299 / was ฿1,440)
 /// - [keySubscriptionSaleEnabled] bool — normal Pro / Pro Max sale (default false)
 /// - [keyLiveTalkEnabled] bool — Conversation Live Talk (default false, fail-closed)
 /// - [keyClipsEnabled] bool — Clips tab (default false, fail-closed; staging always on)
 /// - [keyClipsLockEnabled] bool — Clips practice lock: 3 free clips, then 🍌2 per clip (default false; the API reads the same key)
 /// - [keyGamesGridColumns] number — Games tab grid: 2 or 3 columns (default 3)
+/// - [keyMembershipSalesHero] string — Pro / Pro Max sales hero (`card` design
+///   cards, or `idle` for the original Teacher B animation). Default `card`.
+/// - [keyTapModeEnabled] bool — "ไม่สะดวกพูด" Tap Mode in lessons and Say It
+///   (default true; publish false to hide it, or a % condition to compare
+///   completion / retention)
+/// - [keyBugReportChannel] string — Settings "แจ้งปัญหา": `line` opens the
+///   support LINE room, `ticket` opens in-app tickets (default `line`)
+/// - [keyBugReportLineUrl] string — LINE invite URL when channel is `line`
+///   (default [AppConstants.bugReportLineUrl])
 abstract final class FeatureFlagsRemoteConfigKeys {
   static const keyProMaxPresale = 'pro_max_presale';
+  static const keyProLaunchOffer = 'pro_launch_offer';
   static const keySubscriptionSaleEnabled = 'subscription_sale_enabled';
   static const keyIapEnabled = 'iap_enabled';
   static const keyLineOpenChatEnabled = 'line_open_chat_enabled';
@@ -36,6 +50,10 @@ abstract final class FeatureFlagsRemoteConfigKeys {
   static const keyGamesGridColumns = 'games_grid_columns';
   static const keyClipsEnabled = 'clips_enabled';
   static const keyClipsLockEnabled = 'clips_lock_enabled';
+  static const keyMembershipSalesHero = 'membership_sales_hero';
+  static const keyTapModeEnabled = 'tap_mode_enabled';
+  static const keyBugReportChannel = 'bug_report_channel';
+  static const keyBugReportLineUrl = 'bug_report_line_url';
 }
 
 class FeatureFlags {
@@ -48,15 +66,46 @@ class FeatureFlags {
     this.referralEnabled = true,
     this.onboardingVersion = 'v2',
     this.presale = PresaleConfig.disabled,
+    this.proLaunchOffer = ProLaunchOfferConfig.defaults,
     this.subscriptionSaleEnabled = false,
     this.liveTalkEnabled = false,
     this.gamesGridColumns = 3,
     this.clipsEnabled = false,
     this.clipsLockEnabled = false,
+    this.membershipSalesHero = membershipSalesHeroCard,
+    this.tapModeEnabled = true,
+    this.bugReportChannel = bugReportChannelLine,
+    this.bugReportLineUrl = AppConstants.bugReportLineUrl,
   });
+
+  /// Settings "แจ้งปัญหา": `line` or `ticket`.
+  static const bugReportChannelLine = 'line';
+  static const bugReportChannelTicket = 'ticket';
+
+  /// Raw Remote Config value (`line` / `ticket`).
+  final String bugReportChannel;
+
+  /// LINE invite URL when [bugReportUsesLine] is true.
+  final String bugReportLineUrl;
+
+  static bool bugReportUsesLine(String? raw) =>
+      (raw ?? '').trim().toLowerCase() != bugReportChannelTicket;
+
+  /// "ไม่สะดวกพูด" Tap Mode (build the answer from word chips). Default on.
+  final bool tapModeEnabled;
 
   /// Clips practice lock (Dictation · Shadowing · word meanings). Off = all free.
   final bool clipsLockEnabled;
+
+  /// Pro / Pro Max sales hero. `card` (design cards) or `idle` (Teacher B).
+  final String membershipSalesHero;
+
+  static const membershipSalesHeroCard = 'card';
+  static const membershipSalesHeroIdle = 'idle';
+
+  /// Only an explicit `idle` restores the original Teacher B hero.
+  static bool membershipSalesUsesCard(String? raw) =>
+      (raw ?? '').trim().toLowerCase() != membershipSalesHeroIdle;
 
   /// Clips tab (YouTube clips: watch · dictation · shadowing). Fail-closed.
   final bool clipsEnabled;
@@ -69,6 +118,9 @@ class FeatureFlags {
 
   /// Pro Max Early Bird config (fail-closed).
   final PresaleConfig presale;
+
+  /// Banana Pro Launch Offer UI prices (`priceThb` / `wasPriceThb`).
+  final ProLaunchOfferConfig proLaunchOffer;
 
   /// Normal Pro / Pro Max sale. Independent from [iapEnabled] (banana shop).
   final bool subscriptionSaleEnabled;
@@ -101,6 +153,8 @@ class FeatureFlags {
     foundationPathVersion: 'v7',
     adventureCourseVersion: 'a2',
     liveTalkEnabled: false,
+    bugReportChannel: bugReportChannelLine,
+    bugReportLineUrl: AppConstants.bugReportLineUrl,
   );
 }
 
@@ -161,14 +215,28 @@ class FeatureFlagsRemoteConfig {
       FeatureFlagsRemoteConfigKeys.keyReferralEnabled: true,
       FeatureFlagsRemoteConfigKeys.keyOnboardingVersion: 'v2',
       FeatureFlagsRemoteConfigKeys.keyProMaxPresale: PresaleConfig.defaultJson,
+      FeatureFlagsRemoteConfigKeys.keyProLaunchOffer:
+          ProLaunchOfferConfig.defaultJson,
       FeatureFlagsRemoteConfigKeys.keySubscriptionSaleEnabled: false,
       FeatureFlagsRemoteConfigKeys.keyLiveTalkEnabled: false,
       FeatureFlagsRemoteConfigKeys.keyGamesGridColumns: 3,
       FeatureFlagsRemoteConfigKeys.keyClipsEnabled: false,
       FeatureFlagsRemoteConfigKeys.keyClipsLockEnabled: false,
+      FeatureFlagsRemoteConfigKeys.keyMembershipSalesHero:
+          FeatureFlags.membershipSalesHeroCard,
+      FeatureFlagsRemoteConfigKeys.keyTapModeEnabled: true,
+      FeatureFlagsRemoteConfigKeys.keyBugReportChannel:
+          FeatureFlags.bugReportChannelLine,
+      FeatureFlagsRemoteConfigKeys.keyBugReportLineUrl:
+          AppConstants.bugReportLineUrl,
     });
 
     await remoteConfig.fetchAndActivate();
+
+    final lineUrl = _remoteString(
+      remoteConfig,
+      FeatureFlagsRemoteConfigKeys.keyBugReportLineUrl,
+    );
 
     return FeatureFlags(
       iapEnabled:
@@ -191,6 +259,12 @@ class FeatureFlagsRemoteConfig {
           FeatureFlagsRemoteConfigKeys.keyProMaxPresale,
         ),
       ),
+      proLaunchOffer: ProLaunchOfferConfig.parse(
+        _remoteString(
+          remoteConfig,
+          FeatureFlagsRemoteConfigKeys.keyProLaunchOffer,
+        ),
+      ),
       subscriptionSaleEnabled: remoteConfig
           .getBool(FeatureFlagsRemoteConfigKeys.keySubscriptionSaleEnabled),
       liveTalkEnabled:
@@ -202,6 +276,14 @@ class FeatureFlagsRemoteConfig {
           remoteConfig.getBool(FeatureFlagsRemoteConfigKeys.keyClipsEnabled),
       clipsLockEnabled: remoteConfig
           .getBool(FeatureFlagsRemoteConfigKeys.keyClipsLockEnabled),
+      membershipSalesHero: remoteConfig
+          .getString(FeatureFlagsRemoteConfigKeys.keyMembershipSalesHero),
+      tapModeEnabled:
+          remoteConfig.getBool(FeatureFlagsRemoteConfigKeys.keyTapModeEnabled),
+      bugReportChannel: remoteConfig
+          .getString(FeatureFlagsRemoteConfigKeys.keyBugReportChannel),
+      bugReportLineUrl:
+          lineUrl.isEmpty ? AppConstants.bugReportLineUrl : lineUrl,
     );
   }
 

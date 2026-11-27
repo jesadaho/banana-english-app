@@ -1,3 +1,5 @@
+import '../../../core/hints/item_hint.dart';
+
 /// One Describe It card: picture → speak English.
 class DescribeItItem {
   const DescribeItItem({
@@ -10,7 +12,14 @@ class DescribeItItem {
     this.hintEn,
     this.questionEn,
     this.helperChoices = const [],
+    this.apiHint,
   });
+
+  /// Hints decided by the API for this item (frame, word bank).
+  final ItemHint? apiHint;
+
+  /// [apiHint], or the full `hintEn` frame for older APIs / local pools.
+  ItemHint get hint => apiHint ?? ItemHint.legacy(frame: hintEn);
 
   final String id;
   final String promptTh;
@@ -60,6 +69,7 @@ class DescribeItItem {
               .where((e) => e.isNotEmpty)
               .toList(growable: false) ??
           const [],
+      apiHint: ItemHint.fromJson(json['hint']),
     );
   }
 }

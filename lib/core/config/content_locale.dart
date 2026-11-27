@@ -2177,6 +2177,46 @@ class ContentLocaleResolver {
   static String settingsLessonBgm(ContentLocale locale) =>
       isEnglish(locale) ? 'Lesson music' : 'เพลงประกอบบทเรียน';
 
+  static String settingsResetCourse(ContentLocale locale) =>
+      isEnglish(locale) ? 'Reset course progress' : 'รีเซ็ตความคืบหน้าคอร์ส';
+
+  static String settingsResetCoursePickTitle(ContentLocale locale) =>
+      isEnglish(locale) ? 'Which course?' : 'รีเซ็ตคอร์สไหน?';
+
+  static String settingsResetCourseFoundation(ContentLocale locale) =>
+      isEnglish(locale) ? 'Foundation (A1)' : 'Foundation (A1)';
+
+  static String settingsResetCourseAdventure(ContentLocale locale) =>
+      isEnglish(locale) ? 'Adventure (A2)' : 'Adventure (A2)';
+
+  static String settingsResetCourseTitle(
+    ContentLocale locale, {
+    required String courseLabel,
+  }) =>
+      isEnglish(locale) ? 'Reset $courseLabel?' : 'รีเซ็ต $courseLabel?';
+
+  static String settingsResetCourseBody(
+    ContentLocale locale, {
+    required String courseLabel,
+  }) =>
+      isEnglish(locale)
+          ? 'This clears your $courseLabel progress so you start from the beginning. Other courses, bananas, membership, streak, and avatars are kept.'
+          : 'จะล้างความคืบหน้า $courseLabel แล้วเริ่มจากต้นใหม่ คอร์สอื่น กล้วย สมาชิก สตรีค และอวาตาร์ยังอยู่เหมือนเดิม';
+
+  static String settingsResetCourseConfirm(ContentLocale locale) =>
+      isEnglish(locale) ? 'Reset' : 'รีเซ็ต';
+
+  static String settingsResetCourseDone(
+    ContentLocale locale, {
+    required String courseLabel,
+  }) =>
+      isEnglish(locale)
+          ? '$courseLabel reset — you can start from the first stage'
+          : 'รีเซ็ต $courseLabel แล้ว — เริ่มจากด่านแรกได้เลย';
+
+  static String settingsResetCourseFailed(ContentLocale locale) =>
+      isEnglish(locale) ? 'Couldn’t reset course. Try again.' : 'รีเซ็ตคอร์สไม่สำเร็จ ลองอีกครั้งนะ';
+
   static String settingsThaiSubtitle(ContentLocale locale) =>
       isEnglish(locale) ? 'Thai Subtitle' : 'คำบรรยายไทย';
 
@@ -2889,6 +2929,12 @@ class ContentLocaleResolver {
       isEnglish(locale)
           ? 'New missions are ready! 🍌'
           : 'ภารกิจใหม่พร้อมแล้ว! 🍌';
+
+  /// Onboarding v3 notify step — same copy as v1, without the banana emoji.
+  static String notificationIntroTitleV3(ContentLocale locale) =>
+      isEnglish(locale)
+          ? 'New missions are ready!'
+          : 'ภารกิจใหม่พร้อมแล้ว!';
 
   static String notificationIntroBody(ContentLocale locale) => isEnglish(locale)
       ? 'Let Teacher Bee remind you when a new daily mission is ready'

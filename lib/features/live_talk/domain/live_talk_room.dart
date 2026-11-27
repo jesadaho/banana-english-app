@@ -223,6 +223,7 @@ class LiveTalkScheduledSession {
     required this.startsAt,
     required this.endsAt,
     required this.host,
+    this.interest = LiveTalkSessionInterest.none,
   });
 
   final String id;
@@ -231,6 +232,9 @@ class LiveTalkScheduledSession {
   final DateTime startsAt;
   final DateTime endsAt;
   final LiveTalkPerson host;
+
+  /// "สนใจ": who tapped it (older API: none).
+  final LiveTalkSessionInterest interest;
 
   bool startedAt(DateTime now) => !startsAt.isAfter(now) && endsAt.isAfter(now);
 
@@ -249,6 +253,37 @@ class LiveTalkScheduledSession {
       host: LiveTalkPerson.fromJson(
         host is Map ? Map<String, dynamic>.from(host) : const {},
       ),
+      interest: LiveTalkSessionInterest.fromJson(json['interest']),
+    );
+  }
+}
+
+/// "สนใจ" on an upcoming session: total, whether I tapped it, and up to 4
+/// avatar ids (mine first when [mine]).
+class LiveTalkSessionInterest {
+  const LiveTalkSessionInterest({
+    required this.count,
+    required this.mine,
+    this.avatarIds = const [],
+  });
+
+  static const none = LiveTalkSessionInterest(count: 0, mine: false);
+
+  final int count;
+  final bool mine;
+  final List<String?> avatarIds;
+
+  static LiveTalkSessionInterest fromJson(Object? raw) {
+    if (raw is! Map) return none;
+    final avatars = raw['avatars'];
+    return LiveTalkSessionInterest(
+      count: (raw['count'] as num?)?.toInt() ?? 0,
+      mine: raw['mine'] == true,
+      avatarIds: [
+        if (avatars is List)
+          for (final a in avatars)
+            if (a is Map) a['avatarId'] as String?,
+      ],
     );
   }
 }

@@ -11,6 +11,8 @@ import '../clip_analytics.dart';
 import '../clips_access.dart';
 import '../data/clips_repository.dart';
 import '../domain/clip_models.dart';
+import '../../membership/presentation/membership_routes.dart';
+import '../../subscription/subscription_access.dart';
 import 'clips_style.dart';
 
 /// Summary after clip practice, following the Clips design overview.
@@ -256,7 +258,15 @@ class ClipSummaryScreen extends ConsumerWidget {
                         });
                         final router = GoRouter.of(context);
                         _backToTab(context, ref);
-                        router.push(ClipRoutes.clip(next.id, mode: mode.name));
+                        // Banana Original (Pro): free users → plans page.
+                        router.push(
+                          clipNeedsPro(
+                            next,
+                            ref.read(effectiveSubscriptionProvider).tier,
+                          )
+                              ? MembershipRoutes.plansFor(proMax: false)
+                              : ClipRoutes.clip(next.id, mode: mode.name),
+                        );
                       },
                     ),
                   ],

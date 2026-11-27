@@ -47,6 +47,7 @@ abstract final class LessonBriefings {
       'assets/images/learn/a2_lesson_cover.webp';
 
   static bool isPronunciationLessonId(String lessonId) =>
+      PronunciationLessons.byId(lessonId) != null ||
       lessonId.startsWith('pron_') ||
       lessonId.startsWith('fnd_v6_pron_') ||
       lessonId.startsWith('fnd_v7_pron_') ||

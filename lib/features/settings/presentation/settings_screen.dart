@@ -13,6 +13,7 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/services/auth_service.dart';
+import '../../../core/services/feature_flags_remote_config.dart';
 import '../../../core/services/mic_permission_dialog.dart';
 import '../../../domain/entities/entities.dart';
 import '../../../core/services/notification_service.dart';
@@ -20,6 +21,7 @@ import '../../../core/theme/app_breakpoints.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../about_you_survey/domain/about_you_survey_gate.dart';
+import '../../onboarding_v2/domain/onboarding_v2_state.dart';
 import '../../onboarding_v2/domain/onboarding_version.dart';
 import '../../clips/clips_debug.dart';
 import '../../onboarding_v2/presentation/debug_placement_preview.dart';
@@ -66,6 +68,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _refillingOtherBananas = false;
   bool _resettingStreak = false;
   bool _resettingProgress = false;
+  bool _resettingCourse = false;
   bool _resettingDailySpeak = false;
   bool _resettingPlacementRetest = false;
   bool _clearingFoundationCache = false;
@@ -216,6 +219,181 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       );
     } finally {
       if (mounted) setState(() => _resettingProgress = false);
+    }
+  }
+
+  Future<void> _confirmResetCourse() async {
+    if (_resettingCourse) return;
+    final locale = ref.read(contentLocaleProvider);
+    final picked = await _pickResetCourse(locale);
+    if (picked == null || !mounted) return;
+    final textStyle = ContentLocaleResolver.isEnglish(locale)
+        ? AppTheme.latin
+        : AppTheme.thai;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: AppColors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+          title: Text(
+            ContentLocaleResolver.settingsResetCourseTitle(
+              locale,
+              courseLabel: picked.label,
+            ),
+            style: textStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: AppColors.charcoal,
+            ),
+          ),
+          content: Text(
+            ContentLocaleResolver.settingsResetCourseBody(
+              locale,
+              courseLabel: picked.label,
+            ),
+            style: textStyle(
+              fontSize: 15,
+              height: 1.45,
+              color: AppColors.mutedGray,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: Text(
+                ContentLocaleResolver.isEnglish(locale) ? 'Cancel' : 'ยกเลิก',
+                style: textStyle(
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.mutedGray,
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(
+                ContentLocaleResolver.settingsResetCourseConfirm(locale),
+                style: textStyle(
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.listeningRed,
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed != true || !mounted) return;
+    await _resetCourse(picked);
+  }
+
+  Future<({String pathId, String label})?> _pickResetCourse(
+    ContentLocale locale,
+  ) async {
+    final sheetContext = rootNavigatorKey.currentContext ?? context;
+    final textStyle = ContentLocaleResolver.isEnglish(locale)
+        ? AppTheme.latin
+        : AppTheme.thai;
+    final options = <({String pathId, String label})>[
+      (
+        pathId: 'foundation_v7',
+        label: ContentLocaleResolver.settingsResetCourseFoundation(locale),
+      ),
+      (
+        pathId: 'adventure_a2',
+        label: ContentLocaleResolver.settingsResetCourseAdventure(locale),
+      ),
+    ];
+    return showModalBottomSheet<({String pathId, String label})>(
+      context: sheetContext,
+      useRootNavigator: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) {
+        return Container(
+          padding: EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            AppSpacing.md,
+            AppSpacing.lg,
+            AppSpacing.lg + MediaQuery.paddingOf(sheetCtx).bottom,
+          ),
+          decoration: const BoxDecoration(
+            color: AppColors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppColors.cardBorder,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              Text(
+                ContentLocaleResolver.settingsResetCoursePickTitle(locale),
+                style: textStyle(
+                  fontSize: 18,
+                  fontWeight: AppTheme.sectionHeaderWeight,
+                  color: AppTheme.h2Color,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              ...options.map((option) {
+                return ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(option.label, style: textStyle(fontSize: 16)),
+                  onTap: () => Navigator.of(sheetCtx).pop(option),
+                );
+              }),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _resetCourse(({String pathId, String label}) course) async {
+    if (_resettingCourse) return;
+    setState(() => _resettingCourse = true);
+    final locale = ref.read(contentLocaleProvider);
+    try {
+      await ref
+          .read(learnPathRepositoryProvider)
+          .resetCourse(pathId: course.pathId);
+      await clearLearnPathCaches(ref);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            ContentLocaleResolver.settingsResetCourseDone(
+              locale,
+              courseLabel: course.label,
+            ),
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            ContentLocaleResolver.settingsResetCourseFailed(locale),
+          ),
+          backgroundColor: AppColors.listeningRed,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _resettingCourse = false);
     }
   }
 
@@ -902,6 +1080,40 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
+  Future<void> _openBugReport() async {
+    final flags = ref.read(featureFlagsProvider).valueOrNull;
+    final useLine = FeatureFlags.bugReportUsesLine(flags?.bugReportChannel);
+    if (!useLine) {
+      if (!mounted) return;
+      context.push('/settings/bug-report/tickets');
+      return;
+    }
+    final locale = ref.read(contentLocaleProvider);
+    final raw = (flags?.bugReportLineUrl ?? AppConstants.bugReportLineUrl).trim();
+    final uri = Uri.tryParse(raw);
+    if (uri == null) {
+      if (!mounted) return;
+      context.push('/settings/bug-report/tickets');
+      return;
+    }
+    try {
+      final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (launched) return;
+      throw Exception('launchUrl returned false');
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            ContentLocaleResolver.settingsChatOpenFailed(error, locale),
+          ),
+          backgroundColor: AppColors.listeningRed,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
   Future<void> _openPrivacyPolicy() async {
     final locale = ref.read(contentLocaleProvider);
     final uri = Uri.parse(AppConstants.privacyPolicyUrl);
@@ -957,6 +1169,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final teacherHybridSpeech = ref.watch(teacherHybridSpeechProvider);
     final chatDebugLogs = ref.watch(chatDebugLogsProvider);
     final debugUnlockAllLessons = ref.watch(debugUnlockAllLessonsProvider);
+    final debugProGamesUnlocked =
+        ref.watch(subscriptionDebugOverrideProvider) == SubscriptionTier.pro;
     final debugForceGcpStt = ref.watch(debugForceGcpSttProvider);
     final debugFoundationPathMap = ref.watch(debugFoundationPathMapProvider);
     final thaiSubtitle = ref.watch(thaiSubtitleProvider);
@@ -989,6 +1203,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ))
             MeSubPageHeader(
               title: ContentLocaleResolver.settingsTitle(contentLocale),
+              // ListView already applies pagePad — don't inset Back twice.
+              horizontalPadding: 0,
             )
           else
             AppPageHeader.title(
@@ -1096,6 +1312,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       .setEnabled(!lessonBgmEnabled);
                 },
               ),
+              SettingsListTile(
+                locale: contentLocale,
+                icon: Icons.restart_alt_rounded,
+                label: ContentLocaleResolver.settingsResetCourse(contentLocale),
+                enabled: !_resettingCourse,
+                onTap: () => unawaited(_confirmResetCourse()),
+              ),
             ],
           ),
           SizedBox(height: layout.sectionGap),
@@ -1163,7 +1386,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 locale: contentLocale,
                 icon: Icons.bug_report_outlined,
                 label: ContentLocaleResolver.settingsBugReport(contentLocale),
-                onTap: () => context.push('/settings/bug-report/tickets'),
+                onTap: () => unawaited(_openBugReport()),
               ),
               SettingsListTile(
                 locale: contentLocale,
@@ -1443,6 +1666,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
+                    title: const Text('ปลดล็อกเกม Pro (ทดสอบ)'),
+                    subtitle: const Text(
+                      'เปิด in · on · at, Time Hop และ Pronunciation ชั่วคราว',
+                    ),
+                    secondary: const Icon(Icons.lock_open_rounded),
+                    value: debugProGamesUnlocked,
+                    onChanged: (value) {
+                      ref
+                          .read(subscriptionDebugOverrideProvider.notifier)
+                          .state = value ? SubscriptionTier.pro : null;
+                    },
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
                     title: const Text('บังคับ STT = GCP'),
                     subtitle: const Text(
                       'ข้าม Groq ถอดเสียงผ่าน Banana API / Google Speech — เทส fallback',
@@ -1519,6 +1756,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     icon: const Text('🆕'),
                     label: Text(
                       'Onboarding v2 (preview ไม่บันทึก)',
+                      style: AppTheme.thai(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  FilledButton.tonalIcon(
+                    onPressed: () => context.push('/debug/onboarding-v3'),
+                    icon: const Text('🔔'),
+                    label: Text(
+                      'Onboarding v3 (preview ไม่บันทึก)',
+                      style: AppTheme.thai(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  FilledButton.tonalIcon(
+                    onPressed: () {
+                      ref.read(onboardingV2Provider.notifier).startPreview();
+                      context.push('/debug/onboarding-v3/notify');
+                    },
+                    icon: const Text('🔔'),
+                    label: Text(
+                      'Onboarding v3 · หน้าแจ้งเตือน',
                       style: AppTheme.thai(fontWeight: FontWeight.w700),
                     ),
                   ),

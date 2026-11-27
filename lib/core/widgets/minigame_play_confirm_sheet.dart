@@ -297,6 +297,11 @@ abstract final class MinigameConfirmCopy {
           ? 'Listen to the clip, then say the answer'
           : 'ฟังเสียง แล้วพูดคำตอบ';
 
+  static String timeHopBlurb(ContentLocale locale) =>
+      ContentLocaleResolver.isEnglish(locale)
+          ? 'Hear the chant, then say each verb in the right time'
+          : 'ฟังเพลง แล้วพูดคำกริยาให้ตรงกับช่วงเวลา';
+
   static String listenDrillBlurb(ContentLocale locale) =>
       ContentLocaleResolver.isEnglish(locale)
           ? 'Listen to the sentence, then tap the words in order'

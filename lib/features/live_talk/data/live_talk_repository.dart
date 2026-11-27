@@ -131,6 +131,18 @@ class LiveTalkRepository {
         .toList(growable: false);
   }
 
+  /// "สนใจ" on / off for an upcoming session; returns the new numbers.
+  Future<LiveTalkSessionInterest> setSessionInterest(
+    String sessionId, {
+    required bool on,
+  }) async {
+    final response = await _dio.post<Map<String, dynamic>>(
+      '/live-talk/sessions/$sessionId/interest',
+      data: {'on': on},
+    );
+    return LiveTalkSessionInterest.fromJson(response.data?['interest']);
+  }
+
   Future<LiveTalkJoinResult> createRoom({
     required String title,
     String description = '',

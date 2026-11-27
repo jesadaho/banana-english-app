@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -15,11 +16,60 @@ import 'web_iframe_block_stub.dart'
 abstract class ClipPlayback extends ChangeNotifier {
   ClipPlayback() {
     _poll = Timer.periodic(const Duration(milliseconds: 200), (_) => _tick());
+    // App to the background (screen off, home, app switch): the OS pauses
+    // the video but our `playing` stayed true, so ▶ still showed ⏸ on return.
+    // Pause through the app instead — state, buttons and the sentence
+    // deadline stay in step. On return the learner taps ▶ again.
+    _life = AppLifecycleListener(
+      onStateChange: (state) {
+        if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused) {
+          if (playing && !_disposed) unawaited(pause());
+        }
+      },
+    );
   }
 
-  factory ClipPlayback.forClip(ClipCard clip) => clip.isDirectVideo
-      ? _VideoFilePlayback(clip.videoUrl)
-      : _YoutubePlayback(clip.youtubeId);
+  late final AppLifecycleListener _life;
+
+  /// Voice clips: the scene picked in Transcript (null = whole clip). When
+  /// it has played to its end the voice card offers [onReplayScene] /
+  /// [onNextScene] (set by the player screen).
+  ClipScene? focusScene;
+  VoidCallback? onReplayScene;
+  VoidCallback? onNextScene;
+
+  /// Copy language for labels drawn by [buildView].
+  bool english = false;
+
+  factory ClipPlayback.forClip(
+    ClipCard clip, {
+    List<ClipStill> stills = const [],
+    List<ClipScene> scenes = const [],
+  }) {
+    if (clip.isAudioOnly) {
+      return _AudioFilePlayback(
+        clip.videoUrl,
+        durationSec: clip.durationSec,
+        stills: stills,
+        scenes: scenes,
+      );
+    }
+    if (clip.isDirectVideo) return _VideoFilePlayback(clip.videoUrl);
+    return _YoutubePlayback(clip.youtubeId);
+  }
+
+  /// Scrub the timeline (Watch / voice player). Clears any sentence stop.
+  Future<void> seekToMs(int ms) async {
+    _until = null;
+    _deadline = null;
+    _seekGen++;
+    _reachedStart = true;
+    _seekFromMs = positionMs;
+    _seekTargetMs = ms.clamp(0, 1 << 31);
+    positionMs = _seekTargetMs;
+    notifyListeners();
+    await _seek(_seekTargetMs / 1000);
+  }
 
   Timer? _poll;
 
@@ -36,6 +86,17 @@ abstract class ClipPlayback extends ChangeNotifier {
 
   /// Bumps when a sentence finishes playing to its end.
   int finishedCount = 0;
+
+  /// The player can take commands (YouTube embed loaded / video initialised).
+  /// The Watch ▶ stays disabled until then. Notifies when it flips to true.
+  bool get ready => true;
+
+  bool _disposed = false;
+
+  /// For async callbacks that can land after the screen closed.
+  void _notifyIfAlive() {
+    if (!_disposed) notifyListeners();
+  }
 
   // ---- per source
   Widget buildView();
@@ -292,6 +353,8 @@ abstract class ClipPlayback extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
+    _life.dispose();
     _poll?.cancel();
     unawaited(_close());
     super.dispose();
@@ -334,7 +397,15 @@ class _YoutubePlayback extends ClipPlayback {
   late final Future<void> _ready;
   bool _isReady = false;
 
+  @override
+  bool get ready => _isReady;
+
   Future<void> _waitUntilReady() async {
+    await _pollUntilReady();
+    _notifyIfAlive(); // ▶ enabled
+  }
+
+  Future<void> _pollUntilReady() async {
     final deadline = DateTime.now().add(const Duration(seconds: 15));
     while (!_isReady && DateTime.now().isBefore(deadline)) {
       if (controller.value.playerState != PlayerState.unknown) {
@@ -476,11 +547,18 @@ class _YoutubePlayback extends ClipPlayback {
 class _VideoFilePlayback extends ClipPlayback {
   _VideoFilePlayback(String url)
       : controller = VideoPlayerController.networkUrl(Uri.parse(url)) {
-    _ready = controller.initialize().then((_) => notifyListeners());
+    _ready = controller.initialize().whenComplete(() {
+      _initDone = true;
+      _notifyIfAlive();
+    });
   }
 
   final VideoPlayerController controller;
   late final Future<void> _ready;
+  bool _initDone = false;
+
+  @override
+  bool get ready => _initDone;
 
   @override
   Widget buildView() {
@@ -541,4 +619,612 @@ class _VideoFilePlayback extends ClipPlayback {
 
   @override
   Future<void> _close() => controller.dispose();
+}
+
+/// MP3 (or other audio URL) — voice player; photograph stills when provided.
+class _AudioFilePlayback extends _VideoFilePlayback {
+  _AudioFilePlayback(
+    super.url, {
+    this.durationSec = 0,
+    this.stills = const [],
+    this.scenes = const [],
+  });
+
+  final int durationSec;
+  final List<ClipStill> stills;
+
+  /// Mini scenes: label + ticks on the timeline (voice clips without photos).
+  final List<ClipScene> scenes;
+
+  /// Scene change while playing → the card glows for a moment.
+  int? _lastSceneIdx;
+  DateTime _glowUntil = DateTime.fromMillisecondsSinceEpoch(0);
+
+  void _noteScene(ClipScene? scene) {
+    final idx = scene?.index;
+    if (idx == _lastSceneIdx) return;
+    final changed = _lastSceneIdx != null && playing;
+    _lastSceneIdx = idx;
+    if (!changed) return;
+    _glowUntil = DateTime.now().add(const Duration(milliseconds: 700));
+    Future<void>.delayed(const Duration(milliseconds: 750), _notifyIfAlive);
+  }
+
+  static const _card = Color(0xFF1A1A1A);
+  static const _track = Color(0xFF3A3A3C);
+
+  ClipStill? _stillAt(int posMs) {
+    if (stills.isEmpty) return null;
+    ClipStill? hit;
+    for (final s in stills) {
+      if (posMs >= s.startMs) hit = s;
+    }
+    return hit ?? stills.first;
+  }
+
+  @override
+  Widget buildView() {
+    // Fixed aspect box so the hidden VideoPlayer cannot blow up layout.
+    // Every voice clip (photo or not): same 16:9 box as video clips, so the
+    // transcript keeps its room.
+    return AspectRatio(
+      aspectRatio: 16 / 9,
+      child: ColoredBox(
+        color: Colors.black,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // Decoder only — never participates in sizing.
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Opacity(
+                  opacity: 0,
+                  child: ValueListenableBuilder<VideoPlayerValue>(
+                    valueListenable: controller,
+                    builder: (context, value, _) {
+                      if (!value.isInitialized) {
+                        return const SizedBox.shrink();
+                      }
+                      return VideoPlayer(controller);
+                    },
+                  ),
+                ),
+              ),
+            ),
+            ListenableBuilder(
+              listenable: this,
+              builder: (context, _) {
+                return ValueListenableBuilder<VideoPlayerValue>(
+                  valueListenable: controller,
+                  builder: (context, value, _) {
+                    if (!value.isInitialized) {
+                      return const Center(
+                        child: CircularProgressIndicator(color: Colors.white),
+                      );
+                    }
+                    final totalMs = value.duration.inMilliseconds > 0
+                        ? value.duration.inMilliseconds
+                        : (durationSec * 1000).clamp(0, 1 << 31);
+                    final posMs = positionMs.clamp(0, totalMs);
+                    final progress = totalMs <= 0
+                        ? 0.0
+                        : (posMs / totalMs).clamp(0.0, 1.0);
+                    final still = _stillAt(posMs);
+                    // Photo clips show the still only; the wave is for
+                    // voice clips without a picture.
+                    final wavePill = _VoiceWavePill(active: playing);
+                    final scene =
+                        still == null ? clipSceneAt(scenes, posMs) : null;
+                    _noteScene(scene);
+                    final glow = DateTime.now().isBefore(_glowUntil);
+                    final focus = focusScene;
+                    final sceneEnded = focus != null &&
+                        scene?.index == focus.index &&
+                        !playing &&
+                        !seekPending &&
+                        posMs >= focus.endMs - 250;
+
+                    final media = still != null
+                        ? ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: ColoredBox(
+                              color: const Color(0xFF111111),
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  AnimatedSwitcher(
+                                    duration:
+                                        const Duration(milliseconds: 450),
+                                    switchInCurve: Curves.easeInOut,
+                                    switchOutCurve: Curves.easeInOut,
+                                    transitionBuilder: (child, anim) {
+                                      return FadeTransition(
+                                        opacity: anim,
+                                        child: child,
+                                      );
+                                    },
+                                    child: Image.network(
+                                      still.imageUrl,
+                                      key: ValueKey(still.id),
+                                      // Fit the height, never crop (side bars ok).
+                                      fit: BoxFit.contain,
+                                      width: double.infinity,
+                                      height: double.infinity,
+                                      gaplessPlayback: true,
+                                      errorBuilder: (_, __, ___) =>
+                                          const ColoredBox(
+                                        color: Color(0xFF2C2C2E),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          )
+                        : Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            child: scene == null
+                                ? Center(child: wavePill)
+                                : _VoiceSceneStage(
+                                    scene: scene,
+                                    english: english,
+                                    ended: sceneEnded,
+                                    wave: wavePill,
+                                    onReplay: onReplayScene,
+                                    onNext: onNextScene,
+                                  ),
+                          );
+
+                    return Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 280),
+                        decoration: BoxDecoration(
+                          color: _card,
+                          borderRadius: BorderRadius.circular(18),
+                          // New scene: a short yellow glow (no sound).
+                          boxShadow: glow
+                              ? const [
+                                  BoxShadow(
+                                    color: Color(0xFFFFD93D),
+                                    spreadRadius: 2,
+                                  ),
+                                  BoxShadow(
+                                    color: Color(0x59FFD93D),
+                                    blurRadius: 24,
+                                  ),
+                                ]
+                              : const [],
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+                          child: Column(
+                            children: [
+                              Expanded(child: media),
+                              SliderTheme(
+                                data: SliderTheme.of(context).copyWith(
+                                  trackHeight: 3,
+                                  activeTrackColor: Colors.white70,
+                                  inactiveTrackColor: _track,
+                                  thumbColor: Colors.white,
+                                  overlayColor:
+                                      Colors.white.withValues(alpha: 0.12),
+                                  thumbShape: const RoundSliderThumbShape(
+                                    enabledThumbRadius: 6,
+                                  ),
+                                  overlayShape:
+                                      const RoundSliderOverlayShape(
+                                    overlayRadius: 14,
+                                  ),
+                                ),
+                                child: _SceneTicks(
+                                  scenes: scenes,
+                                  focus: focusScene,
+                                  totalMs: totalMs,
+                                  posMs: posMs,
+                                  slider: Slider(
+                                  value: progress,
+                                  onChanged: totalMs <= 0
+                                      ? null
+                                      : (v) {
+                                          positionMs =
+                                              (v * totalMs).round();
+                                          notifyListeners();
+                                        },
+                                  onChangeEnd: totalMs <= 0
+                                      ? null
+                                      : (v) {
+                                          unawaited(
+                                            seekToMs(
+                                              (v * totalMs).round(),
+                                            ),
+                                          );
+                                        },
+                                  ),
+                                ),
+                              ),
+                              Padding(
+                                padding:
+                                    const EdgeInsets.fromLTRB(4, 0, 4, 4),
+                                child: Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      _fmtMs(posMs),
+                                      style: const TextStyle(
+                                        color: Color(0xFFAEAEB2),
+                                        fontSize: 12,
+                                        fontFeatures: [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                    if (focus != null && still == null)
+                                      Text(
+                                        '${english ? 'Scene' : 'ฉาก'} '
+                                        '${focus.index + 1}: '
+                                        '${_fmtMs(focus.startMs)} – '
+                                        '${_fmtMs(focus.endMs)}',
+                                        style: const TextStyle(
+                                          color: Color(0xFFFFD93D),
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          fontFeatures: [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        ),
+                                      ),
+                                    Text(
+                                      _fmtMs(totalMs),
+                                      style: const TextStyle(
+                                        color: Color(0xFFAEAEB2),
+                                        fontSize: 12,
+                                        fontFeatures: [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static String _fmtMs(int ms) {
+    final totalSec = (ms / 1000).floor().clamp(0, 24 * 3600);
+    final m = totalSec ~/ 60;
+    final s = (totalSec % 60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
+}
+
+/// Full-width rounded pill with a voice-like equalizer while audio plays.
+///
+/// Each bar mixes two sines with its own speeds and phases (seeded, so the
+/// pattern is stable), shaped by a centre-heavy envelope. Speeds are whole
+/// cycles per [_loop] so the repeat has no seam. Play/pause eases the
+/// amplitude in/out instead of snapping; the ticker stops when idle.
+class _VoiceWavePill extends StatefulWidget {
+  const _VoiceWavePill({required this.active});
+
+  final bool active;
+
+  @override
+  State<_VoiceWavePill> createState() => _VoiceWavePillState();
+}
+
+class _VoiceWavePillState extends State<_VoiceWavePill>
+    with TickerProviderStateMixin {
+  static const _loop = Duration(seconds: 10);
+  static const _maxBars = 40;
+
+  late final AnimationController _clock =
+      AnimationController(vsync: this, duration: _loop);
+  late final AnimationController _amp = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 320),
+    value: widget.active ? 1 : 0,
+  );
+
+  // Per bar: two speeds (cycles per loop) and two phases.
+  late final List<(int, int, double, double)> _bars = () {
+    final r = math.Random(7);
+    return [
+      for (var i = 0; i < _maxBars; i++)
+        (
+          11 + r.nextInt(14),
+          23 + r.nextInt(19),
+          r.nextDouble() * math.pi * 2,
+          r.nextDouble() * math.pi * 2,
+        ),
+    ];
+  }();
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.active) _clock.repeat();
+    _amp.addStatusListener((status) {
+      if (status == AnimationStatus.dismissed) _clock.stop();
+    });
+  }
+
+  @override
+  void didUpdateWidget(_VoiceWavePill old) {
+    super.didUpdateWidget(old);
+    if (widget.active == old.active) return;
+    if (widget.active) {
+      if (!_clock.isAnimating) _clock.repeat();
+      _amp.forward();
+    } else {
+      _amp.reverse();
+    }
+  }
+
+  @override
+  void dispose() {
+    _clock.dispose();
+    _amp.dispose();
+    super.dispose();
+  }
+
+  double _barHeight(int i, int count, double t, double amp) {
+    const minH = 4.0;
+    const maxH = 22.0;
+    // Resting shape: gentle hills, like a paused voice memo.
+    final rest = 0.25 + 0.2 * math.sin(i * 0.9).abs();
+    // Centre bars move more than the edges.
+    final x = count <= 1 ? 0.5 : i / (count - 1);
+    final envelope = 0.45 + 0.55 * math.sin(math.pi * x);
+    final (f1, f2, p1, p2) = _bars[i % _maxBars];
+    final a = 0.5 + 0.5 * math.sin(t * f1 + p1);
+    final b = 0.5 + 0.5 * math.sin(t * f2 + p2);
+    final live = (0.15 + 0.85 * a * (0.55 + 0.45 * b)) * envelope;
+    final level = rest + (live - rest) * amp;
+    return minH + (maxH - minH) * level.clamp(0.0, 1.0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+      decoration: BoxDecoration(
+        color: const Color(0xE61C1C1E),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: const Color(0x33FFFFFF)),
+      ),
+      child: SizedBox(
+        height: 22,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            const barW = 3.0;
+            final count =
+                (constraints.maxWidth / 7).floor().clamp(16, _maxBars);
+            return AnimatedBuilder(
+              animation: Listenable.merge([_clock, _amp]),
+              builder: (context, _) {
+                final t = _clock.value * math.pi * 2;
+                final amp = Curves.easeOut.transform(_amp.value);
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    for (var i = 0; i < count; i++)
+                      Expanded(
+                        child: Center(
+                          child: Container(
+                            width: barW,
+                            height: _barHeight(i, count, t, amp),
+                            decoration: BoxDecoration(
+                              color: Color.lerp(
+                                const Color(0x99FFD93D),
+                                const Color(0xFFFFD93D),
+                                amp,
+                              ),
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// Timeline marks where each scene starts (passed = yellow), plus the
+/// picked scene's span. Drawn under the slider, same 14 px inset as its track.
+class _SceneTicks extends StatelessWidget {
+  const _SceneTicks({
+    required this.scenes,
+    required this.focus,
+    required this.totalMs,
+    required this.posMs,
+    required this.slider,
+  });
+
+  final List<ClipScene> scenes;
+  final ClipScene? focus;
+  final int totalMs;
+  final int posMs;
+  final Widget slider;
+
+  static const _inset = 14.0;
+
+  @override
+  Widget build(BuildContext context) {
+    if (scenes.isEmpty || totalMs <= 0) return slider;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final w = (constraints.maxWidth - _inset * 2).clamp(0.0, double.infinity);
+        double x(int ms) => _inset + w * (ms / totalMs).clamp(0.0, 1.0);
+        final f = focus;
+        return Stack(
+          alignment: Alignment.center,
+          children: [
+            if (f != null)
+              Positioned(
+                left: x(f.startMs),
+                width: (x(f.endMs) - x(f.startMs)).clamp(0.0, double.infinity),
+                child: IgnorePointer(
+                  child: Container(
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: const Color(0x99FFD93D),
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                  ),
+                ),
+              ),
+            slider,
+            for (final s in scenes.skip(1))
+              Positioned(
+                left: x(s.startMs) - 1,
+                child: IgnorePointer(
+                  child: Container(
+                    width: 2,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: posMs >= s.startMs
+                          ? const Color(0xFFFFD93D)
+                          : const Color(0xFF8E8E93),
+                      borderRadius: BorderRadius.circular(1),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Voice clip without photos: "ฉาก 2 / 4 · title" over the wave; at the end
+/// of a picked scene: ฟังซ้ำ / ฉากถัดไป instead of the wave.
+class _VoiceSceneStage extends StatelessWidget {
+  const _VoiceSceneStage({
+    required this.scene,
+    required this.english,
+    required this.ended,
+    required this.wave,
+    this.onReplay,
+    this.onNext,
+  });
+
+  final ClipScene scene;
+  final bool english;
+  final bool ended;
+  final Widget wave;
+  final VoidCallback? onReplay;
+  final VoidCallback? onNext;
+
+  @override
+  Widget build(BuildContext context) {
+    final n = '${scene.index + 1} / ${scene.count}';
+    final kicker = ended
+        ? (english ? 'End of scene $n' : 'จบฉาก $n')
+        : (english ? 'Scene $n' : 'ฉาก $n');
+    final label = AnimatedSwitcher(
+      duration: const Duration(milliseconds: 300),
+      transitionBuilder: (child, anim) => FadeTransition(
+        opacity: anim,
+        child: SlideTransition(
+          position: Tween(begin: const Offset(0, 0.25), end: Offset.zero)
+              .animate(anim),
+          child: child,
+        ),
+      ),
+      child: Column(
+        key: ValueKey('${scene.index}-$ended'),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            kicker,
+            style: TextStyle(
+              color: ended ? const Color(0xFFAEAEB2) : const Color(0xFFFFD93D),
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            scene.chapter.label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ],
+      ),
+    );
+    final next = scene.isLast
+        ? (english ? 'Play all' : 'ฟังทั้งหมด')
+        : (english ? 'Next scene' : 'ฉากถัดไป');
+    return Center(
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            label,
+            const SizedBox(height: 12),
+            if (ended)
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: onReplay,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      backgroundColor: const Color(0xFF2C2C2E),
+                      side: const BorderSide(color: Color(0xFF48484A)),
+                      minimumSize: const Size(0, 44),
+                      shape: const StadiumBorder(),
+                    ),
+                    icon: const Icon(Icons.replay_rounded, size: 18),
+                    label: Text(english ? 'Replay' : 'ฟังซ้ำ'),
+                  ),
+                  const SizedBox(width: 10),
+                  FilledButton.icon(
+                    onPressed: onNext,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFFFFD93D),
+                      foregroundColor: const Color(0xFF3B2A20),
+                      minimumSize: const Size(0, 44),
+                      shape: const StadiumBorder(),
+                    ),
+                    icon: const Icon(Icons.play_arrow_rounded, size: 20),
+                    label: Text(next),
+                  ),
+                ],
+              )
+            else
+              SizedBox(width: 280, child: wave),
+          ],
+        ),
+      ),
+    );
+  }
 }

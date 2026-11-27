@@ -250,7 +250,11 @@ class _LiveTalkEmptyCardState extends State<_LiveTalkEmptyCard> {
           borderRadius: BorderRadius.circular(17),
           border: Border.all(color: const Color(0xFFEEE7F7)),
         ),
-        child: Row(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+        Row(
           crossAxisAlignment: session == null
               ? CrossAxisAlignment.center
               : CrossAxisAlignment.start,
@@ -338,6 +342,13 @@ class _LiveTalkEmptyCardState extends State<_LiveTalkEmptyCard> {
                 ],
               ),
             ),
+          ],
+        ),
+            if (session != null && !starting)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: LiveTalkInterestRow(session: session, english: english),
+              ),
           ],
         ),
       ),
@@ -516,6 +527,12 @@ class _LiveTalkCountdownCard extends StatelessWidget {
                           ],
                         ],
                       ),
+                      const SizedBox(height: 12),
+                      LiveTalkInterestRow(
+                        session: session,
+                        english: english,
+                        divider: false,
+                      ),
                     ],
                   ),
                 ),
@@ -603,4 +620,227 @@ String liveTalkWhen(DateTime t, {required DateTime now, required bool english}) 
   return english
       ? '${enDays[wd]} ${t.day} ${enMonths[m]} $clock'
       : '${thDays[wd]} ${t.day} ${thMonths[m]} $clock';
+}
+
+/// "ห้องถัดไป" footer: avatars of who's interested + the สนใจ toggle.
+/// Left side is avatars only (no "คุณสนใจแล้ว"); reminder is a snackbar.
+/// Optimistic: the button flips at once, the server's numbers follow.
+class LiveTalkInterestRow extends ConsumerStatefulWidget {
+  const LiveTalkInterestRow({
+    super.key,
+    required this.session,
+    required this.english,
+    this.divider = true,
+  });
+
+  final LiveTalkScheduledSession session;
+  final bool english;
+  final bool divider;
+
+  @override
+  ConsumerState<LiveTalkInterestRow> createState() => _LiveTalkInterestRowState();
+}
+
+class _LiveTalkInterestRowState extends ConsumerState<LiveTalkInterestRow> {
+  static const _purple = Color(0xFF5B34C7);
+
+  /// Local copy while a toggle is in flight / until the list refreshes.
+  LiveTalkSessionInterest? _local;
+  bool _busy = false;
+
+  LiveTalkSessionInterest get _interest => _local ?? widget.session.interest;
+
+  @override
+  void didUpdateWidget(LiveTalkInterestRow old) {
+    super.didUpdateWidget(old);
+    if (old.session.id != widget.session.id) _local = null;
+  }
+
+  Future<void> _toggle() async {
+    if (_busy) return;
+    final before = _interest;
+    final on = !before.mine;
+    final myAvatar = ref.read(avatarIdProvider);
+    setState(() {
+      _busy = true;
+      _local = LiveTalkSessionInterest(
+        count: on
+            ? before.count + 1
+            : (before.count > 0 ? before.count - 1 : 0),
+        mine: on,
+        avatarIds: on
+            ? [myAvatar, ...before.avatarIds].take(4).toList()
+            : before.avatarIds.skip(before.mine ? 1 : 0).toList(),
+      );
+    });
+    unawaited(ref.read(analyticsServiceProvider).log('live_talk_interest', {
+      'session_id': widget.session.id,
+      'on': on ? 'true' : 'false',
+    }));
+    try {
+      final fresh = await ref
+          .read(liveTalkRepositoryProvider)
+          .setSessionInterest(widget.session.id, on: on);
+      if (!mounted) return;
+      setState(() => _local = fresh);
+      ref.invalidate(liveTalkUpcomingSessionsProvider);
+      final english = widget.english;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text(
+            on
+                ? (english
+                    ? 'We’ll notify you 10 minutes before it starts'
+                    : 'จะแจ้งเตือนก่อนเริ่ม 10 นาที')
+                : (english
+                    ? 'Reminder cancelled'
+                    : 'ยกเลิกการแจ้งเตือนแล้ว'),
+          ),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _local = before);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(widget.english
+              ? 'Couldn’t save. Please try again.'
+              : 'บันทึกไม่สำเร็จ ลองอีกครั้งนะ'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final english = widget.english;
+    final style = english ? AppTheme.latin : AppTheme.thai;
+    final it = _interest;
+    final showAvatars = it.avatarIds.isNotEmpty;
+    final others = it.count - it.avatarIds.length;
+
+    final row = Row(
+      children: [
+        if (showAvatars) ...[
+          SizedBox(
+            width: 22.0 + (it.avatarIds.length - 1) * 14,
+            height: 22,
+            child: Stack(
+              children: [
+                for (var i = it.avatarIds.length - 1; i >= 0; i--)
+                  Positioned(
+                    left: i * 14.0,
+                    child: Container(
+                      width: 22,
+                      height: 22,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: it.mine && i == 0
+                              ? _purple
+                              : const Color(0xFFF8F5FC),
+                          width: 2,
+                        ),
+                      ),
+                      child: CatalogAvatar(avatarId: it.avatarIds[i], size: 18),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            others > 0
+                ? (english ? '+$others interested' : '+$others สนใจ')
+                : (english
+                    ? '${it.count} interested'
+                    : '${it.count} คนสนใจ'),
+            style: style(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: const Color(0xFF5E5470),
+            ),
+          ),
+          const Spacer(),
+        ] else
+          Expanded(
+            child: Text(
+              english ? 'Be one of the first' : 'เป็นคนแรกๆ ที่จองที่ไว้',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: style(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: const Color(0xFF5E5470),
+              ),
+            ),
+          ),
+        const SizedBox(width: 8),
+        Semantics(
+          button: true,
+          toggled: it.mine,
+          label: english ? 'Interested' : 'สนใจ',
+          excludeSemantics: true,
+          child: Material(
+            color: it.mine ? const Color(0xFFEFE8FF) : Colors.white,
+            shape: StadiumBorder(
+              side: BorderSide(
+                color: it.mine ? const Color(0xFFE4DAF8) : _purple,
+                width: 1.5,
+              ),
+            ),
+            child: InkWell(
+              customBorder: const StadiumBorder(),
+              onTap: _busy ? null : _toggle,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 36, minWidth: 44),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        it.mine
+                            ? Icons.notifications_active_rounded
+                            : Icons.notifications_none_rounded,
+                        size: 16,
+                        color: _purple,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        it.mine
+                            ? (english ? 'Interested' : 'สนใจแล้ว')
+                            : (english ? 'Interested?' : 'สนใจ'),
+                        style: style(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: _purple,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (widget.divider)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 10),
+            child: Divider(height: 1, thickness: 1, color: Color(0xFFEEE7F7)),
+          ),
+        row,
+      ],
+    );
+  }
 }

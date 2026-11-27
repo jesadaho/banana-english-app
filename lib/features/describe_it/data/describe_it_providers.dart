@@ -44,12 +44,14 @@ class ApiDescribeItRepository implements DescribeItRepository {
     String poolId, {
     int? correctCount,
     int? totalCount,
+    int? hintsUsed,
   }) async {
     await _dio.post<void>(
       '/describe-it/pools/$poolId/complete',
       data: {
         if (correctCount != null) 'correctCount': correctCount,
         if (totalCount != null) 'totalCount': totalCount,
+        if (hintsUsed != null) 'hintsUsed': hintsUsed,
       },
     );
   }

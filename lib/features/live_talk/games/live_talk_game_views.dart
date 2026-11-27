@@ -3,11 +3,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/providers/app_providers.dart';
-import '../../../core/services/mic_session_flow.dart';
-import '../../../core/services/mini_game_mic.dart';
+import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/catalog_avatar.dart';
 import 'live_talk_game.dart';
@@ -33,6 +30,8 @@ abstract final class GameColors {
   static const whoAccent = Color(0xFF90BCFF);
   static const whoStrip = Color(0xFF1B2A40);
   static const whoBorder = Color(0xFF2D4A73);
+  static const chainAccent = Color(0xFF9FE3E0);
+  static const heart = Color(0xFFFF8A80);
 
   static const board = Color(0xFFFFFDF6);
 
@@ -73,8 +72,20 @@ class LiveTalkGameStrip extends StatelessWidget {
     final turnPerson = game.playerOf(game.turn?.userId);
     final me = ctl.isMyTurn;
     final name = turnPerson?.name ?? '';
+    final chain = game.chain;
+    final letter = (chain?.letter ?? '').toUpperCase();
     final String status;
     switch (game.phase) {
+      case LiveTalkGamePhase.turn when game.isChain:
+        status = ctl.chainPaused
+            ? (english ? 'Checking the word…' : 'กำลังตรวจคำ…')
+            : me
+                ? (english ? 'Your turn! Starts with $letter' : 'ตาคุณ! ขึ้นต้นด้วย $letter')
+                : '$name ${english ? 'is answering' : 'กำลังตอบ'} · $letter';
+      case LiveTalkGamePhase.reveal when game.isChain:
+        status = chain?.nextSeconds != null
+            ? (english ? 'New round!' : 'รอบใหม่!')
+            : (english ? 'Next up' : 'ตาต่อไป');
       case LiveTalkGamePhase.turn:
         status = draw
             ? (me ? (english ? 'Your turn to draw' : 'ตาคุณวาด') : '$name ${english ? 'is drawing' : 'กำลังวาด'}')
@@ -100,7 +111,9 @@ class LiveTalkGameStrip extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '${draw ? 'DRAW & GUESS' : 'WHO AM I?'} · ${english ? 'Turn' : 'ตา'} ${game.turnNumber}/${game.totalTurns}',
+                  game.isChain
+                      ? 'WORD CHAIN · ${english ? 'Round' : 'รอบ'} ${chain?.round ?? 1} · ${chain?.seconds ?? game.turnSeconds}${english ? 's' : ' วิ'}'
+                      : '${draw ? 'DRAW & GUESS' : 'WHO AM I?'} · ${english ? 'Turn' : 'ตา'} ${game.turnNumber}/${game.totalTurns}',
                   style: AppTheme.latin(fontSize: 10, fontWeight: FontWeight.w800, color: accent, letterSpacing: 0.4),
                 ),
                 const SizedBox(height: 2),
@@ -293,7 +306,6 @@ class LiveTalkDrawGame extends StatefulWidget {
     required this.selfId,
     required this.english,
     required this.nameOf,
-    required this.onGameMicCapture,
   });
 
   final LiveTalkGameController ctl;
@@ -302,7 +314,6 @@ class LiveTalkDrawGame extends StatefulWidget {
   final String Function(String userId) nameOf;
 
   /// Room mic off while the Game Mic records (true), back on after (false).
-  final Future<void> Function(bool capturing) onGameMicCapture;
 
   @override
   State<LiveTalkDrawGame> createState() => _LiveTalkDrawGameState();
@@ -354,6 +365,14 @@ class _LiveTalkDrawGameState extends State<LiveTalkDrawGame> {
           ),
         ),
         if (drawer)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              english ? "Talk if you like — just don't say the word" : 'พูดใบ้ได้ แต่ห้ามพูดคำตอบนะ',
+              style: AppTheme.thai(fontSize: 12, fontWeight: FontWeight.w700, color: GameColors.subtitle),
+            ),
+          ),
+        if (drawer)
           _Tools(
             palette: _palette,
             color: _color,
@@ -367,11 +386,11 @@ class _LiveTalkDrawGameState extends State<LiveTalkDrawGame> {
             onClear: ctl.clearBoard,
           )
         else if (guesser)
-          _GameMicButton(
+          _GuessField(
+            key: ValueKey('guess-${game.id}-${game.turnNumber}'),
             ctl: ctl,
             english: english,
             alreadyRight: turn?.guessed.contains(widget.selfId) ?? false,
-            onCapture: widget.onGameMicCapture,
           )
         else
           const SizedBox(height: 8),
@@ -733,177 +752,172 @@ class _Tools extends StatelessWidget {
 // ---------------------------------------------------------------------------
 // Game Mic: hold to answer (max 5 s), transcript → API. Not heard in the room.
 
-class _GameMicButton extends ConsumerStatefulWidget {
-  const _GameMicButton({
+/// Draw & Guess: guessers type the word (no Game Mic, so the room mic and
+/// the answer never fight over the audio session).
+class _GuessField extends StatefulWidget {
+  const _GuessField({
+    super.key,
     required this.ctl,
     required this.english,
     required this.alreadyRight,
-    required this.onCapture,
   });
 
   final LiveTalkGameController ctl;
   final bool english;
   final bool alreadyRight;
-  final Future<void> Function(bool capturing) onCapture;
 
   @override
-  ConsumerState<_GameMicButton> createState() => _GameMicButtonState();
+  State<_GuessField> createState() => _GuessFieldState();
 }
 
-enum _MicState { idle, preparing, listening, checking, wrong, cooldown }
-
-class _GameMicButtonState extends ConsumerState<_GameMicButton> {
-  static const _maxHold = Duration(seconds: 5);
+class _GuessFieldState extends State<_GuessField> {
+  /// Same as the API's GUESS_COOLDOWN_MS.
   static const _cooldown = Duration(seconds: 2);
-  static const _minHold = Duration(milliseconds: 300);
 
-  MicSessionFlow? _flow;
-  _MicState _state = _MicState.idle;
-  String _heard = '';
-  DateTime? _downAt;
-  Timer? _autoStop;
+  final _text = TextEditingController();
+  final _focus = FocusNode();
+  bool _sending = false;
+  bool _coolingDown = false;
+  String _wrong = '';
   Timer? _cooldownTimer;
-
-  MicSessionFlow get _mic => _flow ??= miniGameMicFlow(ref);
-
-  // No recorder warm-up here: on iOS it grabs the audio session and the
-  // LiveKit room mic goes silent.
 
   @override
   void dispose() {
-    _autoStop?.cancel();
     _cooldownTimer?.cancel();
+    _text.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
-  Future<void> _down() async {
-    if (_state != _MicState.idle && _state != _MicState.wrong) return;
-    HapticFeedback.selectionClick();
-    _downAt = DateTime.now();
-    // Orange "wait" until the recorder really listens, so the first word
-    // isn't lost.
-    setState(() => _state = _MicState.preparing);
-    await widget.onCapture(true);
-    try {
-      // Live Talk owns the iOS audio session (LiveKit): record inside it.
-      final ok = await _mic.begin(
-        onPhaseChanged: (_) {},
-        checkPermission: true,
-        shareAudioSession: true,
-      );
-      if (!ok) {
-        await widget.onCapture(false);
-        if (mounted) setState(() => _state = _MicState.idle);
-        return;
-      }
-    } catch (_) {
-      await widget.onCapture(false);
-      if (mounted) setState(() => _state = _MicState.idle);
-      return;
-    }
+  Future<void> _send() async {
+    final guess = _text.text.trim();
+    if (guess.isEmpty || _sending || _coolingDown || widget.alreadyRight) return;
+    setState(() => _sending = true);
+    final result = await widget.ctl.guess(guess);
     if (!mounted) return;
-    setState(() => _state = _MicState.listening);
-    _autoStop = Timer(_maxHold, _up);
-    if (_mic.consumeReleasePending()) unawaited(_up());
-  }
-
-  Future<void> _up() async {
-    _autoStop?.cancel();
-    if (_state == _MicState.preparing) {
-      _mic.noteReleaseWhilePreparing();
-      return;
-    }
-    if (_state != _MicState.listening) return;
-    final held = DateTime.now().difference(_downAt ?? DateTime.now());
-    setState(() => _state = _MicState.checking);
-    String text = '';
-    try {
-      // Bias Whisper to this category's words (the answer is one of ~20).
-      text = await ref.read(groqSttServiceProvider).stopAndTranscribe(
-            language: 'en',
-            expectedWords: widget.ctl.game?.turn?.vocab ?? const [],
-          );
-    } catch (_) {}
-    await widget.onCapture(false);
-    if (!mounted) return;
-    if (held < _minHold || text.trim().isEmpty) {
-      setState(() {
-        _state = _MicState.idle;
-        _heard = '';
-      });
-      return;
-    }
-    final result = await widget.ctl.guess(text);
-    if (!mounted) return;
-    if (result == null) {
-      setState(() => _state = _MicState.idle);
-      return;
-    }
+    setState(() => _sending = false);
+    if (result == null) return;
     final (correct, heard) = result;
     if (correct) {
       HapticFeedback.mediumImpact();
-      setState(() => _state = _MicState.idle);
+      _text.clear();
+      _focus.unfocus();
       return;
     }
+    HapticFeedback.lightImpact();
+    _text.clear();
     setState(() {
-      _heard = heard;
-      _state = _MicState.cooldown;
+      _wrong = heard.isEmpty ? guess : heard;
+      _coolingDown = true;
     });
+    _cooldownTimer?.cancel();
     _cooldownTimer = Timer(_cooldown, () {
-      if (mounted) setState(() => _state = _MicState.wrong);
+      if (mounted) setState(() => _coolingDown = false);
     });
   }
 
   @override
   Widget build(BuildContext context) {
     final en = widget.english;
-    final right = widget.alreadyRight;
-    final (label, status, bg) = right
-        ? (en ? 'Correct! +10' : 'ถูกต้อง! +10', en ? 'Room mic is off until the answer' : 'ไมค์ห้องปิดจนเฉลย', GameColors.green)
-        : switch (_state) {
-            _MicState.preparing => (en ? 'Wait…' : 'รอสักครู่…', en ? 'Start talking when it turns light yellow' : 'เริ่มพูดเมื่อปุ่มเป็นสีเหลืองอ่อน', const Color(0xFFFFB066)),
-            _MicState.listening => (en ? 'Listening…' : 'กำลังฟัง…', en ? 'Let go to send' : 'ปล่อยเพื่อส่ง', const Color(0xFFFFE680)),
-            _MicState.checking => (en ? 'Checking…' : 'กำลังตรวจ…', '', const Color(0xFFFFE680)),
-            _MicState.cooldown => (en ? 'Wait…' : 'รอสักครู่', en ? 'Heard "$_heard" — not yet' : 'ได้ยินว่า "$_heard" ยังไม่ใช่', GameColors.muted),
-            _MicState.wrong => (en ? 'Hold to answer' : 'กดค้างเพื่อตอบ', en ? 'Heard "$_heard" — not yet' : 'ได้ยินว่า "$_heard" ยังไม่ใช่', GameColors.drawAccent),
-            _MicState.idle => (en ? 'Hold to answer' : 'กดค้างเพื่อตอบ', en ? 'Only the game hears this · max 5 s' : 'ตอบเกม ไม่ออกเสียงในห้อง · สูงสุด 5 วิ', GameColors.drawAccent),
-          };
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
-      child: Column(
-        children: [
-          Text(
-            status,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppTheme.thai(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w700,
-              color: _state == _MicState.wrong || _state == _MicState.cooldown ? GameColors.red : GameColors.subtitle,
-            ),
+    if (widget.alreadyRight) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
+        child: Container(
+          height: 52,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: GameColors.green, borderRadius: BorderRadius.circular(16)),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.check_rounded, color: Color(0xFF1A1A1A)),
+              const SizedBox(width: 8),
+              Text(
+                en ? "Correct! +10 · don't say it yet" : 'ถูกต้อง! +10 · อย่าเพิ่งบอกเพื่อนนะ',
+                style: AppTheme.thai(fontSize: 15, fontWeight: FontWeight.w900, color: const Color(0xFF1A1A1A)),
+              ),
+            ],
           ),
-          const SizedBox(height: 6),
-          Listener(
-            onPointerDown: right ? null : (_) => unawaited(_down()),
-            onPointerUp: right ? null : (_) => unawaited(_up()),
-            onPointerCancel: right ? null : (_) => unawaited(_up()),
-            child: Semantics(
-              button: true,
-              label: label,
-              child: Container(
-                height: 56,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(18)),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(right ? Icons.check_rounded : Icons.mic_rounded, color: const Color(0xFF1A1A1A)),
-                    const SizedBox(width: 8),
-                    Text(label, style: AppTheme.thai(fontSize: 16, fontWeight: FontWeight.w900, color: const Color(0xFF1A1A1A))),
-                  ],
-                ),
+        ),
+      );
+    }
+    final canSend = !_sending && !_coolingDown;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_wrong.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                en ? '"$_wrong" — not yet' : '"$_wrong" ยังไม่ใช่',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTheme.thai(fontSize: 12.5, fontWeight: FontWeight.w700, color: GameColors.red),
               ),
             ),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _text,
+                  focusNode: _focus,
+                  maxLength: 30,
+                  textInputAction: TextInputAction.send,
+                  keyboardType: TextInputType.text,
+                  textCapitalization: TextCapitalization.none,
+                  onSubmitted: (_) => unawaited(_send()),
+                  style: AppTheme.latin(fontSize: 16, fontWeight: FontWeight.w700, color: Colors.white),
+                  cursorColor: GameColors.drawAccent,
+                  decoration: InputDecoration(
+                    counterText: '',
+                    hintText: en ? 'Type your guess in English' : 'พิมพ์คำตอบภาษาอังกฤษ',
+                    hintStyle: AppTheme.thai(fontSize: 14, color: GameColors.subtitle),
+                    filled: true,
+                    fillColor: GameColors.seat,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      borderSide: const BorderSide(color: GameColors.seatBorder),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      borderSide: const BorderSide(color: GameColors.seatBorder),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      borderSide: const BorderSide(color: GameColors.drawAccent, width: 2),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                width: 52,
+                height: 50,
+                child: FilledButton(
+                  onPressed: canSend ? () => unawaited(_send()) : null,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.bananaYellow,
+                    foregroundColor: const Color(0xFF1A1A1A),
+                    disabledBackgroundColor: GameColors.seat,
+                    padding: EdgeInsets.zero,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  ),
+                  child: _sending
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF1A1A1A)),
+                        )
+                      : Semantics(
+                          label: en ? 'Send guess' : 'ส่งคำตอบ',
+                          child: const Icon(Icons.send_rounded),
+                        ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -978,14 +992,36 @@ class LiveTalkWhoSpotlight extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  english ? 'ASKING' : 'กำลังถาม',
-                  style: AppTheme.thai(fontSize: 11, fontWeight: FontWeight.w800, color: const Color(0xFFBBD9FF)),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        english ? 'ASKING' : 'กำลังถาม',
+                        style: AppTheme.thai(fontSize: 11, fontWeight: FontWeight.w800, color: const Color(0xFFBBD9FF)),
+                      ),
+                    ),
+                    // Faster = more points: 15 → 10 → 5 by thirds of the turn.
+                    if (!done)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: GameColors.score.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                        child: Text(
+                          '${english ? 'Now' : 'ตอนนี้'} +${turn.whoPointsAt(ctl.nowMs)}',
+                          style: AppTheme.thai(fontSize: 11, fontWeight: FontWeight.w900, color: GameColors.score),
+                        ),
+                      ),
+                  ],
                 ),
                 const SizedBox(height: 8),
                 if (done)
                   Text(
-                    correct ? 'Correct! +10' : "Time's up!",
+                    correct
+                        ? 'Correct! +${turn.points ?? 10}'
+                            '${turn.solvedMs != null ? ' · ${(turn.solvedMs! / 1000).round()}${english ? 's' : ' วิ'}' : ''}'
+                        : "Time's up!",
                     textAlign: TextAlign.center,
                     style: AppTheme.latin(
                       fontSize: 18,
@@ -1134,14 +1170,23 @@ class LiveTalkGameOverPopup extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                '${game.isDraw ? 'DRAW & GUESS' : 'WHO AM I?'} · ${english ? 'GAME OVER' : 'จบเกม'}',
-                style: AppTheme.thai(fontSize: 10, fontWeight: FontWeight.w800, color: game.isDraw ? GameColors.drawAccent : GameColors.whoAccent),
+                '${game.isDraw ? 'DRAW & GUESS' : game.isChain ? 'WORD CHAIN' : 'WHO AM I?'} · ${english ? 'GAME OVER' : 'จบเกม'}',
+                style: AppTheme.thai(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w800,
+                  color: game.isDraw
+                      ? GameColors.drawAccent
+                      : game.isChain
+                          ? GameColors.chainAccent
+                          : GameColors.whoAccent,
+                ),
               ),
               const SizedBox(height: 4),
               Text('Great game!', style: AppTheme.latin(fontSize: 22, fontWeight: FontWeight.w900, color: Colors.white)),
               const SizedBox(height: 14),
+              // No fixed height: big text sizes made the 1st place column
+              // (avatar + name + 80 px block) overflow a 150 px box.
               SizedBox(
-                height: 150,
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -1155,6 +1200,7 @@ class LiveTalkGameOverPopup extends StatelessWidget {
                           child: SizedBox(
                             width: 88,
                             child: Column(
+                              mainAxisSize: MainAxisSize.min,
                               mainAxisAlignment: MainAxisAlignment.end,
                               children: [
                                 GamePlayerAvatar(
@@ -1280,6 +1326,15 @@ class _GamePickerState extends State<_GamePicker> {
   LiveTalkGameType _type = LiveTalkGameType.draw;
   int _drawSecs = 45;
   int _whoSecs = 90;
+
+  /// Word Chain: 15 (normal) or 12 (hard) to start; both drop to 5.
+  int _chainSecs = 15;
+
+  /// Word Chain: players may also type (when STT does not hear them).
+  bool _chainTyping = true;
+
+  /// Word sets (check marks). At least one stays ticked.
+  final Set<String> _levels = {'A1'};
   bool _busy = false;
   String? _error;
 
@@ -1287,8 +1342,14 @@ class _GamePickerState extends State<_GamePicker> {
   Widget build(BuildContext context) {
     final en = widget.english;
     final draw = _type == LiveTalkGameType.draw;
-    final secs = draw ? _drawSecs : _whoSecs;
-    final options = draw ? const [30, 45, 60] : const [60, 90, 120];
+    final chain = _type == LiveTalkGameType.chain;
+    final secs = draw ? _drawSecs : chain ? _chainSecs : _whoSecs;
+    final options = draw ? const [30, 45, 60] : chain ? const [15, 12] : const [60, 90, 120];
+    String secsLabel(int s) => chain
+        ? (s == 15
+            ? (en ? 'Normal 15→5s' : 'ปกติ 15→5 วิ')
+            : (en ? 'Hard 12→5s' : 'ท้าทาย 12→5 วิ'))
+        : '$s ${en ? 's' : 'วิ'}';
     final enough = widget.speakerCount >= 2;
     Widget gameCard(LiveTalkGameType type, String title, String desc, Color accent, IconData icon) {
       final on = _type == type;
@@ -1331,6 +1392,8 @@ class _GamePickerState extends State<_GamePicker> {
     }
 
     return SafeArea(
+      // Three games: scrolls on short phones.
+      child: SingleChildScrollView(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
         child: Column(
@@ -1346,11 +1409,41 @@ class _GamePickerState extends State<_GamePicker> {
             ),
             const SizedBox(height: 14),
             gameCard(LiveTalkGameType.draw, 'Draw & Guess',
-                en ? 'One draws, others say the word · 2 turns each' : 'คนหนึ่งวาด ที่เหลือพูดทาย · คนละ 2 ตา',
+                en ? 'One draws, others type the word · 2 turns each' : 'คนหนึ่งวาด ที่เหลือพิมพ์ทาย · คนละ 2 ตา',
                 GameColors.drawAccent, Icons.brush_rounded),
             gameCard(LiveTalkGameType.who, 'Who Am I?',
-                en ? 'Ask Yes/No questions to find your card · 1 turn each' : 'ถาม Yes/No หาว่าตัวเองเป็นใคร · คนละ 1 ตา',
+                en ? 'Ask Yes/No questions to find your card · faster = more points' : 'ถาม Yes/No หาว่าตัวเองเป็นใคร · ยิ่งเร็วยิ่งได้คะแนนเยอะ',
                 GameColors.whoAccent, Icons.person_search_rounded),
+            gameCard(LiveTalkGameType.chain, 'Word Chain',
+                en
+                    ? 'Say a word that starts with the last letter · 2 hearts · faster every round'
+                    : 'พูดคำที่ขึ้นต้นด้วยตัวสุดท้ายของคำก่อน · 2 หัวใจ · ยิ่งเล่นยิ่งเร็ว',
+                GameColors.chainAccent, Icons.link_rounded),
+            if (!chain) Row(
+              children: [
+                Expanded(
+                  child: Text(en ? 'Words' : 'คำศัพท์',
+                      style: AppTheme.thai(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white)),
+                ),
+                for (final level in const ['A1', 'A2'])
+                  Padding(
+                    padding: const EdgeInsets.only(left: 6),
+                    child: FilterChip(
+                      label: Text(level),
+                      selected: _levels.contains(level),
+                      showCheckmark: true,
+                      onSelected: (on) => setState(() {
+                        if (on) {
+                          _levels.add(level);
+                        } else if (_levels.length > 1) {
+                          _levels.remove(level);
+                        }
+                      }),
+                    ),
+                  ),
+              ],
+            ),
+            if (!chain) const SizedBox(height: 8),
             Row(
               children: [
                 Expanded(
@@ -1361,11 +1454,13 @@ class _GamePickerState extends State<_GamePicker> {
                   Padding(
                     padding: const EdgeInsets.only(left: 6),
                     child: ChoiceChip(
-                      label: Text('$s ${en ? 's' : 'วิ'}'),
+                      label: Text(secsLabel(s)),
                       selected: secs == s,
                       onSelected: (_) => setState(() {
                         if (draw) {
                           _drawSecs = s;
+                        } else if (chain) {
+                          _chainSecs = s;
                         } else {
                           _whoSecs = s;
                         }
@@ -1374,6 +1469,21 @@ class _GamePickerState extends State<_GamePicker> {
                   ),
               ],
             ),
+            if (chain)
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      en ? 'Typed answers too' : 'ให้พิมพ์ตอบได้ด้วย',
+                      style: AppTheme.thai(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white),
+                    ),
+                  ),
+                  Switch(
+                    value: _chainTyping,
+                    onChanged: (on) => setState(() => _chainTyping = on),
+                  ),
+                ],
+              ),
             if (_error != null || !enough) ...[
               const SizedBox(height: 10),
               Text(
@@ -1389,7 +1499,15 @@ class _GamePickerState extends State<_GamePicker> {
                   ? null
                   : () async {
                       setState(() => _busy = true);
-                      final error = await widget.ctl.start(_type, secs);
+                      final error = await widget.ctl.start(
+                        _type,
+                        secs,
+                        levels: [
+                          for (final l in const ['A1', 'A2'])
+                            if (_levels.contains(l)) l,
+                        ],
+                        typing: _chainTyping,
+                      );
                       if (!mounted) return;
                       if (error == null) {
                         Navigator.of(context).pop();
@@ -1406,12 +1524,13 @@ class _GamePickerState extends State<_GamePicker> {
                 minimumSize: const Size.fromHeight(54),
               ),
               child: Text(
-                '${en ? 'Start' : 'เริ่ม'} ${draw ? 'Draw & Guess' : 'Who Am I?'}',
+                '${en ? 'Start' : 'เริ่ม'} ${draw ? 'Draw & Guess' : chain ? 'Word Chain' : 'Who Am I?'}',
                 style: AppTheme.thai(fontSize: 16, fontWeight: FontWeight.w900, color: const Color(0xFF1A1A1A)),
               ),
             ),
           ],
         ),
+      ),
       ),
     );
   }

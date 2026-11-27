@@ -12,5 +12,6 @@ abstract class DescribeItRepository {
     String poolId, {
     int? correctCount,
     int? totalCount,
+    int? hintsUsed,
   });
 }

@@ -262,10 +262,18 @@ class EventBoardList extends ConsumerWidget {
             name: row.name,
             score: '${row.score}',
             rank: row.rank,
-            avatar: GameLeaderboardAvatar(
-              avatarId: row.avatarId ?? 'bogy',
-              size: 32,
-            ),
+            avatar: row.isYou
+                ? const UserAvatar(
+                    size: 40,
+                    borderWidth: 0,
+                    showShadow: false,
+                    showMembershipFrame: true,
+                  )
+                : GameLeaderboardAvatar(
+                    avatarId: row.avatarId ?? 'bogy',
+                    size: 40,
+                    membership: row.subscriptionTier,
+                  ),
             textStyle: textStyle,
             highlight: row.isYou,
             accent: accent,
@@ -285,8 +293,8 @@ class EventBoardList extends ConsumerWidget {
             score: '${me.score}',
             rank: me.rank,
             avatar: const UserAvatar(
-              size: 32,
-              borderWidth: 1.5,
+              size: 40,
+              borderWidth: 0,
               showShadow: false,
               showMembershipFrame: true,
             ),

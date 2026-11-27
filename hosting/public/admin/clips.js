@@ -31,7 +31,7 @@ const CATEGORIES = [
   ['motivation', 'แรงบันดาลใจ (Motivation)'],
   ['learning', 'Learning'],
   ['listening', 'ฝึกฟัง (Listening practice)'],
-  ['toeic', 'TOEIC Listening'],
+  ['toeic', 'TOEIC Listening Practice'],
   ['ielts', 'IELTS Listening'],
 ];
 

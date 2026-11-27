@@ -10,7 +10,9 @@ import '../../../core/config/content_locale.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/widgets/minigame_play_confirm_sheet.dart';
+import '../../../domain/entities/entities.dart' show SubscriptionTier;
 import '../../home/presentation/widgets/out_of_bananas_sheet.dart';
+import '../../membership/presentation/membership_routes.dart';
 import '../../subscription/subscription_access.dart';
 import '../data/in_on_at_repository.dart';
 import '../domain/in_on_at_content.dart';
@@ -23,16 +25,53 @@ abstract final class InOnAtRoutes {
   static String result(String topicId) => '/games/in-on-at/$topicId/result';
 }
 
+/// The topic a free learner started from the learning path. The topic's
+/// learn / play / result routes sit behind [ProGameGate]; this lets that
+/// one path round through (the Games tab stays Pro).
+final inOnAtPathPassProvider = StateProvider<String?>((ref) => null);
+
+/// Games tab: Banana Pro / Pro Max only. Path node: open to everyone.
+bool inOnAtLockedFor(WidgetRef ref, String topicId, {bool fromPath = false}) {
+  if (ref.read(effectiveSubscriptionProvider).tier != SubscriptionTier.free) {
+    return false;
+  }
+  // Path nodes stay open for everyone for now (banana cost only) so a lock
+  // can never block the learning path. Games tab / Mix stay Pro.
+  // The free-round flag is still recorded, to switch back to "1 free round"
+  // later: return the flag instead of false.
+  if (fromPath && topicId != InOnAtContent.mix) return false;
+  return true;
+}
+
+String _freeRoundKey(WidgetRef ref, String topicId) =>
+    'in_on_at_free_round_${ref.read(anonymousUserIdProvider)}_$topicId';
+
+/// Opens the Banana Pro paywall (page 08) for a locked in · on · at round.
+void openInOnAtPaywall(BuildContext context, WidgetRef ref, String topicId) {
+  unawaited(ref.read(analyticsServiceProvider).log(
+    'in_on_at_locked',
+    {'topic': topicId, 'screen': 'in_on_at'},
+  ));
+  // Sales page shows both Pro and Pro Max; preselect Pro to match the badge.
+  unawaited(context.push(MembershipRoutes.plansFor(proMax: false)));
+}
+
 /// Charges bananas for one round (same pattern as `startMinigamePlay`).
 /// Returns `true` when the caller may navigate into the game.
 Future<bool> startInOnAtPlay({
   required BuildContext context,
   required WidgetRef ref,
   required String topicId,
+  bool fromPath = false,
 }) async {
   const cost = InOnAtContent.bananaCost;
   final locale = ref.read(contentLocaleProvider);
   final profile = ref.read(homeProfileProvider);
+
+  if (inOnAtLockedFor(ref, topicId, fromPath: fromPath)) {
+    openInOnAtPaywall(context, ref, topicId);
+    return false;
+  }
 
   if (!canAffordBananas(ref, profile.bananaBalance, cost)) {
     unawaited(showOutOfBananasSheet(context, cost: cost));
@@ -41,11 +80,15 @@ Future<bool> startInOnAtPlay({
 
   try {
     await ref.read(inOnAtRepositoryProvider).startTopic(topicId);
+    if (ref.read(effectiveSubscriptionProvider).tier == SubscriptionTier.free) {
+      await ref.read(sharedPreferencesProvider).setBool(_freeRoundKey(ref, topicId), true);
+    }
     final refreshed = await ref.refresh(userProfileProvider.future);
     await hydrateLocalProfileFromServer(
       ref.read(sharedPreferencesProvider),
       refreshed,
     );
+    ref.read(inOnAtPathPassProvider.notifier).state = fromPath ? topicId : null;
     return true;
   } on DioException catch (e) {
     ref.invalidate(userProfileProvider);
@@ -83,13 +126,14 @@ Future<void> showInOnAtConfirmSheet(
   BuildContext context,
   WidgetRef ref, {
   required InOnAtTopic topic,
+  bool fromPath = false,
 }) async {
   final started = await showModalBottomSheet<bool>(
     context: context,
     useRootNavigator: true,
     backgroundColor: Colors.transparent,
     isScrollControlled: true,
-    builder: (_) => InOnAtConfirmSheet(topic: topic),
+    builder: (_) => InOnAtConfirmSheet(topic: topic, fromPath: fromPath),
   );
   if (started == true && context.mounted) {
     // Navigate using the caller, after the modal has closed.
@@ -98,9 +142,12 @@ Future<void> showInOnAtConfirmSheet(
 }
 
 class InOnAtConfirmSheet extends ConsumerStatefulWidget {
-  const InOnAtConfirmSheet({super.key, required this.topic});
+  const InOnAtConfirmSheet({super.key, required this.topic, this.fromPath = false});
 
   final InOnAtTopic topic;
+
+  /// Opened from the learning path (free users get one trial round).
+  final bool fromPath;
 
   @override
   ConsumerState<InOnAtConfirmSheet> createState() => _InOnAtConfirmSheetState();
@@ -116,6 +163,7 @@ class _InOnAtConfirmSheetState extends ConsumerState<InOnAtConfirmSheet> {
       context: context,
       ref: ref,
       topicId: widget.topic.id,
+      fromPath: widget.fromPath,
     );
     if (!mounted) return;
     setState(() => _starting = false);
@@ -130,8 +178,10 @@ class _InOnAtConfirmSheetState extends ConsumerState<InOnAtConfirmSheet> {
     final en = ContentLocaleResolver.isEnglish(locale);
     final profile = ref.watch(homeProfileProvider);
     const cost = InOnAtContent.bananaCost;
+    ref.watch(effectiveSubscriptionProvider);
+    final locked = inOnAtLockedFor(ref, widget.topic.id, fromPath: widget.fromPath);
     final affordable = watchCanAffordBananas(ref, profile.bananaBalance, cost);
-    final canPlay = affordable && !_starting;
+    final canPlay = (affordable || locked) && !_starting;
 
     return MinigamePlayConfirmSheet(
       gameName: 'In / On / At',
@@ -145,11 +195,25 @@ class _InOnAtConfirmSheetState extends ConsumerState<InOnAtConfirmSheet> {
           : '${InOnAtContent.dealCount} ข้อ · ประมาณ 2 นาที',
       playLabel: _starting
           ? (en ? 'Starting…' : 'กำลังเริ่ม…')
-          : (en ? 'Start practice' : 'เริ่มฝึก'),
+          : locked
+              ? (en ? 'Unlock with Banana Pro' : 'ปลดล็อกด้วย Banana Pro')
+              : (en ? 'Start practice' : 'เริ่มฝึก'),
       cost: cost,
       canPlay: canPlay,
-      insufficientBananas: !affordable && !_starting,
-      onPlay: canPlay ? _play : null,
+      insufficientBananas: !affordable && !locked && !_starting,
+      onPlay: !canPlay
+          ? null
+          : locked
+              ? () {
+                  final router = GoRouter.of(context);
+                  unawaited(ref.read(analyticsServiceProvider).log(
+                    'in_on_at_locked',
+                    {'topic': widget.topic.id, 'screen': 'in_on_at'},
+                  ));
+                  Navigator.of(context).pop(false);
+                  unawaited(router.push(MembershipRoutes.plansFor(proMax: false)));
+                }
+              : _play,
       english: en,
     );
   }

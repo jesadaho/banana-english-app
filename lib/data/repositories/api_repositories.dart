@@ -234,6 +234,7 @@ class ApiChatRepository implements ChatRepository {
     required int currentTurn,
     required bool thaiMixEnabled,
     required bool generateAudio,
+    String? inputMode,
   }) async {
     final response = await _dio.post<Map<String, dynamic>>(
       '/sessions/$sessionId/turn',
@@ -242,6 +243,7 @@ class ApiChatRepository implements ChatRepository {
         'currentTurn': currentTurn,
         'thaiMixEnabled': thaiMixEnabled,
         'generateAudio': generateAudio,
+        if (inputMode != null) 'inputMode': inputMode,
       },
     ).timeout(
       const Duration(milliseconds: ApiConfig.turnExchangeTimeoutMs),

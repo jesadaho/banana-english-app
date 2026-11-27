@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' show ImageFilter;
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -15,14 +16,28 @@ import 'membership_copy.dart';
 import 'membership_purchase_feedback.dart';
 import 'membership_theme.dart';
 import 'widgets/membership_comparison_table.dart';
-import 'widgets/membership_idle_hero.dart';
+import 'widgets/membership_sales_hero.dart';
 
 /// Screens 03A / 03B — Pro and Pro Max as two tabs on one sales page.
 class MembershipSalesScreen extends ConsumerStatefulWidget {
-  const MembershipSalesScreen(
-      {super.key, this.initialPlan = MembershipPlan.proMax});
+  const MembershipSalesScreen({
+    super.key,
+    this.initialPlan = MembershipPlan.pro,
+    this.initialPeriod = MembershipPeriod.year1,
+    this.serverDefault = false,
+    this.source,
+  });
+
+  /// Where the paywall was opened from (e.g. `after_3_sessions`), for analytics.
+  final String? source;
 
   final MembershipPlan initialPlan;
+
+  /// Starting billing period (overridden by the API when [serverDefault] is on).
+  final MembershipPeriod initialPeriod;
+
+  /// Preselect the plan the API picks (`GET /membership/paywall`, A/B test).
+  final bool serverDefault;
 
   @override
   ConsumerState<MembershipSalesScreen> createState() =>
@@ -36,9 +51,15 @@ class _MembershipSalesScreenState extends ConsumerState<MembershipSalesScreen> {
   /// Plan shown in the hero; lags [_plan] by the fade-out so the swap is hidden.
   late MembershipPlan _heroPlan = widget.initialPlan;
   bool _switching = false;
-  MembershipPeriod _period = MembershipPeriod.year1;
+  late MembershipPeriod _period = widget.initialPeriod;
   bool _scrolled = false;
   bool _busy = false;
+
+  /// Paywall A/B arm from the API (null = not in the test).
+  String? _arm;
+
+  /// The learner changed plan or period — a late API answer must not undo it.
+  bool _userPicked = false;
 
   @override
   void initState() {
@@ -47,9 +68,61 @@ class _MembershipSalesScreenState extends ConsumerState<MembershipSalesScreen> {
       final next = _scroll.offset > 16;
       if (next != _scrolled) setState(() => _scrolled = next);
     });
-    unawaited(ref
-        .read(analyticsServiceProvider)
-        .log('membership_paywall_viewed', {'screen': 'membership_plans'}));
+    if (widget.serverDefault) {
+      unawaited(_loadServerDefault());
+    } else {
+      _logViewed();
+    }
+  }
+
+  void _logViewed() {
+    unawaited(ref.read(analyticsServiceProvider).log(
+      'membership_paywall_viewed',
+      {
+        'screen': 'membership_plans',
+        if (widget.source != null) 'source': widget.source!,
+        if (_arm != null) 'paywall_arm': _arm!,
+        'plan': _plan.name,
+        'period': _period.name,
+      },
+    ));
+  }
+
+  Future<void> _loadServerDefault() async {
+    try {
+      final res = await ref
+          .read(dioProvider)
+          .get<Map<String, dynamic>>('/membership/paywall')
+          .timeout(const Duration(seconds: 3));
+      final data = res.data ?? const {};
+      final arm = data['arm'];
+      final plan = data['plan'] == 'promax'
+          ? MembershipPlan.proMax
+          : data['plan'] == 'pro'
+              ? MembershipPlan.pro
+              : null;
+      final period = switch (data['period']) {
+        'year1' => MembershipPeriod.year1,
+        'month3' => MembershipPeriod.month3,
+        'month1' => MembershipPeriod.month1,
+        _ => null,
+      };
+      if (mounted && !_userPicked) {
+        setState(() {
+          _arm = arm is String ? arm : null;
+          if (plan != null) {
+            _plan = plan;
+            _heroPlan = plan;
+          }
+          if (period != null) _period = period;
+        });
+      }
+    } on DioException catch (_) {
+      // Keep the app default (Pro yearly).
+    } on TimeoutException catch (_) {
+      // Keep the app default (Pro yearly).
+    } catch (_) {}
+    if (mounted) _logViewed();
   }
 
   @override
@@ -62,6 +135,7 @@ class _MembershipSalesScreenState extends ConsumerState<MembershipSalesScreen> {
   /// out, swaps, then fades back in.
   Future<void> _switchPlan(MembershipPlan plan) async {
     if (plan == _plan) return;
+    _userPicked = true;
     final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     if (reduce) {
       setState(() {
@@ -100,7 +174,13 @@ class _MembershipSalesScreenState extends ConsumerState<MembershipSalesScreen> {
     try {
       final status = await ref
           .read(membershipActionsProvider)
-          .purchase(product, screen: 'membership_plans');
+          .purchase(
+            product,
+            screen: widget.source == null
+                ? 'membership_plans'
+                : 'membership_plans_${widget.source}',
+            paywallArm: _arm,
+          );
       if (!mounted) return;
       showMembershipPurchaseResult(context, status);
       _close();
@@ -129,11 +209,15 @@ class _MembershipSalesScreenState extends ConsumerState<MembershipSalesScreen> {
     // A coupon holder must never be sent to a full-price store product.
     final selectedProduct = store[info.productIds[_period]];
     final listPrice = info.prices[_period]!;
-    final selectedPrice = selectedProduct?.priceString ??
+    // First-year offer (e.g. Play `pro-launch-299`) when this user can get it.
+    final selectedPrice = selectedProduct?.introPriceString ??
+        selectedProduct?.priceString ??
         (coupon.active ? 'รอราคาส่วนลด' : formatThb(listPrice));
     final topInset = MediaQuery.paddingOf(context).top;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
     final locale = ref.watch(contentLocaleProvider);
+    final heroVariant =
+        ref.watch(featureFlagsProvider).valueOrNull?.membershipSalesHero;
 
     return Scaffold(
       backgroundColor: MembershipColors.background,
@@ -154,9 +238,10 @@ class _MembershipSalesScreenState extends ConsumerState<MembershipSalesScreen> {
                       child: AnimatedOpacity(
                         duration: const Duration(milliseconds: 220),
                         opacity: _switching ? 0 : 1,
-                        child: MembershipIdleHero(
-                          key: ValueKey(_heroPlan),
+                        child: MembershipSalesHero(
+                          key: ValueKey('$_heroPlan-$heroVariant'),
                           plan: _heroPlan,
+                          variant: heroVariant,
                         ),
                       ),
                     ),
@@ -224,9 +309,14 @@ class _MembershipSalesScreenState extends ConsumerState<MembershipSalesScreen> {
                                       storePrice:
                                           store[pInfo.productIds[period]]
                                               ?.priceString,
+                                      introPrice:
+                                          store[pInfo.productIds[period]]
+                                              ?.introPriceString,
                                       couponActive: coupon.active,
-                                      onTap: () =>
-                                          setState(() => _period = period),
+                                      onTap: () => setState(() {
+                                        _userPicked = true;
+                                        _period = period;
+                                      }),
                                     ),
                                     const SizedBox(height: 8),
                                   ],
@@ -539,8 +629,12 @@ class _PeriodOption extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.storePrice,
+    this.introPrice,
     this.couponActive = false,
   });
+
+  /// First-period offer price this user will pay (store-checked), if any.
+  final String? introPrice;
 
   final MembershipPlanInfo info;
   final MembershipPalette palette;
@@ -553,8 +647,9 @@ class _PeriodOption extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final yearly = period == MembershipPeriod.year1;
-    final price = storePrice ??
+    final regular = storePrice ??
         (couponActive ? 'รอราคาส่วนลด' : formatThb(info.prices[period]!));
+    final price = introPrice ?? regular;
     final inner = Container(
       constraints: BoxConstraints(minHeight: yearly ? 76 : 66),
       padding: EdgeInsets.symmetric(
@@ -636,6 +731,12 @@ class _PeriodOption extends StatelessWidget {
                   ),
                 ),
               Text(price, style: membershipText(20, weight: FontWeight.w700)),
+              // Store rule: say what it renews at after the offer.
+              if (introPrice != null)
+                Text(
+                  '${yearly ? 'ปีแรก' : 'งวดแรก'} · ต่ออายุ $regular',
+                  style: membershipText(10, color: const Color(0xFFB1B2BA)),
+                ),
             ],
           ),
         ],

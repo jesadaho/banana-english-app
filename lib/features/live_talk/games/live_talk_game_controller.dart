@@ -28,10 +28,17 @@ class LiveTalkGameApi {
   Future<LiveTalkGame?> start({
     required LiveTalkGameType type,
     required int turnSeconds,
+    List<String> levels = const ['A1'],
+    bool typing = true,
   }) async {
     final res = await _dio.post<Map<String, dynamic>>(
       '$_base/start',
-      data: {'type': type.name, 'turnSeconds': turnSeconds},
+      data: {
+        'type': type.name,
+        'turnSeconds': turnSeconds,
+        'levels': levels,
+        if (type == LiveTalkGameType.chain) 'typing': typing,
+      },
     );
     return LiveTalkGame.fromJson(res.data?['game']);
   }
@@ -44,10 +51,18 @@ class LiveTalkGameApi {
   }
 
   /// `(correct, heard)`.
-  Future<(bool, String)> guess(String transcript) async {
+  Future<(bool, String)> guess(
+    String transcript, {
+    String? forUserId,
+    bool typed = false,
+  }) async {
     final res = await _dio.post<Map<String, dynamic>>(
       '$_base/guess',
-      data: {'transcript': transcript},
+      data: {
+        'transcript': transcript,
+        if (forUserId != null) 'forUserId': forUserId,
+        if (typed) 'typed': true,
+      },
     );
     return (res.data?['correct'] == true, '${res.data?['heard'] ?? ''}');
   }
@@ -105,20 +120,46 @@ class LiveTalkGameController extends ChangeNotifier {
   bool get isMyTurn => _game?.turn?.userId == selfId();
   bool get amPlaying => _game?.isPlaying(selfId()) ?? false;
 
+  /// Word Chain: the clock is stopped for the host's "นับให้".
+  bool get chainPaused =>
+      _game?.isChain == true &&
+      _game?.phase == LiveTalkGamePhase.turn &&
+      _game?.turn?.pendingWord != null;
+
+  /// Milliseconds left in the current turn (Word Chain: frozen while paused).
+  int get _leftMs {
+    final turn = _game!.turn!;
+    if (chainPaused) return turn.pausedLeftMs ?? 0;
+    return turn.endsAtMs - nowMs;
+  }
+
   /// Seconds left in the current turn (0 when not in a turn).
   int get secondsLeft {
     final turn = _game?.turn;
     if (turn == null || _game?.phase != LiveTalkGamePhase.turn) return 0;
-    return ((turn.endsAtMs - nowMs) / 1000).ceil().clamp(0, 600);
+    return (_leftMs / 1000).ceil().clamp(0, 600);
   }
 
   /// 1 → 0 over the turn.
   double get timeFraction {
     final turn = _game?.turn;
     if (turn == null || _game?.phase != LiveTalkGamePhase.turn) return 0;
-    final total = (turn.endsAtMs - turn.startedAtMs).clamp(1, 1 << 31);
-    return ((turn.endsAtMs - nowMs) / total).clamp(0.0, 1.0);
+    final total = _game!.isChain
+        ? (_game!.chain?.seconds ?? _game!.turnSeconds) * 1000
+        : (turn.endsAtMs - turn.startedAtMs).clamp(1, 1 << 31);
+    return (_leftMs / total.clamp(1, 1 << 31)).clamp(0.0, 1.0);
   }
+
+  /// Word Chain: seconds left for the host's "นับให้".
+  int get chainOverrideSecondsLeft {
+    final until = _game?.turn?.pendingUntilMs;
+    if (until == null) return 0;
+    return ((until - nowMs) / 1000).ceil().clamp(0, 10);
+  }
+
+  /// Word Chain: what the player is saying right now (live captions).
+  String? get chainLive => _chainLive;
+  String? _chainLive;
 
   /// Seconds until the next turn (reveal) or the popup closes (over).
   int get phaseSecondsLeft {
@@ -172,7 +213,9 @@ class LiveTalkGameController extends ChangeNotifier {
     if (newTurn) {
       strokes.clear();
       _secret = null;
-      if (next.phase == LiveTalkGamePhase.turn) unawaited(_loadSecret());
+      _chainLive = null;
+      _lastWhoLine = null;
+      if (next.phase == LiveTalkGamePhase.turn && !next.isChain) unawaited(_loadSecret());
     }
     if (next.phase != LiveTalkGamePhase.turn && !newTurn && next.isDraw) {
       // Turn over: the answer is public now.
@@ -204,8 +247,21 @@ class LiveTalkGameController extends ChangeNotifier {
   // ---------------------------------------------------------------------------
   // Commands
 
-  Future<String?> start(LiveTalkGameType type, int turnSeconds) =>
-      _run(() async => _apply(await api.start(type: type, turnSeconds: turnSeconds)));
+  Future<String?> start(
+    LiveTalkGameType type,
+    int turnSeconds, {
+    List<String> levels = const ['A1'],
+    bool typing = true,
+  }) =>
+      _run(() async => _apply(await api.start(
+          type: type, turnSeconds: turnSeconds, levels: levels, typing: typing)));
+
+  /// Word Chain typed answer (when the host allowed typing). Returns null when
+  /// sent, else the API error code (`too_long`, `typing_off`, …).
+  Future<String?> chainType(String text) => _run(() async {
+        final (correct, _) = await api.guess(text, typed: true);
+        if (correct) await refresh();
+      });
 
   Future<String?> stop() => _run(api.stop);
 
@@ -216,6 +272,7 @@ class LiveTalkGameController extends ChangeNotifier {
         _notify();
       });
 
+  /// Who Am I? "Correct!", Word Chain "นับให้".
   Future<String?> confirmCorrect() => _run(api.correct);
 
   String? _lastWhoLine;
@@ -229,22 +286,56 @@ class LiveTalkGameController extends ChangeNotifier {
   }) {
     final game = _game;
     final me = selfId();
-    if (!isFinal || game == null || me == null || speakerId != me) return;
-    if (game.type != LiveTalkGameType.who ||
-        game.phase != LiveTalkGamePhase.turn ||
-        game.turn?.userId != me) {
+    if (game != null && me != null && game.isChain) {
+      _onChainCaption(game, me, speakerId, text, isFinal);
       return;
     }
+    if (!isFinal || game == null || me == null) return;
+    if (game.type != LiveTalkGameType.who ||
+        game.phase != LiveTalkGamePhase.turn ||
+        game.turn?.userId != speakerId) {
+      return;
+    }
+    // The asker's app sends its own lines; the host's app sends them too as a
+    // backup (the server ignores the second one once the turn has ended).
+    final asker = speakerId == me;
+    if (!asker && game.hostUserId != me) return;
     final line = text.trim();
     if (line.isEmpty || line == _lastWhoLine) return;
     _lastWhoLine = line;
-    unawaited(guess(line));
+    unawaited(_whoGuess(line, asker ? null : speakerId));
   }
 
-  /// Returns `(correct, heard)` or an error code.
+  /// Word Chain: the captions agent follows every player; only the player
+  /// whose turn it is counts. Their app sends the final line, the host's app
+  /// sends it too as a backup (same as Who Am I?).
+  void _onChainCaption(LiveTalkGame game, String me, String speakerId, String text, bool isFinal) {
+    if (game.phase != LiveTalkGamePhase.turn || game.turn?.userId != speakerId) return;
+    final line = text.trim();
+    if (line.isEmpty) return;
+    _chainLive = line;
+    _notify();
+    if (!isFinal || game.turn?.pendingWord != null) return;
+    final player = speakerId == me;
+    if (!player && game.hostUserId != me) return;
+    if (line == _lastWhoLine) return;
+    _lastWhoLine = line;
+    unawaited(_whoGuess(line, player ? null : speakerId));
+  }
+
+  Future<void> _whoGuess(String line, String? forUserId) async {
+    try {
+      final (correct, _) = await api.guess(line, forUserId: forUserId);
+      if (correct) await refresh();
+    } on DioException catch (e) {
+      debugPrint('LiveTalkGame who guess failed: ${e.response?.data ?? e}');
+    }
+  }
+
+  /// Draw & Guess typed answer. Returns `(correct, heard)`, or null on error.
   Future<(bool, String)?> guess(String transcript) async {
     try {
-      return await api.guess(transcript);
+      return await api.guess(transcript, typed: true);
     } on DioException catch (e) {
       debugPrint('LiveTalkGame guess failed: ${e.response?.data ?? e}');
       return null;

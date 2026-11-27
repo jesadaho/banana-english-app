@@ -198,7 +198,8 @@ class _EmojiSpeakScreenState extends ConsumerState<EmojiSpeakScreen>
     }
     if (!mounted) return;
     setState(() {
-      _items = items;
+      // Growable copy: a miss is requeued at the end (the API list is fixed-length).
+      _items = List.of(items);
       _currentIndex = 0;
       _requeuedKeys.clear();
       _rounds.clear();

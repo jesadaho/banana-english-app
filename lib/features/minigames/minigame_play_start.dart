@@ -57,12 +57,22 @@ Future<bool> startMinigamePlay({
         await ref
             .read(dioProvider)
             .post<void>('/mini-games/listen-drill/$itemId/start');
+      case MinigamePlayKind.timeHop:
+        await ref.read(dioProvider).post<void>('/mini-games/time-hop/start');
     }
-    final refreshed = await ref.refresh(userProfileProvider.future);
-    await hydrateLocalProfileFromServer(
-      ref.read(sharedPreferencesProvider),
-      refreshed,
-    );
+    // Pro Max spends 0 bananas — skip the blocking profile refresh that used
+    // to flash ProGameGate white on the intro before push.
+    if (!ref.read(effectiveSubscriptionProvider).isProMax) {
+      try {
+        final refreshed = await ref.refresh(userProfileProvider.future);
+        await hydrateLocalProfileFromServer(
+          ref.read(sharedPreferencesProvider),
+          refreshed,
+        );
+      } catch (_) {
+        // Charge already succeeded — open the game with a stale balance.
+      }
+    }
     return true;
   } on DioException catch (e) {
     ref.invalidate(userProfileProvider);
@@ -83,9 +93,10 @@ Future<bool> startMinigamePlay({
   } catch (_) {
     ref.invalidate(userProfileProvider);
     if (!context.mounted) return false;
-    _showPlayError(
+    showUserErrorSnackBar(
       context,
-      ContentLocaleResolver.notEnoughBananasLabel(cost, locale),
+      source: 'minigame_start',
+      message: _genericStartError(locale),
     );
     return false;
   }

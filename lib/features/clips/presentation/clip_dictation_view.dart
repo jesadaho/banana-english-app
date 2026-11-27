@@ -28,12 +28,17 @@ class ClipDictationView extends ConsumerStatefulWidget {
     required this.playback,
     required this.english,
     this.startIdx = 0,
+    this.fromIdx = 0,
+    this.toIdx,
   });
 
   final ClipDetail detail;
   final ClipPlayback playback;
   final bool english;
   final int startIdx;
+  /// Inclusive practice range (chapter). Null [toIdx] = last sentence.
+  final int fromIdx;
+  final int? toIdx;
 
   @override
   ConsumerState<ClipDictationView> createState() => _ClipDictationViewState();
@@ -41,8 +46,14 @@ class ClipDictationView extends ConsumerStatefulWidget {
 
 class _ClipDictationViewState extends ConsumerState<ClipDictationView>
     with AutomaticKeepAliveClientMixin {
-  late int _idx = widget.startIdx;
+  late int _idx = _clampStart(widget.startIdx);
   late DictationExercise _ex;
+
+  int get _first => widget.fromIdx.clamp(0, widget.detail.sentences.length - 1);
+  int get _last =>
+      (widget.toIdx ?? widget.detail.sentences.length - 1)
+          .clamp(_first, widget.detail.sentences.length - 1);
+  int _clampStart(int i) => i.clamp(_first, _last);
 
   /// Bank index placed in each blank (null = empty).
   late List<int?> _filled;
@@ -108,7 +119,7 @@ class _ClipDictationViewState extends ConsumerState<ClipDictationView>
   ClipSentence get _sentence => widget.detail.sentences[_idx];
 
   void _goTo(int i) {
-    if (i < 0 || i >= widget.detail.sentences.length) return;
+    if (i < _first || i > _last) return;
     _autoNext?.cancel();
     widget.playback.pause();
     setState(() {
@@ -178,7 +189,7 @@ class _ClipDictationViewState extends ConsumerState<ClipDictationView>
       'auto_next': _auto,
     });
     if (first) _done[_idx] = ok && !_hinted;
-    final last = _idx == widget.detail.sentences.length - 1;
+    final last = _idx >= _last;
     if (first) {
       ref.read(clipsRepositoryProvider).saveProgress(
             widget.detail.clip.id,
@@ -207,7 +218,7 @@ class _ClipDictationViewState extends ConsumerState<ClipDictationView>
     if (_result == null) {
       _log(ClipEvents.dictationSkipped, {'idx': _idx, 'plays': _plays});
     }
-    if (_idx < widget.detail.sentences.length - 1) {
+    if (_idx < _last) {
       final next = _idx + 1;
       _autoNext?.cancel();
       setState(() {
@@ -218,7 +229,7 @@ class _ClipDictationViewState extends ConsumerState<ClipDictationView>
       await _play();
       return;
     }
-    final total = widget.detail.sentences.length;
+    final total = _last - _first + 1;
     final correct = _done.values.where((v) => v).length;
     unawaited(ref
         .read(clipsRepositoryProvider)
@@ -251,7 +262,7 @@ class _ClipDictationViewState extends ConsumerState<ClipDictationView>
     super.build(context);
     final english = widget.english;
     final style = english ? AppTheme.latin : AppTheme.thai;
-    final total = widget.detail.sentences.length;
+    final total = _last - _first + 1;
     final result = _result;
     final allFilled = !_filled.contains(null);
     final ok = result != null && result.every((r) => r);
@@ -261,14 +272,18 @@ class _ClipDictationViewState extends ConsumerState<ClipDictationView>
         const SizedBox(height: 10),
         ClipSentencePills(
           count: total,
-          stateOf: (i) => i == _idx
-              ? PillState.current
-              : switch (_done[i]) {
-                  true => PillState.good,
-                  false => PillState.bad,
-                  null => PillState.todo,
-                },
-          onTap: (i) {
+          stateOf: (local) {
+            final i = _first + local;
+            return i == _idx
+                ? PillState.current
+                : switch (_done[i]) {
+                    true => PillState.good,
+                    false => PillState.bad,
+                    null => PillState.todo,
+                  };
+          },
+          onTap: (local) {
+            final i = _first + local;
             if (i == _idx) return;
             _goTo(i);
             unawaited(_play()); // video jumps to that line and plays it
@@ -453,7 +468,7 @@ class _ClipDictationViewState extends ConsumerState<ClipDictationView>
             right: ClipMoveOnButton(
               label: result == null
                   ? (english ? 'Skip ›' : 'ข้าม ›')
-                  : _idx == total - 1
+                  : _idx >= _last
                       ? (english ? 'Finish' : 'ดูสรุป')
                       : (english ? 'Next ›' : 'ถัดไป ›'),
               // Correct with Auto off: moving on is the next step.
@@ -462,7 +477,7 @@ class _ClipDictationViewState extends ConsumerState<ClipDictationView>
                   ? null // auto-advancing
                   : result == null
                       ? () {
-                          if (_idx + 1 < total) {
+                          if (_idx < _last) {
                             _goTo(_idx + 1);
                             unawaited(_play());
                           }

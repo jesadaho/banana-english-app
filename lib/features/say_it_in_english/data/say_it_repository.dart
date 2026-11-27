@@ -16,5 +16,6 @@ abstract class SayItRepository {
     String topicId, {
     int? correctCount,
     int? totalCount,
+    int? hintsUsed,
   });
 }

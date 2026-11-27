@@ -18,6 +18,8 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/hold_to_speak_mic_button.dart';
 import '../../settings/domain/rate_app.dart';
+import '../../tap_mode/tap_answer_board.dart';
+import '../../tap_mode/tap_mode.dart';
 import '../data/in_on_at_repository.dart';
 import '../domain/in_on_at_content.dart';
 import '../domain/in_on_at_item.dart';
@@ -58,6 +60,13 @@ class _InOnAtPlayScreenState extends ConsumerState<InOnAtPlayScreen> {
   Timer? _advanceTimer;
   MicSessionFlow? _micSession;
   int _discoveredBefore = 0;
+
+  // ─── Tap Mode ("ไม่สะดวกพูด"): this node only, starts spoken ─────────
+  bool _tapOn = false;
+  String _tapBuilt = '';
+  int _tapBuiltIndex = -1;
+  bool get _tapAllowed => ref.watch(tapModeAvailableProvider);
+  bool get _tapMode => _tapAllowed && _tapOn;
 
   MicSessionFlow get _mic => _micSession ??= miniGameMicFlow(ref);
   InOnAtItem get _current => _items[_index];
@@ -171,6 +180,15 @@ class _InOnAtPlayScreenState extends ConsumerState<InOnAtPlayScreen> {
       recordMinigameSpoken(ref, transcript);
       final verdict = evaluateInOnAt(transcript, _current);
       _logAnswer(verdict);
+      if (verdict.kind != InOnAtVerdictKind.noPreposition) {
+        reportAnswerMode(
+          ref.read,
+          kind: AnswerKind.inOnAt,
+          tapped: false,
+          correct: verdict.kind == InOnAtVerdictKind.correct,
+          contentId: widget.topicId,
+        );
+      }
       switch (verdict.kind) {
         case InOnAtVerdictKind.correct:
           _onCorrect(transcript);
@@ -197,7 +215,68 @@ class _InOnAtPlayScreenState extends ConsumerState<InOnAtPlayScreen> {
     }
   }
 
-  void _logAnswer(InOnAtVerdict verdict) {
+  /// in / on / at + the item's word, shuffled (stable per item).
+  List<String> _chipsFor(InOnAtItem item) {
+    final chips = ['in', 'on', 'at', item.word];
+    final seed = item.id.codeUnits.fold<int>(7, (a, c) => (a * 31 + c) & 0x7fffffff);
+    for (var i = chips.length - 1; i > 0; i--) {
+      final j = (seed + i * 17) % (i + 1);
+      final t = chips[i];
+      chips[i] = chips[j];
+      chips[j] = t;
+    }
+    return chips;
+  }
+
+  void _toggleTapMode() {
+    final on = !_tapOn;
+    setState(() {
+      _tapOn = on;
+      if (_status == _Status.retry) {
+        _status = _Status.idle;
+        _transcript = null;
+      }
+    });
+    unawaited(ref.read(analyticsServiceProvider).log('tap_mode_toggle', {
+      'screen': 'in_on_at',
+      'on': on ? 'true' : 'false',
+    }));
+  }
+
+  /// "ตรวจคำตอบ": exact "in July" (no speech fuzziness). A missing word or
+  /// wrong order is a free retry; only a wrong preposition costs a heart.
+  void _checkTapAnswer() {
+    if (_busy || _tapBuiltIndex != _index) return;
+    final built = _tapBuilt.trim();
+    if (built.isEmpty) return;
+    final verdict = evaluateInOnAt(built, _current);
+    final exact = tapKey(built) == tapKey(_current.answerPhrase);
+    if (verdict.kind == InOnAtVerdictKind.noPreposition ||
+        (verdict.kind == InOnAtVerdictKind.correct && !exact)) {
+      setState(() {
+        _transcript = verdict.kind == InOnAtVerdictKind.noPreposition
+            ? 'เลือก in / on / at ด้วยนะ'
+            : 'เรียงให้ครบ: in / on / at แล้วตามด้วยคำ';
+        _status = _Status.retry;
+      });
+      return;
+    }
+    _logAnswer(verdict, tapped: true);
+    reportAnswerMode(
+      ref.read,
+      kind: AnswerKind.inOnAt,
+      tapped: true,
+      correct: verdict.kind == InOnAtVerdictKind.correct,
+      contentId: widget.topicId,
+    );
+    if (verdict.kind == InOnAtVerdictKind.correct) {
+      _onCorrect(built);
+    } else {
+      _onWrong(built, verdict.heardPrep);
+    }
+  }
+
+  void _logAnswer(InOnAtVerdict verdict, {bool tapped = false}) {
     unawaited(
       ref.read(analyticsServiceProvider).log('in_on_at_answered', {
         'topic': widget.topicId,
@@ -207,6 +286,7 @@ class _InOnAtPlayScreenState extends ConsumerState<InOnAtPlayScreen> {
         'correct': verdict.kind == InOnAtVerdictKind.correct,
         'trap': _current.trap,
         'level': _current.level,
+        'mode': tapped ? 'tap' : 'speak',
       }),
     );
   }
@@ -275,6 +355,7 @@ class _InOnAtPlayScreenState extends ConsumerState<InOnAtPlayScreen> {
     }
     setState(() {
       _index += 1;
+      _tapBuilt = '';
       _transcript = null;
       _heardPrep = null;
       _status = _Status.idle;
@@ -405,7 +486,7 @@ class _InOnAtPlayScreenState extends ConsumerState<InOnAtPlayScreen> {
                       Padding(
                         padding: const EdgeInsets.only(top: 6),
                         child: Text(
-                          'คุณพูด $_heardPrep',
+                          '${_tapOn ? 'คุณเลือก' : 'คุณพูด'} $_heardPrep',
                           style: AppTheme.thai(
                             fontSize: 12,
                             color: AppColors.mutedGray,
@@ -424,9 +505,36 @@ class _InOnAtPlayScreenState extends ConsumerState<InOnAtPlayScreen> {
                 AppSpacing.lg,
               ),
               child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (_status == _Status.evaluating)
-                    const SizedBox(
+                  if (_tapMode) ...[
+                    TapAnswerBoard(
+                      key: ValueKey('in-on-at-tap-$_index-${item.id}'),
+                      chips: _chipsFor(item),
+                      enabled: !_busy,
+                      onChanged: (text) => setState(() {
+                        _tapBuilt = text;
+                        _tapBuiltIndex = _index;
+                        if (_status == _Status.retry) _status = _Status.idle;
+                      }),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    TapModeCheckBar(
+                      onCheck: !_busy &&
+                              _tapBuiltIndex == _index &&
+                              _tapBuilt.trim().isNotEmpty
+                          ? _checkTapAnswer
+                          : null,
+                      onBackToSpeaking: _toggleTapMode,
+                    ),
+                  ] else ...[
+                    TapModeSpeakBar(
+                      onTapMode: _tapAllowed ? _toggleTapMode : null,
+                      toggleEnabled: !_busy &&
+                          _status != _Status.listening &&
+                          _status != _Status.preparing,
+                      mic: _status == _Status.evaluating
+                        ? const SizedBox(
                       width: 84,
                       height: 84,
                       child: DecoratedBox(
@@ -443,8 +551,7 @@ class _InOnAtPlayScreenState extends ConsumerState<InOnAtPlayScreen> {
                         ),
                       ),
                     )
-                  else
-                    HoldToSpeakMicButton(
+                        : HoldToSpeakMicButton(
                       size: 84,
                       idleColor: AppColors.bananaYellow,
                       phase: holdToSpeakPhase(
@@ -454,6 +561,7 @@ class _InOnAtPlayScreenState extends ConsumerState<InOnAtPlayScreen> {
                       enabled: !_busy,
                       onLongPressStart: () => unawaited(_startListening()),
                       onLongPressEnd: () => unawaited(_stopListening()),
+                    ),
                     ),
                   const SizedBox(height: 10),
                   Text(
@@ -467,6 +575,7 @@ class _InOnAtPlayScreenState extends ConsumerState<InOnAtPlayScreen> {
                       color: InOnAtColors.navy,
                     ),
                   ),
+                  ],
                 ],
               ),
             ),

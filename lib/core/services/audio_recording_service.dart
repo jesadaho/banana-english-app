@@ -135,7 +135,11 @@ class AudioRecordingService {
     try {
       // Teacher playback leaves AVAudioSession in playback. Starting the mic
       // without releasing it records silence (built-in mic and AirPods A2DP).
-      if (!shareAudioSession) await _prepareIosMicSession();
+      if (shareAudioSession) {
+        await _ensureIosRecordCategory();
+      } else {
+        await _prepareIosMicSession();
+      }
       await _recorder.start(config, path: path);
       _isRecording = true;
       _startedAt = DateTime.now();
@@ -232,6 +236,33 @@ class AudioRecordingService {
       ),
     );
   }
+
+  /// Live Talk: LiveKit switches the session to playback-only once the room
+  /// mic is off, so the recorder would capture silence (Whisper then invents
+  /// text like "you can't do it?"). Switch it back to playAndRecord without
+  /// deactivating, so LiveKit audio keeps running.
+  Future<void> _ensureIosRecordCategory() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return;
+    final ios = _recorder.ios;
+    if (ios == null) return;
+    try {
+      await ios.setAudioSessionCategory(
+        category: IosAudioCategory.playAndRecord,
+        options: const [
+          IosAudioCategoryOptions.defaultToSpeaker,
+          IosAudioCategoryOptions.allowBluetooth,
+        ],
+      );
+      await ios.setAudioSessionActive(true);
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+    } catch (e) {
+      debugPrint('iOS record category (shared session) failed: $e');
+    }
+  }
+
+  /// After a take that owned the session (Live Talk Game Mic): put the
+  /// session back to playAndRecord + active so LiveKit audio runs again.
+  Future<void> restoreSharedSession() => _ensureIosRecordCategory();
 
   /// Releases the playback session, then opens the mic before recording starts.
   Future<void> _prepareIosMicSession() async {

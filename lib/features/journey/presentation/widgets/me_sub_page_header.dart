@@ -8,19 +8,27 @@ import '../../../../core/theme/app_theme.dart';
 /// Back button + centred title — same header as RecentActivityScreen.
 /// Used by the pages that open from Me (stats, edit profile).
 class MeSubPageHeader extends StatelessWidget {
-  const MeSubPageHeader({super.key, required this.title});
+  const MeSubPageHeader({
+    super.key,
+    required this.title,
+    this.horizontalPadding = AppSpacing.lg,
+  });
 
   final String title;
+
+  /// Set to 0 when the parent already applies page horizontal padding
+  /// (e.g. Settings ListView) so Back lines up with the cards.
+  final double horizontalPadding;
 
   @override
   Widget build(BuildContext context) {
     // Design 02–04 (me-settings mock): round white back button, title
     // beside it.
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.lg,
+      padding: EdgeInsets.fromLTRB(
+        horizontalPadding,
         AppSpacing.md,
-        AppSpacing.lg,
+        horizontalPadding,
         AppSpacing.md,
       ),
       child: Row(

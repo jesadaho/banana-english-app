@@ -42,7 +42,15 @@ bool looksLikeTechnicalErrorText(String raw) {
       text.contains('bad response') ||
       text.contains('instance of') ||
       text.contains('statuscode') ||
-      text.contains('status code');
+      text.contains('status code') ||
+      text.contains('googlesigninexception') ||
+      text.contains('firebaseauthexception') ||
+      text.contains('firebase_auth') ||
+      text.contains('sign-in failed (') ||
+      text.contains('firebase auth failed') ||
+      text.contains('account reauth failed') ||
+      text.contains('google sign-in failed') ||
+      RegExp(r'\bunknown\b').hasMatch(text);
 }
 
 String _errorBlob(Object error) {

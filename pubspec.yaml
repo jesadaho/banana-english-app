@@ -109,6 +109,7 @@ flutter:
     - assets/images/minigame_result/
     - assets/images/say_it_in_english/
     - assets/images/in_on_at/
+    - assets/images/time_hop/
     - assets/images/speak_card/
     - assets/images/word_cards/
     - assets/images/describe_it/

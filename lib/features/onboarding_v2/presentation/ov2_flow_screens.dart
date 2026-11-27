@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/analytics/analytics_events.dart';
+import '../../../core/config/content_locale.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/services/notification_service.dart';
@@ -14,6 +15,8 @@ import '../../english_level_survey/domain/english_level_landing.dart';
 import '../../journey/presentation/widgets/placement_rank_chip.dart';
 import '../../landing/presentation/widgets/ai_policy_dialog.dart';
 import '../../landing/presentation/widgets/welcome_sign_in.dart';
+import '../../chat_room/domain/intro_script.dart';
+import '../../chat_room/providers/chat_room_provider.dart';
 import '../data/onboarding_v2_actions.dart';
 import '../domain/onboarding_v2_state.dart';
 import '../domain/onboarding_version.dart';
@@ -273,6 +276,11 @@ class _Ov2PathScreenState extends ConsumerState<Ov2PathScreen> {
   void initState() {
     super.initState();
     OnboardingV2Actions.logStep(ref, 'path');
+    // Both branches (placement or basics) pass here: assign the
+    // notification-ask arm before either can ask.
+    if (!ref.read(onboardingV2Provider).preview) {
+      unawaited(Ov2NotifyScreen.loadArm(ref));
+    }
   }
 
   @override
@@ -317,7 +325,14 @@ class _Ov2PathScreenState extends ConsumerState<Ov2PathScreen> {
             label: 'ไม่เป็นไร ฉันต้องการเริ่มจากพื้นฐาน',
             onPressed: () {
               OnboardingV2Actions.logStep(ref, 'path_basics');
-              context.go(OnboardingV2Routes.notify);
+              // First speaking before the first lesson: the v1 "say hello"
+              // chat with Teacher Bee (basics learners skip placement). It
+              // then goes to the notification ask (or Ready), like placement.
+              ref.read(pendingIntroReportProvider.notifier).state = null;
+              ref.invalidate(chatRoomProvider(IntroScript.topicId));
+              context.go(
+                '/chat/intro?from=ov2&t=${DateTime.now().millisecondsSinceEpoch}',
+              );
             },
           ),
         ],
@@ -359,6 +374,11 @@ class _Ov2PlacementResultScreenState
         unawaited(openDebugPlacementLanding(context, ref, payload!));
         return;
       }
+      // Onboarding v3 preview: keep walking into the notify step.
+      if (ref.read(onboardingV2Provider).preview) {
+        context.go('${OnboardingV2Routes.notify}?from=placement');
+        return;
+      }
       context.go('/settings');
       return;
     }
@@ -366,7 +386,13 @@ class _Ov2PlacementResultScreenState
       context.go('/journey');
       return;
     }
-    context.go(OnboardingV2Routes.notify);
+    // Right after the Teacher Bee chat: ask for notifications (v3), unless
+    // this learner's A/B arm waits for the first lesson.
+    if (Ov2NotifyScreen.askAfterPlacement(ref)) {
+      context.go('${OnboardingV2Routes.notify}?from=placement');
+    } else {
+      context.go(OnboardingV2Routes.ready);
+    }
   }
 
   Future<void> _continueFromResult(
@@ -628,12 +654,48 @@ class _PlacementDebugRow {
   final String evidence;
 }
 
-// ─── 08 · Notifications (skippable) ─────────────────────────────────────────
+// ─── Notifications (v3, skippable) ──────────────────────────────────────────
+//
+// v3 (Nov 2026): asked after placement (or when skipping it) before Ready,
+// like v1 asked after the first "hello", with the v1 copy and one button
+// straight to the system prompt; the reminder time comes only after Allow.
+// v2 (time pick first, two skip buttons) dropped opt-in from ~67% to ~42%.
+// Learners who tap "later" are asked again on the path after a finished
+// lesson (PresaleOfferHost).
 
 /// Also persisted to the API as `reminderSlot` when notifications are granted.
-
 class Ov2NotifyScreen extends ConsumerStatefulWidget {
-  const Ov2NotifyScreen({super.key});
+  const Ov2NotifyScreen({super.key, this.source = 'lesson'});
+
+  /// Why it opened (analytics): `placement` = onboarding, right after the
+  /// Teacher Bee chat; `lesson` / `lesson_again` = on the path.
+  final String source;
+
+  /// Shared with PresaleOfferHost: how many times we asked, and the last day.
+  static const askCountKey = 'notify_ask_count';
+  static const askDayKey = 'notify_ask_last_day';
+
+  /// Notification-ask A/B arm from the API (`A` after placement, `B` after
+  /// the first lesson). Missing = A (the default flow).
+  static const askArmKey = 'notify_ask_arm';
+
+  /// `GET /onboarding/notify-ask` → stores the arm; errors keep A.
+  static Future<void> loadArm(WidgetRef ref) async {
+    try {
+      final res = await ref
+          .read(dioProvider)
+          .get<Map<String, dynamic>>('/onboarding/notify-ask')
+          .timeout(const Duration(seconds: 4));
+      final arm = res.data?['arm'];
+      if (arm is String) {
+        await ref.read(sharedPreferencesProvider).setString(askArmKey, arm);
+      }
+    } catch (_) {}
+  }
+
+  /// Arm B: the first ask waits for the first finished Lesson node.
+  static bool askAfterPlacement(WidgetRef ref) =>
+      ref.read(sharedPreferencesProvider).getString(askArmKey) != 'B';
 
   @override
   ConsumerState<Ov2NotifyScreen> createState() => _Ov2NotifyScreenState();
@@ -651,30 +713,68 @@ class _Ov2NotifyScreenState extends ConsumerState<Ov2NotifyScreen> {
   String _slot = 'evening';
   bool _busy = false;
 
+  /// Allowed: show the reminder-time step.
+  bool _granted = false;
+  String? _token;
+
   @override
   void initState() {
     super.initState();
-    OnboardingV2Actions.logStep(ref, 'notify');
+    OnboardingV2Actions.logStep(ref, 'notify3_${widget.source}');
+    final prefs = ref.read(sharedPreferencesProvider);
+    final now = DateTime.now();
+    unawaited(prefs.setInt(
+      Ov2NotifyScreen.askCountKey,
+      (prefs.getInt(Ov2NotifyScreen.askCountKey) ?? 0) + 1,
+    ));
+    unawaited(prefs.setString(
+      Ov2NotifyScreen.askDayKey,
+      '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}',
+    ));
+    unawaited(_checkAlreadyGranted());
+  }
+
+  /// Reinstall / granted before: go straight to the time step.
+  /// Debug preview always shows the Allow screen so QA can re-test the prompt
+  /// even when this device already allowed notifications.
+  Future<void> _checkAlreadyGranted() async {
+    if (ref.read(onboardingV2Provider).preview) return;
+    try {
+      final r = await ref.read(notificationServiceProvider).checkPermission();
+      if (!mounted || !r.isGranted) return;
+      setState(() {
+        _granted = true;
+        _token = r.fcmToken;
+      });
+    } catch (_) {}
+  }
+
+  void _next() {
+    if (widget.source == 'placement' || widget.source == 'intro') {
+      context.go(OnboardingV2Routes.ready);
+      return;
+    }
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/train');
+    }
   }
 
   void _later() {
-    OnboardingV2Actions.logStep(ref, 'notify_later');
-    context.go(OnboardingV2Routes.ready);
+    OnboardingV2Actions.logStep(ref, 'notify3_later');
+    _next();
   }
 
-  Future<void> _enable() async {
+  Future<void> _allow() async {
     if (_busy) return;
     setState(() => _busy = true);
-
-    final prefs = ref.read(sharedPreferencesProvider);
-    await prefs.setString(AppConstants.reminderSlotKey, _slot);
-
     final service = ref.read(notificationServiceProvider);
     NotificationPermissionResult result;
     try {
       result = await service.requestPermission().timeout(_requestTimeout);
     } catch (e) {
-      debugPrint('onboarding v2 notification request failed: $e');
+      debugPrint('onboarding v3 notification request failed: $e');
       result = const NotificationPermissionResult(
         outcome: NotificationPermissionOutcome.error,
       );
@@ -686,38 +786,58 @@ class _Ov2NotifyScreenState extends ConsumerState<Ov2NotifyScreen> {
         result = await service.checkPermission();
       } catch (_) {}
     }
-
-    final token = result.fcmToken;
-    if (result.isGranted && token != null) {
-      try {
-        await ref
-            .read(userRepositoryProvider)
-            .syncProfile(
-              fcmToken: token,
-              platform: defaultTargetPlatform.name,
-              reminderSlot: _slot,
-            )
-            .timeout(_syncTimeout);
-      } catch (e) {
-        debugPrint('onboarding v2 FCM sync failed: $e');
-      }
-    }
     OnboardingV2Actions.logStep(
       ref,
-      result.isGranted ? 'notify_granted_$_slot' : 'notify_denied',
+      result.isGranted ? 'notify3_granted' : 'notify3_denied',
     );
     if (!mounted) return;
-    // Denied or not, the flow continues (this step is optional).
-    context.go(OnboardingV2Routes.ready);
+    if (!result.isGranted) {
+      // Denied: the flow continues (this step is optional).
+      _next();
+      return;
+    }
+    // Token now, so pushes work even if they skip the time step.
+    await _sync(result.fcmToken, slot: null);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _granted = true;
+      _token = result.fcmToken;
+    });
+  }
+
+  Future<void> _sync(String? token, {required String? slot}) async {
+    if (token == null) return;
+    try {
+      await ref
+          .read(userRepositoryProvider)
+          .syncProfile(
+            fcmToken: token,
+            platform: defaultTargetPlatform.name,
+            reminderSlot: slot,
+          )
+          .timeout(_syncTimeout);
+    } catch (e) {
+      debugPrint('onboarding v3 FCM sync failed: $e');
+    }
+  }
+
+  Future<void> _saveTime() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final prefs = ref.read(sharedPreferencesProvider);
+    await prefs.setString(AppConstants.reminderSlotKey, _slot);
+    await _sync(_token, slot: _slot);
+    OnboardingV2Actions.logStep(ref, 'notify3_time_$_slot');
+    if (mounted) _next();
   }
 
   @override
   Widget build(BuildContext context) {
+    final locale = ref.watch(contentLocaleProvider);
     return PopScope(
       canPop: false,
       child: Ov2Scaffold(
-        onSkip: _busy ? null : _later,
-        skipLabel: 'ไว้ทีหลัง',
         scrollBody: true,
         body: Builder(
           builder: (context) {
@@ -726,33 +846,46 @@ class _Ov2NotifyScreenState extends ConsumerState<Ov2NotifyScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const Ov2Hero(Ov2Assets.bell),
-                const Ov2Title(
-                  'คนที่ฝึกทุกวัน\nพูดคล่องเร็วกว่านะ',
-                  subtitle: 'ให้เราช่วยแจ้งเตือนคุณไหม? เลือกเวลาที่สะดวก',
-                  showAccentBar: true,
-                  headlineDelay: Ov2Motion.flowHeadlineDelay,
-                  subtitleDelay: Ov2Motion.flowDescDelay,
-                  subtitleSpacing: 16,
-                ),
-                SizedBox(height: m(14)),
-                Row(
-                  children: [
-                    for (var i = 0; i < _slots.length; i++) ...[
-                      if (i > 0) SizedBox(width: m(7)),
-                      Expanded(
-                        child: Ov2TimePill(
-                          emoji: _slots[i].$2,
-                          label: _slots[i].$3,
-                          time: _slots[i].$4,
-                          selected: _slot == _slots[i].$1,
-                          enterDelay: Ov2Motion.timeCardDelay +
-                              Ov2Motion.timeCardStagger * i,
-                          onTap: () => setState(() => _slot = _slots[i].$1),
+                if (!_granted)
+                  Ov2Title(
+                    ContentLocaleResolver.notificationIntroTitleV3(locale),
+                    subtitle:
+                        ContentLocaleResolver.notificationIntroBody(locale),
+                    showAccentBar: true,
+                    headlineDelay: Ov2Motion.flowHeadlineDelay,
+                    subtitleDelay: Ov2Motion.flowDescDelay,
+                    subtitleSpacing: 16,
+                  )
+                else ...[
+                  const Ov2Title(
+                    'ให้ครูพี่บีเตือนช่วงไหนดี?',
+                    subtitle: 'เปลี่ยนได้ทุกเมื่อในตั้งค่า',
+                    showAccentBar: true,
+                    headlineDelay: Ov2Motion.flowHeadlineDelay,
+                    subtitleDelay: Ov2Motion.flowDescDelay,
+                    subtitleSpacing: 16,
+                  ),
+                  SizedBox(height: m(14)),
+                  Row(
+                    children: [
+                      for (var i = 0; i < _slots.length; i++) ...[
+                        if (i > 0) SizedBox(width: m(7)),
+                        Expanded(
+                          child: Ov2TimePill(
+                            emoji: _slots[i].$2,
+                            label: _slots[i].$3,
+                            time: _slots[i].$4,
+                            selected: _slot == _slots[i].$1,
+                            enterDelay: Ov2Motion.timeCardDelay +
+                                Ov2Motion.timeCardStagger * i,
+                            onTap: () =>
+                                setState(() => _slot = _slots[i].$1),
+                          ),
                         ),
-                      ),
+                      ],
                     ],
-                  ],
-                ),
+                  ),
+                ],
               ],
             );
           },
@@ -762,24 +895,28 @@ class _Ov2NotifyScreenState extends ConsumerState<Ov2NotifyScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Ov2PrimaryButton(
-              label: 'เปิดแจ้งเตือน',
+              label: _granted
+                  ? 'ตกลง'
+                  : ContentLocaleResolver.notificationIntroAllowCta(locale),
               loading: _busy,
-              onPressed: _enable,
+              onPressed: _granted ? _saveTime : _allow,
             ),
-            const SizedBox(height: 10),
-            Center(
-              child: TextButton(
-                onPressed: _busy ? null : _later,
-                child: Text(
-                  'ไว้ทีหลัง',
-                  style: Ov2Text.button.copyWith(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: Ov2Colors.muted,
+            if (!_granted) ...[
+              const SizedBox(height: 10),
+              Center(
+                child: TextButton(
+                  onPressed: _busy ? null : _later,
+                  child: Text(
+                    ContentLocaleResolver.notificationIntroLaterCta(locale),
+                    style: Ov2Text.button.copyWith(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                      color: Ov2Colors.muted,
+                    ),
                   ),
                 ),
               ),
-            ),
+            ],
           ],
         ),
       ),
@@ -936,7 +1073,7 @@ class _Ov2ReadyScreenState extends ConsumerState<Ov2ReadyScreen> {
                           text: 'Banana English ออกแบบทุกบทเรียนให้คุณได้ ',
                         ),
                         TextSpan(
-                          text: 'ฝึกพูดจริงกับ AI ตั้งแต่วันแรก',
+                          text: 'ฝึกพูดจริงตั้งแต่วันแรก',
                           style: body.copyWith(fontWeight: FontWeight.w800),
                         ),
                       ],

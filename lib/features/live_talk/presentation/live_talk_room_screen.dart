@@ -21,6 +21,7 @@ import '../domain/live_talk_room.dart';
 import '../games/live_talk_game.dart';
 import '../games/live_talk_game_controller.dart';
 import '../games/live_talk_game_views.dart';
+import '../games/live_talk_chain_view.dart';
 import '../live_talk_access.dart';
 import '../live_talk_routes.dart';
 import '../live_talk_rtc.dart';
@@ -97,81 +98,58 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
     sendDraw: _rtc.publishDraw,
   );
 
-  /// Room mic was on before the Game Mic / the "guessed right" lock took it.
-  bool _restoreMicAfterGame = false;
-
-  /// Draw & Guess: I guessed right → room mic off until the reveal.
-  bool get _micLockedByGame {
-    final g = _game.game;
-    final me = _rtc.localIdentity;
-    return g != null &&
-        g.isDraw &&
-        g.phase == LiveTalkGamePhase.turn &&
-        me != null &&
-        (g.turn?.guessed.contains(me) ?? false);
-  }
-
+  /// Games never touch the room mic: everyone talks freely (Draw & Guess
+  /// answers are typed, Who Am I? uses the room captions).
   void _onGameChanged() {
     if (!mounted) return;
-    final locked = _micLockedByGame;
-    if (locked && _micOn) {
-      _restoreMicAfterGame = true;
-      unawaited(_rtc.setMicrophoneEnabled(false));
-      _micOn = false;
-    } else if (!locked && _restoreMicAfterGame && !_gameMicCapturing) {
-      _restoreMicAfterGame = false;
-      if (!_selfMutedByHost && _rtc.canPublish && _isSpeaker) {
-        // Fresh track: the Game Mic recorder may have left the old one silent.
-        unawaited(_rtc.republishMicrophone());
-        _micOn = true;
-      }
-    }
-    // My turn to draw: open the room mic once so I can give spoken hints
-    // right away (I can still turn it off).
-    final g = _game.game;
-    final me = _rtc.localIdentity;
-    if (g != null &&
-        g.isDraw &&
-        g.phase == LiveTalkGamePhase.turn &&
-        me != null &&
-        g.turn?.userId == me) {
-      final key = '${g.id}:${g.turnNumber}';
-      if (_autoMicTurn != key) {
-        _autoMicTurn = key;
-        if (!_micOn && !_selfMutedByHost && _rtc.canPublish && _isSpeaker) {
-          unawaited(_gameMicUsed
-              ? _rtc.republishMicrophone()
-              : _rtc.setMicrophoneEnabled(true));
-          _micOn = true;
-        }
-      }
-    }
+    _cueGameSounds();
     setState(() {});
   }
 
-  /// Game turn the drawer's mic was auto-opened for (once per turn).
-  String? _autoMicTurn;
+  // Game sounds: same player / audio context as the mic cues, so they mix
+  // with the call instead of taking the iOS audio session.
+  static const _gameCorrectSfx = 'audio/vocab_drill_success.mp3';
+  static const _gameEndSfx = 'audio/live_game_end.wav';
+  final Set<String> _cuedCorrect = {};
+  String? _cuedEndFor;
 
-  bool _gameMicCapturing = false;
+  /// First game state seen after joining: remember it, play nothing (no
+  /// "game over" sound for a game that ended before I came in).
+  bool _gameSoundsPrimed = false;
 
-  /// The Game Mic recorder ran this session: turning the room mic on again
-  /// needs a fresh track (iOS can keep the old one silent).
-  bool _gameMicUsed = false;
-
-  /// Game Mic held: the room must not hear the answer.
-  Future<void> _gameMicCapture(bool capturing) async {
-    if (capturing) {
-      _gameMicCapturing = true;
-      _gameMicUsed = true;
-      if (_micOn) {
-        _restoreMicAfterGame = true;
-        await _rtc.setMicrophoneEnabled(false);
-        if (mounted) setState(() => _micOn = false);
-      }
+  /// Correct: once per turn when I guessed the drawing / got my Who Am I?
+  /// card. Game over: once per game, for everyone in the room.
+  void _cueGameSounds() {
+    final g = _game.game;
+    final me = _rtc.localIdentity;
+    if (g == null || me == null) return;
+    final turn = g.turn;
+    final key = '${g.id}:${g.turnNumber}';
+    final iGotIt = turn != null &&
+        (g.isDraw
+            ? turn.guessed.contains(me)
+            : turn.userId == me && turn.result == 'correct');
+    if (!_gameSoundsPrimed) {
+      _gameSoundsPrimed = true;
+      if (iGotIt) _cuedCorrect.add(key);
+      if (g.phase == LiveTalkGamePhase.over) _cuedEndFor = g.id;
       return;
     }
-    _gameMicCapturing = false;
-    _onGameChanged();
+    if (iGotIt && _cuedCorrect.add(key)) {
+      unawaited(_playGameSfx(_gameCorrectSfx));
+    }
+    if (g.phase == LiveTalkGamePhase.over && _cuedEndFor != g.id) {
+      _cuedEndFor = g.id;
+      unawaited(_playGameSfx(_gameEndSfx));
+    }
+  }
+
+  Future<void> _playGameSfx(String asset) async {
+    if (!_inForeground) return;
+    try {
+      await _sfx.stop();
+      await _sfx.play(AssetSource(asset));
+    } catch (_) {}
   }
 
   String _gameNameOf(String userId) {
@@ -434,7 +412,8 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
           context: context,
           english: english,
           freeTries: _ideasFreeTries,
-          onUpgrade: () => context.push(MembershipRoutes.plansFor()),
+          // Unlimited ideas is a Pro Max feature.
+          onUpgrade: () => context.push(MembershipRoutes.plansFor(proMax: true)),
         ));
         return;
       }
@@ -759,17 +738,13 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
   }
 
   Future<void> _toggleMic() async {
-    if (_selfMutedByHost || !_rtc.canPublish || _micLockedByGame) return;
+    if (_selfMutedByHost || !_rtc.canPublish) return;
     final next = !_micOn;
     if (_calledUp) setState(() => _calledUp = false);
     unawaited(HapticFeedback.selectionClick());
     // Cue before the mic opens / after it closes, so the room doesn't hear it.
     if (next) await _playMicCue(true);
-    if (next && _gameMicUsed) {
-      await _rtc.republishMicrophone();
-    } else {
-      await _rtc.setMicrophoneEnabled(next);
-    }
+    await _rtc.setMicrophoneEnabled(next);
     if (!next) unawaited(_playMicCue(false));
     if (!mounted) return;
     setState(() => _micOn = next);
@@ -1053,10 +1028,11 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
               final inGame = g != null && g.phase != LiveTalkGamePhase.over;
               final drawing =
                   g != null && g.phase != LiveTalkGamePhase.over && g.isDraw;
-              // Who Am I?: the asker leaves the grid for the spotlight below.
+              // Who Am I? / Word Chain: the player whose turn it is leaves
+              // the grid for the spotlight below.
               final whoAsker = g != null &&
                       g.phase != LiveTalkGamePhase.over &&
-                      g.type == LiveTalkGameType.who
+                      (g.type == LiveTalkGameType.who || g.isChain)
                   ? g.turn?.userId
                   : null;
               LiveTalkPerson? askerPerson;
@@ -1119,7 +1095,6 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
                             selfId: selfId,
                             english: english,
                             nameOf: _gameNameOf,
-                            onGameMicCapture: _gameMicCapture,
                           )
                         : speakers.isEmpty
                         ? Center(
@@ -1166,7 +1141,12 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
                                                       (isSelf && _micOn));
                                               final speaking = _rtc.speakingIds
                                                   .contains(person.userId);
-                                              final seat = _Seat(
+                                              final out = inGame &&
+                                                  (g?.chain?.isOut(person.userId) ?? false);
+                                              final Widget seat = Opacity(
+                                                // Word Chain: out of hearts.
+                                                opacity: out ? 0.45 : 1,
+                                                child: _Seat(
                                                 avatarKey:
                                                     _anchorKey(person.userId),
                                                 person: person,
@@ -1177,6 +1157,13 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
                                                 score: inGame
                                                     ? g?.playerOf(person.userId)?.score
                                                     : null,
+                                                chainHearts: inGame &&
+                                                        (g?.isPlaying(person.userId) ?? false)
+                                                    ? g?.chain?.heartsOf(person.userId)
+                                                    : null,
+                                                chainMaxHearts:
+                                                    g?.chain?.maxHearts ?? 2,
+                                              ),
                                               );
                                               if (_canModerate && !isSelf) {
                                                 return GestureDetector(
@@ -1200,7 +1187,29 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
                             },
                           ),
                   ),
-                  if (whoAsker != null)
+                  if (whoAsker != null && g?.isChain == true)
+                    LiveTalkChainSpotlight(
+                      ctl: _game,
+                      selfId: selfId,
+                      english: english,
+                      micOn: _micOn,
+                      playerAvatar: Container(
+                        width: 58,
+                        height: 58,
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: _C.avatarBg,
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: CatalogAvatar(
+                          avatarId: askerPerson?.avatarId,
+                          size: 58,
+                          membership: askerPerson?.subscriptionTier ??
+                              SubscriptionTier.free,
+                        ),
+                      ),
+                    )
+                  else if (whoAsker != null)
                     LiveTalkWhoSpotlight(
                       ctl: _game,
                       selfId: selfId,
@@ -1234,7 +1243,8 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
                       thaiOn: _ccThai,
                       onToggleThai: _toggleCcThai,
                       onUpsell: () =>
-                          context.push(MembershipRoutes.plansFor()),
+                          // Thai captions are a Pro Max feature.
+                          context.push(MembershipRoutes.plansFor(proMax: true)),
                       onAnswerIdeas: (line) =>
                           _openAnswerIdeas(line, english, unlimited: proMax),
                       ideasTrialLeft: proMax
@@ -1529,10 +1539,16 @@ class _Seat extends StatefulWidget {
     required this.micOn,
     required this.english,
     this.score,
+    this.chainHearts,
+    this.chainMaxHearts = 2,
   });
 
   /// Live Talk game score under the name (null = no game).
   final int? score;
+
+  /// Word Chain: hearts left (0 = out, seat dimmed); null = not in Word Chain.
+  final int? chainHearts;
+  final int chainMaxHearts;
 
   /// On the avatar circle: reactions pop from here.
   final GlobalKey? avatarKey;
@@ -1694,14 +1710,36 @@ class _SeatState extends State<_Seat> with SingleTickerProviderStateMixin {
                           ],
                         ),
                         const SizedBox(height: 5),
-                        if (widget.score != null)
+                        if (widget.chainHearts == 0)
                           Text(
-                            '${widget.score} pts',
-                            style: AppTheme.latin(
+                            widget.english ? 'Out' : 'ตกรอบ',
+                            style: AppTheme.thai(
                               fontSize: 11,
                               fontWeight: FontWeight.w800,
-                              color: const Color(0xFFFFD93D),
+                              color: const Color(0xFF8E98A9),
                             ),
+                          )
+                        else if (widget.score != null)
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              if (widget.chainHearts != null) ...[
+                                ChainHearts(
+                                  left: widget.chainHearts!,
+                                  max: widget.chainMaxHearts,
+                                  size: 11,
+                                ),
+                                const SizedBox(width: 4),
+                              ],
+                              Text(
+                                '${widget.score} pts',
+                                style: AppTheme.latin(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  color: const Color(0xFFFFD93D),
+                                ),
+                              ),
+                            ],
                           )
                         else
                           _SeatStatus(

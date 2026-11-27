@@ -116,6 +116,9 @@ abstract final class EmojiSpeakPools {
 
   static List<EmojiSpeakItem>? poolFor(String poolId) => _byPoolId[poolId];
 
+  /// Every bundled pool id (offline fallback for the progress catalog).
+  static Iterable<String> get poolIds => _byPoolId.keys;
+
   static int dealCountFor(String poolId) {
     final override = _dealCountByPoolId[poolId];
     if (override != null) return override;

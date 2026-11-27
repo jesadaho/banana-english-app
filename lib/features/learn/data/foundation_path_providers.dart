@@ -54,8 +54,9 @@ class LearnPathSource {
         // Add `word_cards` to show the chapter Word Cards review nodes
         // (API ready). Off for now: Word Cards ships in Games first.
         // `listen_drill`: Listen Up (easy) before each A1 conversation.
+        // `object_pronouns`: optional me / him / her / them sets (Ch 7, 10, 11).
         capabilities: version == FoundationPathVersion.v7
-            ? 'say_it_guided,describe_it,interactive_scenario,listen_drill'
+            ? 'say_it_guided,describe_it,interactive_scenario,listen_drill,in_on_at,object_pronouns'
             : null,
       );
 
@@ -85,6 +86,10 @@ abstract class LearnPathRepository {
   /// Keep last JSON as offline fallback but force the next read to hit the network
   /// (e.g. after completing a lesson so progress stays fresh).
   Future<void> markCacheStale();
+
+  /// Settings: wipe server learn-path progress (sessions, skips, path mini-games).
+  /// [pathId] is `foundation_v7` / `adventure_a2` (or slug). Omit to wipe all.
+  Future<void> resetCourse({String? pathId});
 }
 
 class ApiLearnPathRepository implements LearnPathRepository {
@@ -139,6 +144,14 @@ class ApiLearnPathRepository implements LearnPathRepository {
   @override
   Future<void> markCacheStale() async {
     await _prefs.remove(_fetchedDayKey);
+  }
+
+  @override
+  Future<void> resetCourse({String? pathId}) async {
+    await _dio.post<void>(
+      '/learn-path/reset-course',
+      data: pathId == null ? null : {'pathId': pathId},
+    );
   }
 
   @override

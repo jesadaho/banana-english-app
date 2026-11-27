@@ -127,6 +127,11 @@ abstract final class AppConstants {
       'https://www.facebook.com/profile.php?id=757728252';
   static const communityLineUrl =
       'https://line.me/ti/g2/P4GSTeR9iTyWjkQch6q6eoVwoChXfrURbciB0Q?utm_source=invitation&utm_medium=link_copy&utm_campaign=default';
+
+  /// Bug-report LINE room (Remote Config `bug_report_channel` = `line`).
+  static const bugReportLineUrl =
+      'https://line.me/ti/g2/Of6BL-tNpe8YGFHoD49IUqs0IR5VNdSqHicCRw?utm_source=invitation&utm_medium=link_copy&utm_campaign=default';
+
   static const privacyPolicyUrl = 'https://bananaenglish.app/privacy/';
 
   /// Apple's standard EULA (Guideline 3.1.2: subscriptions need a Terms link).

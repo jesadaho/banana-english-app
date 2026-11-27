@@ -62,6 +62,9 @@ abstract class ChatRepository {
     required int currentTurn,
     required bool thaiMixEnabled,
     required bool generateAudio,
+
+    /// `tap` = lesson answer built from Tap Mode chips (graded exactly).
+    String? inputMode,
   });
 
   Future<List<HintOption>> getHints({required String sessionId});

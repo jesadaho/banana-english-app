@@ -11,6 +11,8 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_page_header.dart';
 import '../../main_shell/presentation/main_tab_currency.dart';
 import '../../subscription/subscription_access.dart';
+import '../../membership/presentation/membership_routes.dart';
+import '../../../domain/entities/entities.dart';
 import '../../events/data/events_repository.dart';
 import '../../events/domain/event_models.dart';
 import '../../events/presentation/event_banner.dart';
@@ -45,10 +47,12 @@ class GamesScreen extends ConsumerWidget {
         ref.read(seenNewGamesProvider.notifier).markShown(newShown);
       });
     }
+    // Gold PRO styling is an upsell cue: only free users see it.
+    final isFree =
+        ref.watch(effectiveSubscriptionProvider).tier == SubscriptionTier.free;
     final eventKeys = {
-      for (final event
-          in ref.watch(activeEventsProvider).valueOrNull ??
-              const <ActiveEvent>[])
+      for (final event in ref.watch(activeEventsProvider).valueOrNull ??
+          const <ActiveEvent>[])
         if (catalogIdForEventGame(event.gameKey) != null)
           catalogIdForEventGame(event.gameKey)!,
     };
@@ -128,9 +132,10 @@ class GamesScreen extends ConsumerWidget {
                           english: en,
                           textStyle: textStyle,
                           compact: compact,
+                          proLocked: isFree && game.requiresPro,
                           hasEvent: eventKeys.contains(game.id),
                           showNew: newShown.contains(game.id),
-                          onTap: () {
+                          onTap: () async {
                             if (!game.enabled) {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
@@ -144,6 +149,35 @@ class GamesScreen extends ConsumerWidget {
                                 ),
                               );
                               return;
+                            }
+                            if (game.requiresPro) {
+                              if (ref.read(subscriptionDebugOverrideProvider) ==
+                                  null) {
+                                try {
+                                  await ref.read(userProfileProvider.future);
+                                } catch (_) {
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(en
+                                            ? 'Could not check your plan. Please try again.'
+                                            : 'ตรวจสอบแพ็กเกจไม่ได้ ลองอีกครั้งนะ'),
+                                      ),
+                                    );
+                                  }
+                                  return;
+                                }
+                                if (!context.mounted) return;
+                              }
+                              if (ref
+                                      .read(effectiveSubscriptionProvider)
+                                      .tier ==
+                                  SubscriptionTier.free) {
+                                context.push(
+                                  MembershipRoutes.plansFor(proMax: false),
+                                );
+                                return;
+                              }
                             }
                             ref
                                 .read(seenNewGamesProvider.notifier)
@@ -172,12 +206,16 @@ class _GameGridTile extends StatefulWidget {
     required this.textStyle,
     required this.onTap,
     this.compact = true,
+    this.proLocked = false,
     this.hasEvent = false,
     this.showNew = false,
   });
 
   /// 3-column tile (small icon, 2-line name, stars only).
   final bool compact;
+
+  /// Pro game seen by a free user: gold frame + PRO pill.
+  final bool proLocked;
   final GameCatalogItem game;
   final bool english;
   final TextStyle Function({
@@ -185,8 +223,7 @@ class _GameGridTile extends StatefulWidget {
     FontWeight? fontWeight,
     Color? color,
     double? height,
-  })
-  textStyle;
+  }) textStyle;
   final VoidCallback onTap;
   final bool hasEvent;
 
@@ -209,6 +246,7 @@ class _GameGridTileState extends State<_GameGridTile> {
     final hasEvent = widget.hasEvent;
     final enabled = game.enabled;
     final compact = widget.compact;
+    final proLocked = widget.proLocked;
     final titleColor = enabled
         ? AppColors.headingBrown
         : AppColors.headingBrown.withValues(alpha: 0.45);
@@ -250,9 +288,16 @@ class _GameGridTileState extends State<_GameGridTile> {
               borderRadius: BorderRadius.circular(20),
               child: Ink(
                 decoration: BoxDecoration(
-                  color: AppColors.white,
+                  color: proLocked
+                      ? const Color(0xFFFFFBEB)
+                      : AppColors.white,
                   borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: AppColors.cardBorder),
+                  border: Border.all(
+                    color: proLocked
+                        ? const Color(0xFFFFC107)
+                        : AppColors.cardBorder,
+                    width: proLocked ? (compact ? 2 : 2.5) : 1,
+                  ),
                 ),
                 child: Stack(
                   fit: StackFit.expand,
@@ -296,9 +341,10 @@ class _GameGridTileState extends State<_GameGridTile> {
                               ),
                             ),
                             const SizedBox(height: 4),
-                            _DifficultyStars(
+                            _DifficultyLevelPill(
                               stars: game.difficultyStars,
-                              label: game.difficultyLabelFor(english: english),
+                              english: english,
+                              textStyle: textStyle,
                               muted: !enabled,
                             ),
                           ] else ...[
@@ -339,7 +385,8 @@ class _GameGridTileState extends State<_GameGridTile> {
                             color: hasEvent
                                 ? const Color(0xFFE67E22)
                                 : const Color(0xFF2ECC71),
-                            borderRadius: BorderRadius.circular(compact ? 7 : 8),
+                            borderRadius:
+                                BorderRadius.circular(compact ? 7 : 8),
                           ),
                           child: Text(
                             hasEvent ? 'EVENT' : 'NEW',
@@ -361,6 +408,54 @@ class _GameGridTileState extends State<_GameGridTile> {
                           color: AppColors.mutedGray,
                         ),
                       ),
+                    if (enabled && proLocked)
+                      Positioned(
+                        top: compact ? 6 : 10,
+                        right: compact ? 6 : 10,
+                        child: Semantics(
+                          label: english ? 'Pro game' : 'เกมสำหรับ Pro',
+                          child: Container(
+                            height: compact ? 20 : 24,
+                            padding: EdgeInsets.symmetric(
+                              horizontal: compact ? 6 : 9,
+                            ),
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: [Color(0xFFFFD54F), Color(0xFFFFB300)],
+                              ),
+                              borderRadius: BorderRadius.circular(99),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0x26000000),
+                                  blurRadius: 6,
+                                  offset: Offset(0, 2),
+                                ),
+                              ],
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                CustomPaint(
+                                  size: Size(compact ? 11 : 13, compact ? 11 : 13),
+                                  painter: _ProCrownPainter(),
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  'PRO',
+                                  style: AppTheme.latin(
+                                    fontSize: compact ? 10 : 11,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: 0.5,
+                                    color: const Color(0xFF5D4037),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -370,6 +465,43 @@ class _GameGridTileState extends State<_GameGridTile> {
       ),
     );
   }
+}
+
+class _ProCrownPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(size.width / 17, size.height / 16);
+    final paint = Paint()
+      ..color = const Color(0xFF5D4037)
+      ..style = PaintingStyle.fill;
+    final path = Path()
+      ..moveTo(1.8, 5.5)
+      ..quadraticBezierTo(1.6, 4.6, 2.5, 4.9)
+      ..lineTo(5, 7.5)
+      ..lineTo(7.7, 2.6)
+      ..quadraticBezierTo(8.5, 1.2, 9.3, 2.6)
+      ..lineTo(12, 7.5)
+      ..lineTo(14.5, 4.9)
+      ..quadraticBezierTo(15.4, 4.6, 15.2, 5.5)
+      ..lineTo(14, 12.3)
+      ..quadraticBezierTo(13.9, 13, 13.3, 13)
+      ..lineTo(3.7, 13)
+      ..quadraticBezierTo(3.1, 13, 3, 12.3)
+      ..close();
+    canvas.drawPath(path, paint);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(3, 14, 11, 1.5),
+        const Radius.circular(0.75),
+      ),
+      paint,
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 class _GameIcon extends StatelessWidget {
@@ -462,8 +594,7 @@ class _DifficultyPill extends StatelessWidget {
     FontWeight? fontWeight,
     Color? color,
     double? height,
-  })
-  textStyle;
+  }) textStyle;
   final bool muted;
 
   static const _star = Color(0xFFFFC107);
@@ -502,38 +633,51 @@ class _DifficultyPill extends StatelessWidget {
   }
 }
 
-/// ★★☆ only (3-column tiles are too narrow for the label); the label is
-/// still read out for screen readers.
-class _DifficultyStars extends StatelessWidget {
-  const _DifficultyStars({
+/// 3-column tiles: one short coloured word instead of ★★☆, so the level
+/// reads at a glance (stars alone looked like a rating).
+class _DifficultyLevelPill extends StatelessWidget {
+  const _DifficultyLevelPill({
     required this.stars,
-    required this.label,
+    required this.english,
+    required this.textStyle,
     this.muted = false,
   });
 
   final int stars;
-  final String label;
+  final bool english;
+  final TextStyle Function({
+    double? fontSize,
+    FontWeight? fontWeight,
+    Color? color,
+    double? height,
+  }) textStyle;
   final bool muted;
-
-  static const _star = Color(0xFFFFC107);
-  static const _empty = Color(0xFFE6E1D8);
 
   @override
   Widget build(BuildContext context) {
     final n = stars.clamp(1, 3);
-    return Semantics(
-      label: label,
-      excludeSemantics: true,
-      child: Opacity(
-        opacity: muted ? 0.5 : 1,
-        child: Text.rich(
-          TextSpan(
-            children: [
-              TextSpan(text: '★' * n, style: const TextStyle(color: _star)),
-              TextSpan(text: '★' * (3 - n), style: const TextStyle(color: _empty)),
-            ],
+    final (label, bg, fg) = switch (n) {
+      1 => (english ? 'Easy' : 'ง่าย', const Color(0xFFE8F5E9), const Color(0xFF2E7D32)),
+      2 => (english ? 'Medium' : 'กลาง', const Color(0xFFFFF3E0), const Color(0xFFE65100)),
+      _ => (english ? 'Hard' : 'ท้าทาย', const Color(0xFFFCE4EC), const Color(0xFFC2185B)),
+    };
+    return Opacity(
+      opacity: muted ? 0.5 : 1,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(99),
+        ),
+        child: Text(
+          label,
+          maxLines: 1,
+          style: textStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w800,
+            color: fg,
+            height: 1.3,
           ),
-          style: const TextStyle(fontSize: 12, height: 1, letterSpacing: 1),
         ),
       ),
     );

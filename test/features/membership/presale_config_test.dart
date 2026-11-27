@@ -23,7 +23,7 @@ void main() {
           '"specialOfferEnabled":true,'
           '"saleOpensAt":"2026-11-01T10:00:00+07:00",'
           '"saleClosesAt":"2026-11-08T10:00:00+07:00","priceThb":780,'
-          '"showCountdown":false,"lessonsPerDay":3,"offerDays":[1,3,7]}');
+          '"showCountdown":false,"lessonsPerDay":3,"offerDays":[1,2,3,7]}');
       expect(c.offerEnabled, isTrue);
       expect(c.earlySaleEnabled, isTrue);
       expect(c.specialOfferEnabled, isTrue);
@@ -31,14 +31,14 @@ void main() {
       expect(c.saleClosesAt, closes);
       expect(c.priceThb, 780);
       expect(c.showCountdown, isFalse);
-      expect(c.offerDays, [1, 3, 7]);
+      expect(c.offerDays, [1, 2, 3, 7]);
       expect(c.monthlyText, '65.00');
     });
 
-    test('default offerDays are 1, 3, 7', () {
+    test('default offerDays are 1, 2, 3, 7', () {
       final c = PresaleConfig.parse(
           '{"offerEnabled":true,"earlySaleEnabled":true}');
-      expect(c.offerDays, [1, 3, 7]);
+      expect(c.offerDays, [1, 2, 3, 7]);
       expect(c.specialOfferEnabled, isFalse);
       expect(c.priceThb, 780);
     });
