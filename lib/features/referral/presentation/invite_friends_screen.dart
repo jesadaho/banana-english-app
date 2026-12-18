@@ -26,7 +26,7 @@ String referralShareMessage(
 ) =>
     ContentLocaleResolver.referralShareMessage(
       code: overview.code,
-      bonus: overview.inviteeCouponPercent,
+      bonus: overview.inviteeBananas,
       link: overview.link,
       locale: locale,
     );
@@ -93,18 +93,20 @@ class _InviteFriendsScreenState extends ConsumerState<InviteFriendsScreen> {
 
   void _showTerms(ReferralOverview overview) {
     final en = ContentLocaleResolver.isEnglish(ref.read(contentLocaleProvider));
-    final pct = overview.inviteeCouponPercent;
     final days = overview.referrerRewardDays;
+    final nodes = overview.requiredNodes;
     final points = en
         ? [
-            'Your friend confirms your code and gets a $pct% coupon right away',
-            'The coupon works on a first Pro or Pro Max purchase',
-            'You get $days days of Pro when that friend buys',
+            'Your friend confirms your code and gets ${overview.inviteeBananas} bananas right away',
+            'When they finish $nodes lessons you get ${overview.referrerBananas} bananas (up to ${overview.monthlyCapBananas} a month)',
+            'When they buy Pro or Pro Max you get $days days of Pro. Already a member? You get ${overview.rewardGems} Gems instead',
+            'A friend counts once, and only if they are new to Banana English',
           ]
         : [
-            'เพื่อน onboard และยืนยันโค้ดของคุณ แล้วรับคูปอง $pct% ทันที',
-            'คูปองใช้กับการซื้อ Pro หรือ Pro Max ครั้งแรก',
-            'คุณได้ Pro $days วันเมื่อเพื่อนคนนั้นซื้อสำเร็จ',
+            'เพื่อนยืนยันโค้ดของคุณ รับกล้วย ${overview.inviteeBananas} ลูกทันที',
+            'เพื่อนเรียนครบ $nodes บท คุณได้กล้วย ${overview.referrerBananas} ลูก (สูงสุดเดือนละ ${overview.monthlyCapBananas} ลูก)',
+            'เพื่อนซื้อ Pro หรือ Pro Max คุณได้ Pro $days วัน ถ้าคุณเป็นสมาชิกอยู่แล้ว จะได้ ${overview.rewardGems} Gems แทน',
+            'นับเพื่อนแต่ละคนครั้งเดียว และต้องเป็นผู้ใช้ใหม่ของ Banana English',
           ];
     showModalBottomSheet<void>(
       context: context,
@@ -242,8 +244,8 @@ class _InviteFriendsScreenState extends ConsumerState<InviteFriendsScreen> {
                   const SizedBox(height: 8),
                   Text(
                     en
-                        ? 'Your friend uses the code for a ${overview.inviteeCouponPercent}% coupon; you get ${overview.referrerRewardDays} days of Pro after they buy'
-                        : 'เพื่อนจะ onboard แล้วใช้โค้ดรับคูปอง ${overview.inviteeCouponPercent}% ทันที ส่วนคุณได้ Pro ${overview.referrerRewardDays} วันหลังเพื่อนซื้อ',
+                        ? 'Your friend gets ${overview.inviteeBananas} bananas with your code; you get bananas when they learn and ${overview.rewardIsGems ? '${overview.rewardGems} Gems' : '${overview.referrerRewardDays} days of Pro'} when they buy'
+                        : 'เพื่อนใช้โค้ดรับกล้วย ${overview.inviteeBananas} ลูกทันที คุณได้กล้วยเมื่อเพื่อนเรียน และได้ ${overview.rewardIsGems ? '${overview.rewardGems} Gems' : 'Pro ${overview.referrerRewardDays} วัน'} เมื่อเพื่อนซื้อ',
                     style: const TextStyle(
                       color: Color(0xFF596B80),
                       fontSize: 12,
@@ -479,7 +481,7 @@ class _FriendsSection extends StatelessWidget {
           for (final friend in overview.friends) ...[
             _FriendRow(
               friend: friend,
-              rewardDays: overview.referrerRewardDays,
+              overview: overview,
               locale: locale,
             ),
             const SizedBox(height: AppSpacing.sm),
@@ -492,12 +494,12 @@ class _FriendsSection extends StatelessWidget {
 class _FriendRow extends StatelessWidget {
   const _FriendRow({
     required this.friend,
-    required this.rewardDays,
+    required this.overview,
     required this.locale,
   });
 
   final ReferralFriend friend;
-  final int rewardDays;
+  final ReferralOverview overview;
   final ContentLocale locale;
 
   @override
@@ -509,21 +511,29 @@ class _FriendRow extends StatelessWidget {
 
     final String statusLabel;
     final Color statusColor;
-    if (friend.isRewarded) {
-      statusLabel = ContentLocaleResolver.referralYouGetProDays(
-        rewardDays,
-        locale,
-      );
+    final reward = overview.rewardIsGems
+        ? '${overview.rewardGems} Gems'
+        : (english
+            ? 'Pro ${overview.referrerRewardDays} days'
+            : 'Pro ${overview.referrerRewardDays} วัน');
+    if (friend.isRewarded || friend.purchased) {
+      statusLabel = english
+          ? 'Bought a plan · you got $reward'
+          : 'ซื้อแล้ว · คุณได้ $reward';
       statusColor = AppColors.accentGreen;
     } else if (friend.isCapped) {
       statusLabel = ContentLocaleResolver.referralMonthCapReached(locale);
       statusColor = AppColors.mutedGray;
-    } else if (friend.purchased) {
-      statusLabel = ContentLocaleResolver.referralFriendPurchased(locale);
-      statusColor = AppColors.accentGreen;
-    } else {
-      statusLabel = ContentLocaleResolver.referralFriendWaitingPurchase(locale);
+    } else if (friend.started) {
+      statusLabel = english
+          ? 'Finished ${overview.requiredNodes} lessons · waiting for purchase'
+          : 'เรียนครบแล้ว · รอเพื่อนสมัครสมาชิก';
       statusColor = inviteGold;
+    } else {
+      statusLabel = english
+          ? 'Not finished ${overview.requiredNodes} lessons yet'
+          : 'ยังเรียนไม่ครบ ${overview.requiredNodes} บท';
+      statusColor = inviteMuted;
     }
 
     return Container(

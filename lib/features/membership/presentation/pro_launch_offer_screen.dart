@@ -12,6 +12,7 @@ import 'membership_copy.dart';
 import 'membership_purchase_feedback.dart';
 import 'membership_theme.dart';
 import 'widgets/early_bird_layout.dart';
+import 'widgets/membership_yearly_countdown.dart';
 
 
 /// Screen 08 — Banana Pro Launch Offer paywall.
@@ -284,6 +285,10 @@ class _ProLaunchOfferScreenState extends ConsumerState<ProLaunchOfferScreen> {
                           textAlign: TextAlign.center,
                           style: membershipText(13,
                               weight: FontWeight.w700, color: _monthBlue),
+                        ),
+                        MembershipYearlyCountdown(
+                          palette: palette,
+                          endsAt: ref.watch(yearlyOfferEndsAtProvider),
                         ),
                         // Mock: `.launch-feature-heading`
                         const SizedBox(height: 16),

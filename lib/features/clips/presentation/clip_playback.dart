@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
@@ -54,7 +55,13 @@ abstract class ClipPlayback extends ChangeNotifier {
         scenes: scenes,
       );
     }
-    if (clip.isDirectVideo) return _VideoFilePlayback(clip.videoUrl);
+    if (clip.isDirectVideo) {
+      return _VideoFilePlayback(
+        clip.videoUrl,
+        // Banana Original opens on its cover until the first frame plays.
+        posterUrl: clip.isBananaOriginal ? clip.thumbnailUrl : '',
+      );
+    }
     return _YoutubePlayback(clip.youtubeId);
   }
 
@@ -545,7 +552,7 @@ class _YoutubePlayback extends ClipPlayback {
 }
 
 class _VideoFilePlayback extends ClipPlayback {
-  _VideoFilePlayback(String url)
+  _VideoFilePlayback(String url, {this.posterUrl = ''})
       : controller = VideoPlayerController.networkUrl(Uri.parse(url)) {
     _ready = controller.initialize().whenComplete(() {
       _initDone = true;
@@ -554,8 +561,19 @@ class _VideoFilePlayback extends ClipPlayback {
   }
 
   final VideoPlayerController controller;
+  final String posterUrl;
   late final Future<void> _ready;
   bool _initDone = false;
+
+  /// Cover stays up until playback actually starts, so the watch page
+  /// doesn't open on a black decoder.
+  bool _posterDismissed = false;
+
+  void _dismissPoster() {
+    if (_posterDismissed || posterUrl.isEmpty) return;
+    _posterDismissed = true;
+    _notifyIfAlive();
+  }
 
   @override
   bool get ready => _initDone;
@@ -569,15 +587,28 @@ class _VideoFilePlayback extends ClipPlayback {
         child: ValueListenableBuilder<VideoPlayerValue>(
           valueListenable: controller,
           builder: (context, value, _) {
-            if (!value.isInitialized) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            // Display-only — play/seek come from the phrase controls above.
-            return Center(
-              child: AspectRatio(
-                aspectRatio: value.aspectRatio,
-                child: VideoPlayer(controller),
-              ),
+            final showPoster = posterUrl.isNotEmpty && !_posterDismissed;
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                if (value.isInitialized)
+                  Center(
+                    child: AspectRatio(
+                      aspectRatio: value.aspectRatio,
+                      // Display-only — play/seek come from the phrase controls.
+                      child: VideoPlayer(controller),
+                    ),
+                  ),
+                if (showPoster)
+                  CachedNetworkImage(
+                    imageUrl: posterUrl,
+                    fit: BoxFit.cover,
+                    fadeInDuration: Duration.zero,
+                    errorWidget: (_, __, ___) => const SizedBox.shrink(),
+                  ),
+                if (!value.isInitialized && !showPoster)
+                  const Center(child: CircularProgressIndicator()),
+              ],
             );
           },
         ),
@@ -589,6 +620,7 @@ class _VideoFilePlayback extends ClipPlayback {
   Future<double> _currentSeconds() async {
     // Keep `playing` honest when the video ends or is paused by the system.
     final v = controller.value;
+    if (v.isInitialized && v.isPlaying) _dismissPoster();
     if (playing && v.isInitialized && !v.isPlaying && !v.isBuffering) {
       playing = false;
       notifyListeners();

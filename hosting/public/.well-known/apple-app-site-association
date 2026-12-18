@@ -4,7 +4,9 @@
       {
         "appIDs": ["YV94S299F3.com.bananaenglish.mobile"],
         "components": [
-          { "/": "/invite/*", "comment": "Invite-a-friend links" }
+          { "/": "/invite/*", "comment": "Invite-a-friend links" },
+          { "/": "/go", "comment": "Open from an ad" },
+          { "/": "/go/", "comment": "Open from an ad with a trailing slash" }
         ]
       }
     ]

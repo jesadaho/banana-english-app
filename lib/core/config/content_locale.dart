@@ -3091,6 +3091,10 @@ class ContentLocaleResolver {
         return 'TikTok';
       case 'facebook':
         return 'Facebook';
+      case 'instagram':
+        return 'Instagram';
+      case 'threads':
+        return 'Threads';
       case 'friend_line':
         return isEnglish(locale) ? 'Friend / LINE' : 'เพื่อนแนะนำ / LINE';
       case 'google':
@@ -3101,6 +3105,29 @@ class ContentLocaleResolver {
         return isEnglish(locale) ? 'Other' : 'อื่น ๆ';
       default:
         return source;
+    }
+  }
+
+  static String acquisitionDetailSurveyTitle(ContentLocale locale) =>
+      isEnglish(locale) ? 'How did you see us there?' : 'เห็นเราแบบไหน?';
+
+  static String acquisitionDetailOptionLabel(
+    String detail,
+    ContentLocale locale,
+  ) {
+    switch (detail) {
+      case 'ad':
+        return isEnglish(locale) ? 'Ad / sponsored' : 'โฆษณา';
+      case 'creator':
+        return isEnglish(locale) ? 'Creator / influencer' : 'ครีเอเตอร์ / อินฟลู';
+      case 'friend_share':
+        return isEnglish(locale) ? 'Friend shared' : 'เพื่อนแชร์มา';
+      case 'organic':
+        return isEnglish(locale) ? 'Browsing / For You' : 'เลื่อนเจอ / For You';
+      case 'other':
+        return isEnglish(locale) ? 'Other' : 'อื่น ๆ';
+      default:
+        return detail;
     }
   }
 
@@ -3148,6 +3175,25 @@ class ContentLocaleResolver {
   static String settingsNotifDenied(ContentLocale locale) => isEnglish(locale)
       ? 'Notifications are off — enable them in device settings'
       : 'การแจ้งเตือนถูกปิด — เปิดได้ในการตั้งค่าเครื่อง';
+
+  static String notificationOffTitle(ContentLocale locale) => isEnglish(locale)
+      ? 'Turn on notifications'
+      : 'เปิดการแจ้งเตือน';
+
+  static String notificationOffBody(ContentLocale locale) => isEnglish(locale)
+      ? 'Notifications are off. Turn them on in Settings so reminders can reach you.'
+      : 'การแจ้งเตือนปิดอยู่ เปิดในตั้งค่าเครื่องเพื่อให้การเตือนส่งถึงคุณ';
+
+  static String notificationOffInterestBody(ContentLocale locale) =>
+      isEnglish(locale)
+          ? 'We’ll remind you 10 minutes before it starts. Turn on notifications first.'
+          : 'จะเตือนก่อนเริ่ม 10 นาที เปิดการแจ้งเตือนก่อนนะ';
+
+  static String notificationOffOpenCta(ContentLocale locale) =>
+      isEnglish(locale) ? 'Turn on' : 'ไปเปิด';
+
+  static String notificationOffLaterCta(ContentLocale locale) =>
+      isEnglish(locale) ? 'Not now' : 'ไว้ทีหลัง';
 
   static String settingsNotifUndetermined(ContentLocale locale) =>
       isEnglish(locale)
@@ -3300,10 +3346,10 @@ class ContentLocaleResolver {
   }) =>
       isEnglish(locale)
           ? "Let's practice speaking English together on Banana English! "
-              'Use code $code for $bonus% off your first Pro / Pro Max plan\n'
+              'Use code $code to get $bonus free bananas 🍌\n'
               '$link'
           : 'มาเรียนพูดภาษาอังกฤษกับ Banana English ด้วยกัน! '
-              'ใช้โค้ด $code รับคูปองส่วนลด $bonus% สำหรับ Pro / Pro Max ครั้งแรก\n'
+              'ใช้โค้ด $code รับกล้วยฟรี $bonus ลูก 🍌\n'
               '$link';
 
   static String referralCodeCopied(ContentLocale locale) =>
@@ -3381,8 +3427,8 @@ class ContentLocaleResolver {
           : 'เดือนนี้ $earned / $cap';
 
   static String referralInviteFirst(ContentLocale locale) => isEnglish(locale)
-      ? 'Invite your first friend — they get 10% off, you get Pro days'
-      : 'ชวนเพื่อนคนแรก — เพื่อนได้ส่วนลด 10% คุณได้วัน Pro';
+      ? 'No friends yet. Invite your first one'
+      : 'ยังไม่มีเพื่อนที่ชวน ชวนคนแรกเลย';
 
   static String referralNewFriend(ContentLocale locale) =>
       isEnglish(locale) ? 'New friend' : 'เพื่อนใหม่';
@@ -3400,7 +3446,7 @@ class ContentLocaleResolver {
           : '$progress/$required บท';
 
   static String referralFriendWaitingPurchase(ContentLocale locale) =>
-      isEnglish(locale) ? 'Waiting for purchase' : 'รอเพื่อนซื้อสมาชิก';
+      isEnglish(locale) ? 'Waiting for purchase' : 'รอเพื่อนสมัครสมาชิก';
 
   static String referralFriendPurchased(ContentLocale locale) =>
       isEnglish(locale)
@@ -3417,12 +3463,17 @@ class ContentLocaleResolver {
       isEnglish(locale) ? 'Your friend' : 'เพื่อนของคุณ';
 
   static String referralFriendJoined(String name, ContentLocale locale) =>
-      isEnglish(locale) ? '$name bought a plan!' : '$name ซื้อสมาชิกแล้ว!';
+      isEnglish(locale) ? '$name bought a plan!' : '$name สมัครสมาชิกแล้ว!';
 
   static String referralRewardThanks(int amount, ContentLocale locale) =>
       isEnglish(locale)
           ? 'Thanks for inviting a friend.\nYou got $amount days of Pro.'
           : 'ขอบคุณที่ชวนเพื่อนมาเรียน\nคุณได้ Pro $amount วัน';
+
+  static String referralRewardThanksGems(int gems, ContentLocale locale) =>
+      isEnglish(locale)
+          ? 'Thanks for inviting a friend.\nYou got $gems Gems.'
+          : 'ขอบคุณที่ชวนเพื่อนมาเรียน\nคุณได้ $gems Gems';
 
   static String referralKeepLearning(ContentLocale locale) =>
       isEnglish(locale) ? 'Keep learning' : 'ไปเรียนต่อ';
@@ -3463,8 +3514,8 @@ class ContentLocaleResolver {
 
   static String referralCodeSubtitle(int count, ContentLocale locale) =>
       isEnglish(locale)
-          ? 'Enter their code and get a $count% membership coupon right away'
-          : 'ใส่โค้ดของเพื่อน รับคูปองส่วนลดสมาชิก $count% ทันที';
+          ? 'Enter their code and get $count free bananas right away'
+          : 'ใส่โค้ดของเพื่อน รับกล้วยฟรี $count ลูกทันที';
 
   static String referralCodeFromLink(ContentLocale locale) => isEnglish(locale)
       ? "Found the code from your friend's link"
@@ -3474,15 +3525,15 @@ class ContentLocaleResolver {
       isEnglish(locale) ? 'Checking code...' : 'กำลังตรวจโค้ด...';
 
   static String referralUseCode(ContentLocale locale) =>
-      isEnglish(locale) ? 'Use code for 10% off' : 'ใช้โค้ดรับคูปอง 10%';
+      isEnglish(locale) ? 'Use code' : 'ใช้โค้ดเพื่อน';
 
   static String referralSkipCode(ContentLocale locale) =>
       isEnglish(locale) ? 'Skip for now' : 'ข้ามไปก่อน';
 
   static String referralClaimedTitle(int count, ContentLocale locale) =>
       isEnglish(locale)
-          ? 'Your $count% coupon is ready!'
-          : 'คูปองของคุณพร้อมแล้ว!';
+          ? 'You got $count free bananas!'
+          : 'ได้กล้วยฟรี $count ลูก!';
 
   static String referralClaimedBody(ContentLocale locale) => isEnglish(locale)
       ? 'Use it when you choose Pro or Pro Max. No need to enter the code again.'

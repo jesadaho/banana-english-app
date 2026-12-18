@@ -14,6 +14,12 @@ const _youBlue = Color(0xFF92D0FF);
 
 bool _english(ContentLocale locale) => ContentLocaleResolver.isEnglish(locale);
 
+/// 1000 → "1,000".
+String _n(int v) => v.toString().replaceAllMapped(
+      RegExp(r'\B(?=(\d{3})+(?!\d))'),
+      (_) => ',',
+    );
+
 class InviteV2Hero extends StatelessWidget {
   const InviteV2Hero({super.key, required this.overview, required this.locale});
   final ReferralOverview overview;
@@ -23,13 +29,16 @@ class InviteV2Hero extends StatelessWidget {
   Widget build(BuildContext context) {
     final en = _english(locale);
     final days = overview.referrerRewardDays;
+    final gems = overview.rewardIsGems;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SizedBox(
           height: 174,
           child: Image.asset(
-            'assets/images/referral/pro_reward_card.png',
+            gems
+                ? 'assets/images/referral/gem_reward.webp'
+                : 'assets/images/referral/pro_reward_card.png',
             fit: BoxFit.contain,
           ),
         ),
@@ -57,7 +66,11 @@ class InviteV2Hero extends StatelessWidget {
           ),
         ),
         Text(
-          en ? 'Get Pro free for $days days' : 'รับ Pro ฟรี $days วัน',
+          gems
+              ? (en
+                  ? 'Get ${_n(overview.rewardGems)} Gems'
+                  : 'รับ ${_n(overview.rewardGems)} Gems')
+              : (en ? 'Get Pro free for $days days' : 'รับ Pro ฟรี $days วัน'),
           textAlign: TextAlign.center,
           style: const TextStyle(
             color: inviteGold,
@@ -72,9 +85,13 @@ class InviteV2Hero extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 290),
             child: Text(
-              en
-                  ? 'When your friend confirms your code and buys Pro or Pro Max'
-                  : 'เมื่อเพื่อนยืนยันโค้ดของคุณ แล้วซื้อ Pro หรือ Pro Max สำเร็จ',
+              gems
+                  ? (en
+                      ? "You're already a member, so you get Gems instead of Pro days · spend them in the Gem Shop"
+                      : 'คุณเป็นสมาชิกอยู่แล้ว จึงได้ Gems แทน Pro $days วัน · ใช้แลก avatar และไอคอนใน Gem Shop')
+                  : en
+                  ? 'When your friend confirms your code and buys Pro or Pro Max · bananas for you both'
+                  : 'เมื่อเพื่อนยืนยันโค้ดของคุณ แล้วสมัคร Pro หรือ Pro Max · แถมกล้วยทั้งคู่',
               textAlign: TextAlign.center,
               style: const TextStyle(
                 color: inviteMuted,
@@ -98,8 +115,8 @@ class InviteV2Rewards extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final en = _english(locale);
-    final pct = overview.inviteeCouponPercent;
     final days = overview.referrerRewardDays;
+    final nodes = overview.requiredNodes;
     return IntrinsicHeight(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -107,7 +124,9 @@ class InviteV2Rewards extends StatelessWidget {
           Expanded(
             child: _RewardTile(
               label: en ? 'Your friend' : 'เพื่อนของคุณ',
-              value: en ? '$pct% coupon' : 'คูปอง $pct%',
+              value: en
+                  ? '${overview.inviteeBananas} bananas'
+                  : 'กล้วย ${overview.inviteeBananas} ลูก',
               note: en ? 'Right after confirming the code' : 'ได้ทันทีหลังยืนยันโค้ด',
               color: _friendGold,
             ),
@@ -116,8 +135,16 @@ class InviteV2Rewards extends StatelessWidget {
           Expanded(
             child: _RewardTile(
               label: en ? 'You receive' : 'คุณได้รับ',
-              value: en ? 'Pro $days days' : 'Pro $days วัน',
-              note: en ? 'After your friend buys' : 'หลังเพื่อนซื้อสำเร็จ',
+              value: en
+                  ? '${overview.referrerBananas} bananas'
+                  : 'กล้วย ${overview.referrerBananas} ลูก',
+              note: en
+                  ? 'When your friend finishes $nodes lessons'
+                  : 'เมื่อเพื่อนเรียนครบ $nodes บท',
+              value2: overview.rewardIsGems
+                  ? '${_n(overview.rewardGems)} Gems'
+                  : (en ? 'Pro $days days' : 'Pro $days วัน'),
+              note2: en ? 'When your friend buys' : 'เมื่อเพื่อนซื้อสำเร็จ',
               color: _youBlue,
             ),
           ),
@@ -133,8 +160,13 @@ class _RewardTile extends StatelessWidget {
     required this.value,
     required this.note,
     required this.color,
+    this.value2,
+    this.note2,
   });
   final String label, value, note;
+
+  /// Optional second reward line (Invite V3: step 2 under the bananas).
+  final String? value2, note2;
   final Color color;
 
   @override
@@ -176,6 +208,31 @@ class _RewardTile extends StatelessWidget {
                 height: 1.3,
               ),
             ),
+            if (value2 != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                value2!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 19,
+                  height: 1.2,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              if (note2 != null) ...[
+                const SizedBox(height: 3),
+                Text(
+                  note2!,
+                  style: const TextStyle(
+                    color: Color(0xFFB5C5D9),
+                    fontSize: 10,
+                    height: 1.3,
+                  ),
+                ),
+              ],
+            ],
           ],
         ),
       );
@@ -199,6 +256,7 @@ class InviteV2Stats extends StatelessWidget {
     final en = _english(locale);
     final rewarded =
         overview.friends.where((friend) => friend.isRewarded).length;
+    final started = overview.friends.where((friend) => friend.started).length;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
       decoration: BoxDecoration(
@@ -216,9 +274,18 @@ class InviteV2Stats extends StatelessWidget {
           ),
           Expanded(
             child: _Stat(
-              label: en ? 'Total Pro earned' : 'Pro ที่ได้รับรวม',
-              value:
-                  '${rewarded * overview.referrerRewardDays} ${en ? 'days' : 'วัน'}',
+              label: en ? 'Started learning' : 'เริ่มเรียนแล้ว',
+              value: '$started ${en ? 'friends' : 'คน'}',
+            ),
+          ),
+          Expanded(
+            child: _Stat(
+              label: overview.rewardIsGems
+                  ? (en ? 'Gems earned' : 'Gems ที่ได้รวม')
+                  : (en ? 'Total Pro earned' : 'Pro ที่ได้รับรวม'),
+              value: overview.rewardIsGems
+                  ? _n(rewarded * overview.rewardGems)
+                  : '${rewarded * overview.referrerRewardDays} ${en ? 'days' : 'วัน'}',
             ),
           ),
           if (onHistory != null)
@@ -320,29 +387,36 @@ class InviteV2Steps extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final en = _english(locale);
-    final pct = overview.inviteeCouponPercent;
     final days = overview.referrerRewardDays;
+    final nodes = overview.requiredNodes;
+    final reward = overview.rewardIsGems
+        ? '${_n(overview.rewardGems)} Gems'
+        : (en ? '$days days of Pro' : 'Pro $days วัน');
     final steps = en
         ? [
             ('Send your link to a friend',
                 'Their code is kept while they sign up and onboard'),
-            ('They confirm the code and get a coupon',
-                '$pct% coupon for Pro or Pro Max'),
-            ('They buy, you get $days days of Pro',
-                'Added after their payment goes through'),
+            ('They confirm the code and get ${overview.inviteeBananas} bananas',
+                'Ready to start learning right away'),
+            ('They finish $nodes lessons, you get ${overview.referrerBananas} bananas',
+                'Up to ${overview.monthlyCapBananas} bananas a month'),
+            ('They buy, you get $reward',
+                'Added after their payment goes through · no friend limit'),
           ]
         : [
-            ('ส่งลิงก์ให้เพื่อน', 'ระบบเก็บโค้ดไว้ระหว่างเพื่อนสมัครและ onboard'),
-            ('เพื่อนยืนยันโค้ด รับคูปองทันที',
-                'คูปอง $pct% พร้อมใช้กับ Pro หรือ Pro Max'),
-            ('เพื่อนซื้อ คุณได้รับ Pro $days วัน',
-                'เพิ่มให้หลังการชำระเงินสำเร็จ'),
+            ('ส่งลิงก์ให้เพื่อน', 'ระบบเก็บโค้ดไว้ระหว่างเพื่อนสมัครและเริ่มใช้งาน'),
+            ('เพื่อนยืนยันโค้ด รับกล้วย ${overview.inviteeBananas} ลูกทันที',
+                'ใช้เริ่มเรียนได้เลย'),
+            ('เพื่อนเรียนครบ $nodes บท คุณได้กล้วย ${overview.referrerBananas} ลูก',
+                'ได้สูงสุดเดือนละ ${overview.monthlyCapBananas} ลูก'),
+            ('เพื่อนซื้อ คุณได้รับ $reward',
+                'เพิ่มให้หลังการชำระเงินสำเร็จ · ไม่จำกัดจำนวนเพื่อน'),
           ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          en ? 'Three simple steps' : 'รับรางวัลง่าย ๆ',
+          en ? 'Easy rewards' : 'รับรางวัลง่าย ๆ',
           style: const TextStyle(
             color: Color(0xFFF8FBFF),
             fontSize: 15,

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../emoji_speak/domain/emoji_speak_event_themes.dart';
 import '../../../core/config/api_config.dart';
 import '../../../core/config/content_locale.dart';
 import '../../../core/network/api_exception.dart';
@@ -15,6 +16,8 @@ import '../../../core/router/app_router.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/feature_flags_remote_config.dart';
 import '../../../core/services/mic_permission_dialog.dart';
+import '../../../core/services/notification_permission_dialog.dart';
+import '../../../core/services/open_app_settings.dart';
 import '../../../domain/entities/entities.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/theme/app_breakpoints.dart';
@@ -63,7 +66,8 @@ class SettingsScreen extends ConsumerStatefulWidget {
   ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-class _SettingsScreenState extends ConsumerState<SettingsScreen> {
+class _SettingsScreenState extends ConsumerState<SettingsScreen>
+    with WidgetsBindingObserver {
   bool _refillingBananas = false;
   bool _refillingOtherBananas = false;
   bool _resettingStreak = false;
@@ -74,12 +78,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _clearingFoundationCache = false;
   bool _testingMic = false;
   bool _requestingNotifications = false;
+  bool _syncNotifOnResume = false;
   final _otherUserNameController = TextEditingController();
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _otherUserNameController.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed || !_syncNotifOnResume) return;
+    _syncNotifOnResume = false;
+    unawaited(_syncNotificationsIfGranted());
   }
 
   Future<void> _refillBananas() async {
@@ -904,24 +923,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       final result =
           await ref.read(notificationServiceProvider).requestPermission();
       if (result.isGranted && result.fcmToken != null) {
-        final slot = ref
-            .read(sharedPreferencesProvider)
-            .getString(AppConstants.reminderSlotKey);
-        try {
-          await ref.read(userRepositoryProvider).syncProfile(
-                fcmToken: result.fcmToken,
-                platform: defaultTargetPlatform.name,
-                reminderSlot: slot == 'morning' ||
-                        slot == 'noon' ||
-                        slot == 'evening'
-                    ? slot
-                    : null,
-              );
-        } catch (e) {
-          debugPrint('Settings FCM sync failed: $e');
-        }
+        await _syncNotifToken(result.fcmToken);
       }
       if (!mounted) return;
+      if (result.needsSettings && !kIsWeb) {
+        final open = await showNotificationOffDialog(
+          context: context,
+          locale: locale,
+        );
+        if (open && mounted) {
+          _syncNotifOnResume = true;
+          await openAppSettings();
+        }
+        return;
+      }
       final message = switch (result.outcome) {
         NotificationPermissionOutcome.granted =>
           ContentLocaleResolver.settingsNotifGranted(locale),
@@ -952,6 +967,38 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     } finally {
       if (mounted) setState(() => _requestingNotifications = false);
     }
+  }
+
+  Future<void> _syncNotifToken(String? token) async {
+    if (token == null) return;
+    final slot =
+        ref.read(sharedPreferencesProvider).getString(AppConstants.reminderSlotKey);
+    try {
+      await ref.read(userRepositoryProvider).syncProfile(
+            fcmToken: token,
+            platform: defaultTargetPlatform.name,
+            reminderSlot: slot == 'morning' || slot == 'noon' || slot == 'evening'
+                ? slot
+                : null,
+          );
+    } catch (e) {
+      debugPrint('Settings FCM sync failed: $e');
+    }
+  }
+
+  Future<void> _syncNotificationsIfGranted() async {
+    final locale = ref.read(contentLocaleProvider);
+    final result =
+        await ref.read(notificationServiceProvider).checkPermission();
+    if (!mounted || !result.isGranted) return;
+    await _syncNotifToken(result.fcmToken);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(ContentLocaleResolver.settingsNotifGranted(locale)),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   String _reminderSlotLabel(String? slot, ContentLocale locale) {
@@ -2021,6 +2068,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       'Play New Words demo',
                       style: AppTheme.thai(fontWeight: FontWeight.w700),
                     ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Consumer(
+                    builder: (context, ref, _) {
+                      final on = ref.watch(emojiSpeakDebugThemeProvider) ==
+                          EmojiSpeakEventThemes.christmasId;
+                      return FilledButton.tonalIcon(
+                        onPressed: () {
+                          ref.read(emojiSpeakDebugThemeProvider.notifier).state =
+                              on ? null : EmojiSpeakEventThemes.christmasId;
+                          if (!on) context.push('/games/emoji-speak');
+                        },
+                        icon: const Text('🎄'),
+                        label: Text(
+                          on
+                              ? 'ปิด Emoji Speak ธีมคริสต์มาส (debug)'
+                              : 'เปิด Emoji Speak ธีมคริสต์มาส (debug)',
+                          style: AppTheme.thai(fontWeight: FontWeight.w700),
+                        ),
+                      );
+                    },
                   ),
                   const SizedBox(height: AppSpacing.sm),
                   FilledButton.tonalIcon(

@@ -1,11 +1,15 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/config/content_locale.dart';
 import '../../../core/providers/app_providers.dart';
+import '../../../core/services/notification_permission_dialog.dart';
+import '../../../core/services/notification_service.dart';
+import '../../../core/services/open_app_settings.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/catalog_avatar.dart';
@@ -641,14 +645,38 @@ class LiveTalkInterestRow extends ConsumerStatefulWidget {
   ConsumerState<LiveTalkInterestRow> createState() => _LiveTalkInterestRowState();
 }
 
-class _LiveTalkInterestRowState extends ConsumerState<LiveTalkInterestRow> {
+class _LiveTalkInterestRowState extends ConsumerState<LiveTalkInterestRow>
+    with WidgetsBindingObserver {
   static const _purple = Color(0xFF5B34C7);
 
   /// Local copy while a toggle is in flight / until the list refreshes.
   LiveTalkSessionInterest? _local;
   bool _busy = false;
 
+  /// User opened Settings from the off-notification popup. Save interest
+  /// when they come back with notifications on.
+  bool _saveInterestOnResume = false;
+
   LiveTalkSessionInterest get _interest => _local ?? widget.session.interest;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed || !_saveInterestOnResume) return;
+    _saveInterestOnResume = false;
+    unawaited(_saveInterestIfNotificationsOn());
+  }
 
   @override
   void didUpdateWidget(LiveTalkInterestRow old) {
@@ -656,10 +684,69 @@ class _LiveTalkInterestRowState extends ConsumerState<LiveTalkInterestRow> {
     if (old.session.id != widget.session.id) _local = null;
   }
 
+  Future<void> _syncNotifToken(String? token) async {
+    if (token == null) return;
+    try {
+      await ref.read(userRepositoryProvider).syncProfile(
+            fcmToken: token,
+            platform: defaultTargetPlatform.name,
+          );
+    } catch (e) {
+      debugPrint('Live Talk interest FCM sync failed: $e');
+    }
+  }
+
+  /// True when we can promise the 10-minute reminder. If notifications are
+  /// off, a popup offers Settings and this returns false.
+  Future<bool> _notificationsReady() async {
+    if (kIsWeb) return true;
+    final service = ref.read(notificationServiceProvider);
+    var result = await service.checkPermission();
+    if (result.isGranted) return true;
+    if (result.outcome == NotificationPermissionOutcome.error) return true;
+    if (result.outcome == NotificationPermissionOutcome.notDetermined) {
+      result = await service.requestPermission();
+      if (result.isGranted) {
+        await _syncNotifToken(result.fcmToken);
+        return true;
+      }
+    }
+    if (!mounted) return false;
+    final locale = ref.read(contentLocaleProvider);
+    final open = await showNotificationOffDialog(
+      context: context,
+      locale: locale,
+      body: ContentLocaleResolver.notificationOffInterestBody(locale),
+    );
+    if (!open || !mounted) return false;
+    _saveInterestOnResume = true;
+    await openAppSettings();
+    return false;
+  }
+
+  Future<void> _saveInterestIfNotificationsOn() async {
+    if (_interest.mine || _busy) return;
+    final result =
+        await ref.read(notificationServiceProvider).checkPermission();
+    if (!mounted || !result.isGranted) return;
+    await _syncNotifToken(result.fcmToken);
+    if (!mounted) return;
+    await _saveInterest(true);
+  }
+
   Future<void> _toggle() async {
     if (_busy) return;
+    final on = !_interest.mine;
+    if (on) {
+      final ready = await _notificationsReady();
+      if (!ready || !mounted) return;
+    }
+    await _saveInterest(on);
+  }
+
+  Future<void> _saveInterest(bool on) async {
+    if (_busy) return;
     final before = _interest;
-    final on = !before.mine;
     final myAvatar = ref.read(avatarIdProvider);
     setState(() {
       _busy = true;

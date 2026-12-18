@@ -9,10 +9,13 @@ import '../../../core/providers/app_providers.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/pro_pill.dart';
+import '../../subscription/subscription_access.dart';
 import '../data/live_talk_repository.dart';
 import '../domain/live_talk_room.dart';
 import '../live_talk_access.dart';
 import '../live_talk_routes.dart';
+import 'live_talk_speak_pro.dart';
 
 Future<void> showLiveTalkJoinSheet(
   BuildContext context, {
@@ -73,6 +76,7 @@ class _LiveTalkJoinSheetState extends ConsumerState<LiveTalkJoinSheet> {
             roomId: widget.room.id,
             role: role,
           );
+      if (result.officialSpeakTrialUsed) noteOfficialSpeakTrialUsed(ref);
       if (!mounted) return;
       // Grab the router before closing: the sheet's context goes away.
       final router = GoRouter.of(context);
@@ -85,12 +89,21 @@ class _LiveTalkJoinSheetState extends ConsumerState<LiveTalkJoinSheet> {
           livekitUrl: result.livekitUrl,
           token: result.token,
           title: result.room.title,
+          initialRoom: result.room,
         ),
       );
     } catch (error) {
       if (!mounted) return;
       setState(() => _joining = false);
       final locale = ref.read(contentLocaleProvider);
+      if (liveTalkApiCode(error) == 'speak_pro_required') {
+        noteOfficialSpeakTrialUsed(ref);
+        await showLiveTalkSpeakProSheet(
+          context: context,
+          english: ContentLocaleResolver.isEnglish(locale),
+        );
+        return;
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(_joinError(error, locale))),
       );
@@ -100,9 +113,19 @@ class _LiveTalkJoinSheetState extends ConsumerState<LiveTalkJoinSheet> {
   @override
   Widget build(BuildContext context) {
     final locale = ref.watch(contentLocaleProvider);
-    final band =
-        ref.watch(userProfileProvider).valueOrNull?.placementPublicResult;
+    final profile = ref.watch(userProfileProvider).valueOrNull;
+    final band = profile?.placementPublicResult;
     final levelOk = liveTalkCanSpeak(band, widget.room.minSpeakLevel);
+    final speakTrials =
+        ref.watch(featureFlagsProvider).valueOrNull?.officialSpeakTrials ?? 1;
+    final speakGate = officialSpeakGate(
+      hostLevel: widget.room.host.hostLevel,
+      hostUserId: widget.room.host.userId,
+      tier: ref.watch(effectiveSubscriptionProvider).tier,
+      trialUsed: watchOfficialSpeakTrialUsed(ref),
+      selfId: profile?.id,
+      trials: speakTrials,
+    );
     final canSpeak = levelOk && !widget.room.isFull;
     final speakHint = !levelOk
         ? ContentLocaleResolver.liveTalkLevelLabel(
@@ -220,10 +243,27 @@ class _LiveTalkJoinSheetState extends ConsumerState<LiveTalkJoinSheet> {
                         child: _JoinOption(
                           icon: Icons.mic_none_rounded,
                           title: ContentLocaleResolver.liveTalkJoinSpeak(locale),
-                          subtitle: speakHint,
+                          subtitle: speakHint ??
+                              (speakGate.show
+                                  ? officialSpeakTrialLabel(
+                                      english: english,
+                                      trialUsed: speakGate.trialUsed,
+                                      trials: speakTrials,
+                                    )
+                                  : null),
+                          showPro: speakGate.show,
                           english: english,
                           enabled: canSpeak && !_joining,
-                          onTap: () => _join('speaker'),
+                          onTap: () {
+                            if (speakGate.show && speakGate.trialUsed) {
+                              showLiveTalkSpeakProSheet(
+                                context: context,
+                                english: english,
+                              );
+                              return;
+                            }
+                            _join('speaker');
+                          },
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -259,11 +299,13 @@ class _JoinOption extends StatelessWidget {
     required this.enabled,
     required this.onTap,
     this.subtitle,
+    this.showPro = false,
   });
 
   final IconData icon;
   final String title;
   final String? subtitle;
+  final bool showPro;
   final bool english;
   final bool enabled;
   final VoidCallback onTap;
@@ -284,39 +326,73 @@ class _JoinOption extends StatelessWidget {
           onTap: enabled ? onTap : null,
           borderRadius: BorderRadius.circular(16),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(10, 18, 10, 16),
-            child: Column(
+            padding: const EdgeInsets.fromLTRB(10, 14, 10, 16),
+            child: Stack(
+              alignment: Alignment.topCenter,
               children: [
-                Container(
-                  width: 48,
-                  height: 48,
-                  decoration: const BoxDecoration(
-                    color: AppColors.levelCardYellow,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(icon, color: AppColors.charcoal, size: 24),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  title,
-                  style: style(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.charcoal,
-                  ),
-                ),
-                if (hint != null && hint.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    hint,
-                    textAlign: TextAlign.center,
-                    style: style(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.mutedGray,
+                Column(
+                  children: [
+                    const SizedBox(height: 4),
+                    Container(
+                      width: 48,
+                      height: 48,
+                      decoration: const BoxDecoration(
+                        color: AppColors.levelCardYellow,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(icon, color: AppColors.charcoal, size: 24),
                     ),
+                    const SizedBox(height: 10),
+                    Text(
+                      title,
+                      textAlign: TextAlign.center,
+                      style: style(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.charcoal,
+                      ),
+                    ),
+                    if (hint != null && hint.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      if (showPro)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFF3C4),
+                            borderRadius: BorderRadius.circular(99),
+                          ),
+                          child: Text(
+                            hint,
+                            textAlign: TextAlign.center,
+                            style: style(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                              color: const Color(0xFF5D4037),
+                            ),
+                          ),
+                        )
+                      else
+                        Text(
+                          hint,
+                          textAlign: TextAlign.center,
+                          style: style(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.mutedGray,
+                          ),
+                        ),
+                    ],
+                  ],
+                ),
+                if (showPro)
+                  const Positioned(
+                    top: 0,
+                    right: 0,
+                    child: ProPill(),
                   ),
-                ],
               ],
             ),
           ),

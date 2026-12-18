@@ -93,6 +93,10 @@ class _ClipTranscriptViewState extends ConsumerState<ClipTranscriptView>
     return n == 0 ? 0 : (widget.scene?.toIdx ?? n - 1).clamp(_from, n - 1);
   }
 
+  /// Title card / music before the first spoken line. Banana Original
+  /// plays that opening; other clips still seek onto the line.
+  bool get _keepOpening => widget.detail.clip.isBananaOriginal;
+
   /// Auto-play on: carry on — or start over once past the last line (or
   /// outside the picked scene).
   void _playContinuous() {
@@ -101,6 +105,10 @@ class _ClipTranscriptViewState extends ConsumerState<ClipTranscriptView>
     if (sentences.isNotEmpty &&
         (p.positionMs > sentences[_to].endMs ||
             p.positionMs < sentences[_from].startMs - 500)) {
+      if (_keepOpening && p.positionMs < sentences[_from].startMs - 500) {
+        p.play();
+        return;
+      }
       p.playFrom(sentences[_from]);
     } else {
       p.play();
@@ -116,6 +124,13 @@ class _ClipTranscriptViewState extends ConsumerState<ClipTranscriptView>
     var i = widget.detail.indexAt(p.positionMs);
     if (p.positionMs >= sentences[i].endMs - 250 && i + 1 < sentences.length) i++;
     if (i < _from || i > _to) i = _from;
+    // Still in the opening (or a gap before this line): play through it,
+    // then stop at the line's end. Seeking would cut the picture.
+    if (_keepOpening && p.positionMs < sentences[i].startMs - 500) {
+      p.stopAtEndOf(sentences[i]);
+      unawaited(p.play());
+      return;
+    }
     p.playSentence(sentences[i]);
   }
   /// Played past the last line and stopped: the main button becomes Replay.
@@ -144,6 +159,16 @@ class _ClipTranscriptViewState extends ConsumerState<ClipTranscriptView>
       }
     });
     final p = widget.playback;
+    if (_keepOpening) {
+      final line = sentences[first];
+      final auto = _auto;
+      unawaited(() async {
+        await p.seekToMs(0);
+        if (!auto) p.stopAtEndOf(line);
+        await p.play();
+      }());
+      return;
+    }
     if (_auto) {
       unawaited(p.playFrom(sentences[first]));
     } else {
@@ -216,14 +241,17 @@ class _ClipTranscriptViewState extends ConsumerState<ClipTranscriptView>
 
   /// Free play stops a moment after the last captioned line — many lesson
   /// videos caption the first run only, then repeat without captions.
+  /// Banana Originals keep playing through the outro (music / book close).
   static const _endGraceMs = 1500;
 
   void _onPlayback() {
     final p = widget.playback;
     final sentences = widget.detail.sentences;
+    final bananaOriginal = widget.detail.clip.isBananaOriginal;
     // Skip while a replay/seek is landing: position can still read as the
     // old end-of-clip, and pausing here leaves the button on ▶ while video plays.
-    if (p.playing &&
+    if (!bananaOriginal &&
+        p.playing &&
         !p.loop &&
         !p.seekPending &&
         sentences.isNotEmpty &&

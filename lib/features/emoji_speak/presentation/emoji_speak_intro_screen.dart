@@ -10,10 +10,12 @@ import '../../../core/widgets/currency_chip_row.dart';
 import '../../../core/widgets/game_leaderboard.dart';
 import '../../../core/widgets/user_avatar.dart';
 import '../../../domain/entities/entities.dart';
+import '../../events/data/events_repository.dart';
 import '../../events/presentation/event_banner.dart';
 import '../../events/presentation/event_leaderboard_tabs.dart';
 import '../domain/emoji_speak_progress.dart';
 import '../domain/emoji_speak_endless_progress.dart';
+import '../domain/emoji_speak_event_themes.dart';
 import '../domain/emoji_speak_world_map.dart';
 import 'widgets/emoji_speak_confirm_sheet.dart';
 
@@ -87,6 +89,13 @@ class _EmojiSpeakIntroScreenState extends ConsumerState<EmojiSpeakIntroScreen> {
         ?.me
         ?.rank;
     final stages = EmojiSpeakWorldMap.stages;
+    final event = ref.watch(eventForGameProvider('emoji_speak_endless'));
+    final forcedTheme = ref.watch(emojiSpeakDebugThemeProvider);
+    final christmasEndsAt = event?.topicId == EmojiSpeakEventThemes.christmasId
+        ? event!.endsAt
+        : forcedTheme == EmojiSpeakEventThemes.christmasId
+            ? DateTime(DateTime.now().year, 12, 31, 23, 59)
+            : null;
     const groups = ['พื้นฐาน', 'เกี่ยวกับฉัน', 'ชีวิตประจำวัน', 'เรื่องราว'];
 
     void openPack(EmojiSpeakMapStage stage) {
@@ -154,6 +163,7 @@ class _EmojiSpeakIntroScreenState extends ConsumerState<EmojiSpeakIntroScreen> {
                   _Hero(
                     english: en,
                     best: best,
+                    christmasEndsAt: christmasEndsAt,
                     onPlay: () => showEmojiSpeakEndlessConfirmSheet(context, ref),
                   ),
                   for (final group in groups) ...[
@@ -238,31 +248,85 @@ class _Hero extends StatelessWidget {
     required this.english,
     required this.best,
     required this.onPlay,
+    this.christmasEndsAt,
   });
   final bool english;
   final int best;
   final VoidCallback onPlay;
+
+  /// Set while a `christmas` Emoji Speak event runs: night-green card.
+  final DateTime? christmasEndsAt;
+
+  static const _thMonths = [
+    'ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.',
+    'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.',
+  ];
+  static const _enMonths = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+
+  String _until(DateTime ends) {
+    // An event ending at 00:00 on 1 Jan reads "until 31 Dec".
+    final d = ends.subtract(const Duration(minutes: 1));
+    return english
+        ? 'until ${d.day} ${_enMonths[d.month - 1]}'
+        : 'ถึง ${d.day} ${_thMonths[d.month - 1]}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final style = english ? AppTheme.latin : AppTheme.thai;
+    final xmas = christmasEndsAt != null;
+    const night = Color(0xFF123B2C);
+    const gold = Color(0xFFFFD93D);
+    final accent = xmas ? night : _purple;
     return Container(
       padding: const EdgeInsets.all(18),
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(24),
-        gradient: const LinearGradient(
+        gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xFF9362DC), _purple, Color(0xFF552C96)],
+          colors: xmas
+              ? const [Color(0xFF1F5C45), night, Color(0xFF0B2A1F)]
+              : const [Color(0xFF9362DC), _purple, Color(0xFF552C96)],
         ),
         boxShadow: [
           BoxShadow(
-            color: _purple.withValues(alpha: 0.18),
+            color: accent.withValues(alpha: 0.18),
             blurRadius: 20,
             offset: const Offset(0, 8),
           ),
         ],
       ),
-      child: Column(
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          if (xmas) ...[
+            for (final (x, y, r) in const [
+              (0.42, 0.04, 2.5),
+              (0.60, 0.20, 1.6),
+              (0.05, 0.62, 1.8),
+              (0.50, 0.48, 1.4),
+              (0.92, 0.58, 2.2),
+            ])
+              Positioned.fill(
+                child: Align(
+                  alignment: Alignment(x * 2 - 1, y * 2 - 1),
+                  child: Container(
+                    width: r * 2,
+                    height: r * 2,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.7),
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+          Column(
         children: [
           Row(
             children: [
@@ -293,6 +357,26 @@ class _Hero extends StatelessWidget {
                         color: Colors.white,
                       ),
                     ),
+                    if (xmas) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: gold,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          '${english ? '🎄 Christmas Edition' : '🎄 ฉบับคริสต์มาส'}'
+                          ' · ${_until(christmasEndsAt!)}',
+                          style: AppTheme.thai(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: night,
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -320,14 +404,19 @@ class _Hero extends StatelessWidget {
                     Container(
                       width: 42,
                       height: 42,
+                      alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: AppColors.bananaYellow,
+                        color: xmas
+                            ? const Color(0xFFE53935)
+                            : AppColors.bananaYellow,
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: const Icon(
-                        Icons.all_inclusive_rounded,
-                        color: _navy,
-                      ),
+                      child: xmas
+                          ? Text('🎄', style: AppTheme.emoji(22))
+                          : const Icon(
+                              Icons.all_inclusive_rounded,
+                              color: _navy,
+                            ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -335,20 +424,25 @@ class _Hero extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            english
-                                ? 'Endless Challenge'
-                                : 'Endless Challenge',
+                            xmas ? 'Christmas Challenge' : 'Endless Challenge',
                             style: style(
                               fontSize: 15,
                               fontWeight: FontWeight.w800,
                               color: _navy,
                             ),
                           ),
-                          if (best > 0)
+                          if (xmas || best > 0)
                             Text(
-                              english
-                                  ? 'Best score $best'
-                                  : 'คะแนนสูงสุด $best',
+                              [
+                                if (xmas)
+                                  english
+                                      ? 'Scores count for the event'
+                                      : 'คะแนนนับเข้า event',
+                                if (best > 0)
+                                  english
+                                      ? 'Best score $best'
+                                      : 'คะแนนสูงสุด $best',
+                              ].join(' · '),
                               style: style(
                                 fontSize: 12,
                                 color: AppColors.mutedGray,
@@ -357,9 +451,9 @@ class _Hero extends StatelessWidget {
                         ],
                       ),
                     ),
-                    const Icon(
+                    Icon(
                       Icons.play_arrow_rounded,
-                      color: _purple,
+                      color: xmas ? const Color(0xFFE53935) : _purple,
                       size: 28,
                     ),
                   ],
@@ -367,6 +461,8 @@ class _Hero extends StatelessWidget {
               ),
             ),
           ),
+        ],
+      ),
         ],
       ),
     );

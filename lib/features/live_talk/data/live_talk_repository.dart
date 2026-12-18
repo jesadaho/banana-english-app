@@ -147,6 +147,8 @@ class LiveTalkRepository {
     required String title,
     String description = '',
     String minSpeakLevel = 'a1',
+    int speakerCap = 8,
+    DateTime? startsAt,
   }) async {
     final response = await _dio.post<Map<String, dynamic>>(
       '/live-talk/rooms',
@@ -154,6 +156,8 @@ class LiveTalkRepository {
         'title': title,
         'description': description,
         'minSpeakLevel': minSpeakLevel,
+        'speakerCap': speakerCap,
+        if (startsAt != null) 'startsAt': startsAt.toUtc().toIso8601String(),
       },
     );
     final result = LiveTalkJoinResult.fromJson(response.data ?? const {});
@@ -162,13 +166,25 @@ class LiveTalkRepository {
     return result;
   }
 
+  Future<LiveTalkRoom> startRoom(String roomId) async {
+    final response = await _dio.post<Map<String, dynamic>>('/live-talk/rooms/$roomId/start');
+    return LiveTalkRoom.fromJson(
+      Map<String, dynamic>.from(response.data?['room'] as Map? ?? const {}),
+    );
+  }
+
   Future<LiveTalkJoinResult> joinRoom({
     required String roomId,
     required String role,
   }) async {
     final response = await _dio.post<Map<String, dynamic>>(
       '/live-talk/rooms/$roomId/join',
-      data: {'role': role},
+      data: {
+        'role': role,
+        // Older servers ignore this. Older apps never send it, so they
+        // keep joining Official rooms the way they do today.
+        if (role == 'speaker') 'speakPro': true,
+      },
     );
     return LiveTalkJoinResult.fromJson(response.data ?? const {});
   }
@@ -179,7 +195,10 @@ class LiveTalkRepository {
   }) async {
     final response = await _dio.post<Map<String, dynamic>>(
       '/live-talk/rooms/$roomId/role',
-      data: {'role': role},
+      data: {
+        'role': role,
+        if (role == 'speaker') 'speakPro': true,
+      },
     );
     return LiveTalkJoinResult.fromJson(response.data ?? const {});
   }

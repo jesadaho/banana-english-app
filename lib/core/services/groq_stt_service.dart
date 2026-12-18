@@ -377,13 +377,7 @@ class GroqSttService {
 
   /// [shareAudioSession]: see [AudioRecordingService.start] (Live Talk).
   Future<void> startListening({bool shareAudioSession = false}) {
-    final keys = _keys();
-    final wavForGcp =
-        _forceGcpStt() || keys.sttFallback == 'gcp' || !_hasGroqKey(keys);
-    return _recordingService.start(
-      wavForGcp: wavForGcp,
-      shareAudioSession: shareAudioSession,
-    );
+    return _recordingService.start(shareAudioSession: shareAudioSession);
   }
 
   /// Stops recording and transcribes. Pass [expectedWords] / [likelyPhrase]
@@ -409,6 +403,40 @@ class GroqSttService {
   /// Verbose Whisper transcription with per-word timestamps and logprobs
   /// (used for simulation mission pronunciation scoring).
   Future<SttVerboseResult> stopAndTranscribeVerbose({
+    String? prompt,
+    Iterable<String> expectedWords = const [],
+    String? likelyPhrase,
+    String? language = 'en',
+    String sttSource = 'app',
+  }) async {
+    final result = await _stopAndTranscribeVerbose(
+      prompt: prompt,
+      expectedWords: expectedWords,
+      likelyPhrase: likelyPhrase,
+      language: language,
+      sttSource: sttSource,
+    );
+    // Denominator for the STT error rate (ok + stt_error + stt_skipped).
+    unawaited(
+      _analytics.log(AnalyticsEvents.sttOk, {
+        AnalyticsParams.source: sttSource,
+        ..._takeParams(),
+      }).catchError((_) {}),
+    );
+    return result;
+  }
+
+  /// Audio length / loudness of the last take, for STT analytics.
+  Map<String, Object> _takeParams() {
+    final duration = _recordingService.lastRecordingDuration;
+    final peak = _recordingService.lastRecordingPeakDb;
+    return {
+      if (duration != null) AnalyticsParams.audioMs: duration.inMilliseconds,
+      if (peak != null) AnalyticsParams.peakDb: peak.round(),
+    };
+  }
+
+  Future<SttVerboseResult> _stopAndTranscribeVerbose({
     String? prompt,
     Iterable<String> expectedWords = const [],
     String? likelyPhrase,
@@ -445,6 +473,16 @@ class GroqSttService {
       floorDb: floorDb,
       audioByteLength: audioBytes.length,
     )) {
+      unawaited(
+        _analytics.log(AnalyticsEvents.sttSkipped, {
+          AnalyticsParams.source: sttSource,
+          AnalyticsParams.reason: (duration != null &&
+                  duration < _minSpeechDuration)
+              ? 'too_short'
+              : 'silent',
+          ..._takeParams(),
+        }).catchError((_) {}),
+      );
       throw _fail(
         _noSpeechMessage,
         errorType: 'no_speech',
@@ -456,16 +494,6 @@ class GroqSttService {
     }
 
     if (forceGcp || keys.sttFallback == 'gcp' || !_hasGroqKey(keys)) {
-      if (_isM4aFilename(filename) && !forceGcp) {
-        // GCP v1 cannot decode AAC/M4A — skip fallback and keep Thai UX.
-        throw _fail(
-          _genericMessage,
-          errorType: 'http_5xx',
-          provider: 'gcp',
-          source: sttSource,
-          didFallback: true,
-        );
-      }
       return _transcribeWithGcp(
         audioBytes,
         filename: filename,
@@ -580,6 +608,7 @@ class GroqSttService {
           errorType: 'no_speech',
           provider: 'groq',
           source: source,
+          reason: 'empty_text',
         );
       }
       if (_looksLikeNoSpeech(response.data ?? {})) {
@@ -588,6 +617,7 @@ class GroqSttService {
           errorType: 'no_speech',
           provider: 'groq',
           source: source,
+          reason: 'whisper_no_speech',
         );
       }
       final trimmed = text.trim();
@@ -605,6 +635,11 @@ class GroqSttService {
           errorType: 'no_speech',
           provider: 'groq',
           source: source,
+          reason: cleaned.isEmpty
+              ? 'cleaned_empty'
+              : looksLikePromptLeakage(cleaned)
+                  ? 'prompt_leak'
+                  : 'hallucination',
         );
       }
       if (prompt.trim().isNotEmpty && _isDrawnFromPrompt(cleaned, prompt)) {
@@ -615,6 +650,7 @@ class GroqSttService {
             errorType: 'no_speech',
             provider: 'groq',
             source: source,
+            reason: 'prompt_echo',
           );
         }
       }
@@ -700,10 +736,7 @@ class GroqSttService {
     } catch (e) {
       debugPrint('Groq STT key refresh failed: $e');
     }
-    if (_isM4aFilename(filename)) {
-      debugPrint('GCP STT skipped: m4a/aac cannot decode on v1 ($filename)');
-      return null;
-    }
+    // Recordings are WAV now; the server also decodes older M4A via Speech v2.
     try {
       return await _transcribeWithGcp(
         audioBytes,
@@ -713,17 +746,15 @@ class GroqSttService {
         didFallback: true,
         forcedDebug: false,
       );
+    } on SttException catch (e) {
+      // GCP heard silence: say so, not "busy" from the Groq error.
+      if (e.kind == 'no_speech') rethrow;
+      debugPrint('GCP STT fallback failed: $e');
+      return null;
     } catch (e) {
       debugPrint('GCP STT fallback failed: $e');
       return null;
     }
-  }
-
-  bool _isM4aFilename(String filename) {
-    final lower = filename.toLowerCase();
-    return lower.endsWith('.m4a') ||
-        lower.endsWith('.aac') ||
-        lower.endsWith('.mp4');
   }
 
   Future<SttVerboseResult> _transcribeWithGcp(
@@ -754,6 +785,7 @@ class GroqSttService {
               ? 'GCP STT empty transcript ($filename ${audioBytes.length}b)'
               : _noSpeechMessage,
           errorType: 'no_speech',
+          reason: text.isEmpty ? 'gcp_empty' : 'gcp_hallucination',
           provider: 'gcp',
           source: source,
           didFallback: didFallback,
@@ -896,6 +928,7 @@ class GroqSttService {
     bool didFallback = false,
     bool forcedDebug = false,
     bool log = true,
+    String? reason,
   }) {
     if (log) {
       _logError(
@@ -906,6 +939,7 @@ class GroqSttService {
         keyId: keyId ?? _keys().groqKeyId,
         didFallback: didFallback,
         forcedDebug: forcedDebug,
+        reason: reason,
       );
     }
     return SttException(message, kind: errorType, statusCode: statusCode);
@@ -919,10 +953,13 @@ class GroqSttService {
     String? keyId,
     bool didFallback = false,
     bool forcedDebug = false,
+    String? reason,
   }) {
     unawaited(
       _analytics.log(AnalyticsEvents.sttError, {
         AnalyticsParams.errorType: errorType,
+        if (reason != null) AnalyticsParams.reason: reason,
+        ..._takeParams(),
         AnalyticsParams.provider: provider,
         AnalyticsParams.source: source,
         if (statusCode != null) AnalyticsParams.statusCode: statusCode,

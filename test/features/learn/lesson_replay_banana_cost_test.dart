@@ -1,5 +1,4 @@
 import 'package:banana_english/domain/entities/entities.dart';
-import 'package:banana_english/features/learn/domain/foundation_path.dart';
 import 'package:banana_english/features/learn/domain/learn_chapters.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -44,17 +43,6 @@ void main() {
     ],
   );
 
-  const describeNode = FoundationPathNode(
-    id: 'fnd_v7_u06n14',
-    code: '6.14',
-    titleEn: 'Describe a Thing',
-    titleTh: 'บอกลักษณะสิ่งของ',
-    type: FoundationNodeType.lesson,
-    countsTowardProgress: true,
-    unlockAfterNodeIds: [],
-    lessonId: 'fnd_v7_describe_a_thing',
-  );
-
   test('first play still costs one banana', () {
     expect(
       LearnChapters.bananaCostForLesson(
@@ -77,59 +65,6 @@ void main() {
       LearnChapters.bananaCostForLesson(
         'greetings',
         progress: completedHubProgress,
-      ),
-      1,
-    );
-  });
-
-  test('path lesson replay is free only when the node is replay-free today', () {
-    final path = FoundationPath(
-      pathId: 'foundation_v7',
-      version: 7,
-      chapters: const [
-        FoundationPathChapter(
-          id: 'ch6',
-          number: 6,
-          emoji: '🎨',
-          titleEn: 'This, That, Colour',
-          titleTh: 'This That และสี',
-          items: [describeNode],
-        ),
-      ],
-      progress: const FoundationPathProgress(
-        completedNodeIds: {'fnd_v7_u06n14'},
-        replayFreeNodeIds: {'fnd_v7_u06n14'},
-        currentNodeId: null,
-        completedCount: 1,
-        totalCount: 1,
-      ),
-    );
-
-    expect(
-      LearnChapters.bananaCostForLesson(
-        'fnd_v7_describe_a_thing',
-        progress: firstPlayProgress,
-        path: path,
-      ),
-      0,
-    );
-
-    final nextDay = FoundationPath(
-      pathId: 'foundation_v7',
-      version: 7,
-      chapters: path.chapters,
-      progress: const FoundationPathProgress(
-        completedNodeIds: {'fnd_v7_u06n14'},
-        currentNodeId: null,
-        completedCount: 1,
-        totalCount: 1,
-      ),
-    );
-    expect(
-      LearnChapters.bananaCostForLesson(
-        'fnd_v7_describe_a_thing',
-        progress: firstPlayProgress,
-        path: nextDay,
       ),
       1,
     );

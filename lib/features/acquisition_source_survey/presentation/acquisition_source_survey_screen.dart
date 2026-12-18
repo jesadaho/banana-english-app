@@ -24,10 +24,27 @@ class AcquisitionSourceOption {
 const acquisitionSourceSurveyOptions = <AcquisitionSourceOption>[
   AcquisitionSourceOption(source: 'facebook'),
   AcquisitionSourceOption(source: 'tiktok'),
+  AcquisitionSourceOption(source: 'instagram'),
+  AcquisitionSourceOption(source: 'threads'),
   AcquisitionSourceOption(source: 'friend_line'),
   AcquisitionSourceOption(source: 'google'),
   AcquisitionSourceOption(source: 'app_store'),
   AcquisitionSourceOption(source: 'other'),
+];
+
+const acquisitionSocialSources = {
+  'facebook',
+  'tiktok',
+  'instagram',
+  'threads',
+};
+
+const acquisitionDetailSurveyOptions = <String>[
+  'ad',
+  'creator',
+  'friend_share',
+  'organic',
+  'other',
 ];
 
 class AcquisitionSourceSurveyScreen extends ConsumerStatefulWidget {
@@ -47,12 +64,19 @@ class AcquisitionSourceSurveyScreen extends ConsumerStatefulWidget {
 class _AcquisitionSourceSurveyScreenState
     extends ConsumerState<AcquisitionSourceSurveyScreen> {
   String? _selected;
+  String? _detail;
   bool _saving = false;
   String? _error;
+
+  bool get _needsDetail =>
+      _selected != null && acquisitionSocialSources.contains(_selected);
+  bool get _canContinue =>
+      _selected != null && (!_needsDetail || _detail != null);
 
   Future<void> _onContinue() async {
     final source = _selected;
     if (source == null || _saving) return;
+    if (_needsDetail && _detail == null) return;
 
     setState(() {
       _saving = true;
@@ -60,21 +84,37 @@ class _AcquisitionSourceSurveyScreenState
     });
 
     try {
-      await ref
-          .read(userRepositoryProvider)
-          .saveAcquisitionSourceSurvey(source);
+      final detail = _needsDetail ? _detail : null;
+      await ref.read(userRepositoryProvider).saveAcquisitionSourceSurvey(
+            source,
+            detail: detail,
+          );
       final prefs = ref.read(sharedPreferencesProvider);
       await prefs.setString(AppConstants.acquisitionSourceKey, source);
+      if (detail != null) {
+        await prefs.setString(AppConstants.acquisitionDetailKey, detail);
+      } else {
+        await prefs.remove(AppConstants.acquisitionDetailKey);
+      }
 
       final analytics = ref.read(analyticsServiceProvider);
       await analytics.log(
         AnalyticsEvents.onboardingAcquisitionSource,
-        {AnalyticsParams.source: source},
+        {
+          AnalyticsParams.source: source,
+          if (detail != null) AnalyticsParams.detail: detail,
+        },
       );
       await analytics.setUserProperty(
         AnalyticsUserProperties.acquisitionSource,
         source,
       );
+      if (detail != null) {
+        await analytics.setUserProperty(
+          AnalyticsUserProperties.acquisitionDetail,
+          detail,
+        );
+      }
 
       ref.invalidate(userProfileProvider);
       ref.invalidate(homeProfileProvider);
@@ -172,11 +212,49 @@ class _AcquisitionSourceSurveyScreenState
                             selected: _selected ==
                                 acquisitionSourceSurveyOptions[i].source,
                             enabled: !_saving,
-                            onTap: () => setState(
-                              () => _selected =
-                                  acquisitionSourceSurveyOptions[i].source,
-                            ),
+                            onTap: () => setState(() {
+                              final next =
+                                  acquisitionSourceSurveyOptions[i].source;
+                              if (_selected != next) _detail = null;
+                              _selected = next;
+                            }),
                           ),
+                        ],
+                        if (_needsDetail) ...[
+                          const SizedBox(height: AppSpacing.lg),
+                          Text(
+                            ContentLocaleResolver.acquisitionDetailSurveyTitle(
+                              locale,
+                            ),
+                            style: StandaloneFlowTypography.subtitle(
+                              english: isEn,
+                            ).copyWith(fontWeight: FontWeight.w700),
+                          ),
+                          const SizedBox(height: AppSpacing.sm),
+                          for (var i = 0;
+                              i < acquisitionDetailSurveyOptions.length;
+                              i++) ...[
+                            if (i > 0) const SizedBox(height: AppSpacing.sm),
+                            _AcquisitionOptionTile(
+                              option: AcquisitionSourceOption(
+                                source: acquisitionDetailSurveyOptions[i],
+                              ),
+                              locale: locale,
+                              isEn: isEn,
+                              selected:
+                                  _detail == acquisitionDetailSurveyOptions[i],
+                              enabled: !_saving,
+                              labelOverride: ContentLocaleResolver
+                                  .acquisitionDetailOptionLabel(
+                                acquisitionDetailSurveyOptions[i],
+                                locale,
+                              ),
+                              onTap: () => setState(
+                                () => _detail =
+                                    acquisitionDetailSurveyOptions[i],
+                              ),
+                            ),
+                          ],
                         ],
                       ],
                     ),
@@ -203,8 +281,8 @@ class _AcquisitionSourceSurveyScreenState
                     : ContentLocaleResolver.acquisitionSourceSurveyContinueCta(
                         locale,
                       ),
-                enabled: _selected != null && !_saving,
-                onPressed: _selected == null || _saving ? null : _onContinue,
+                enabled: _canContinue && !_saving,
+                onPressed: !_canContinue || _saving ? null : _onContinue,
                 leading: _saving
                     ? const SizedBox(
                         width: 18,
@@ -232,6 +310,7 @@ class _AcquisitionOptionTile extends StatelessWidget {
     required this.selected,
     required this.enabled,
     required this.onTap,
+    this.labelOverride,
   });
 
   final AcquisitionSourceOption option;
@@ -240,6 +319,7 @@ class _AcquisitionOptionTile extends StatelessWidget {
   final bool selected;
   final bool enabled;
   final VoidCallback onTap;
+  final String? labelOverride;
 
   @override
   Widget build(BuildContext context) {
@@ -267,10 +347,11 @@ class _AcquisitionOptionTile extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  ContentLocaleResolver.acquisitionSourceOptionLabel(
-                    option.source,
-                    locale,
-                  ),
+                  labelOverride ??
+                      ContentLocaleResolver.acquisitionSourceOptionLabel(
+                        option.source,
+                        locale,
+                      ),
                   style: StandaloneFlowTypography.secondaryButton(
                     english: isEn,
                   ).copyWith(color: AppColors.landingBrown),

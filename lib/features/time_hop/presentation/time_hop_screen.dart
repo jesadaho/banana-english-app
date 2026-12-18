@@ -111,6 +111,8 @@ class _TimeHopScreenState extends ConsumerState<TimeHopScreen> {
   void initState() {
     super.initState();
     unawaited(ref.read(analyticsServiceProvider).log('time_hop_started'));
+    // Prime the recorder so the first hold turns red quickly.
+    warmUpMiniGameMic(ref);
   }
 
   @override
@@ -221,8 +223,32 @@ class _TimeHopScreenState extends ConsumerState<TimeHopScreen> {
 
   Future<void> _start() async {
     await _stopSong();
+    await _beginPlay();
+  }
+
+  Future<void> _beginPlay() async {
+    await ref.read(ttsServiceProvider).stop();
+    if (!mounted) return;
     setState(() => _phase = _Phase.play);
     _setupQuestion();
+  }
+
+  /// "ดูหลัก" during play: the same verb × time table as the song screen.
+  void _showTableSheet() {
+    unawaited(showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      backgroundColor: _C.bg,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (context) => const Padding(
+        padding: EdgeInsets.fromLTRB(16, 20, 16, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [_TenseTipCard(collapsible: false)],
+        ),
+      ),
+    ));
   }
 
   // ---------------------------------------------------------------------------
@@ -440,9 +466,12 @@ class _TimeHopScreenState extends ConsumerState<TimeHopScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            if (_phase != _Phase.listen) _topBar(),
+            if (_phase == _Phase.play) _topBar(),
             Expanded(
-                child: _phase == _Phase.listen ? _listen(en) : _question(en)),
+                child: switch (_phase) {
+              _Phase.listen => _listen(en),
+              _ => _question(en),
+            }),
           ],
         ),
       ),
@@ -602,16 +631,20 @@ class _TimeHopScreenState extends ConsumerState<TimeHopScreen> {
             ),
           ],
         ),
-        // Grammar tip in place of the lyrics header: the one idea of the song.
-        const Padding(
-          padding: EdgeInsets.fromLTRB(16, 12, 16, 8),
-          child: _TenseTipCard(),
-        ),
         Expanded(
           child: ListView.builder(
             padding: const EdgeInsets.only(top: 2, bottom: 16),
-            itemCount: _lyrics.length,
-            itemBuilder: (context, i) {
+            itemCount: _lyrics.length + 1,
+            itemBuilder: (context, row) {
+              // Row 0: the four time-form tips (tap to open examples).
+              if (row == 0) {
+                // Verb × time table above the lyrics.
+                return const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 12, 16, 8),
+                  child: _TenseTipCard(),
+                );
+              }
+              final i = row - 1;
               final now = i == _lyricLine;
               final past = _lyricLine >= 0 && i < _lyricLine;
               return Container(
@@ -752,7 +785,7 @@ class _TimeHopScreenState extends ConsumerState<TimeHopScreen> {
               ),
               const SizedBox(height: 8),
               Text(
-                'ดูประธานและช่วงเวลา แล้วพูดคำที่หายไป',
+                'อ่านประโยคภาษาไทย แล้วพูดเป็นภาษาอังกฤษ',
                 textAlign: TextAlign.center,
                 style: AppTheme.thai(fontSize: 14, color: _C.muted),
               ),
@@ -818,6 +851,12 @@ class _TimeHopScreenState extends ConsumerState<TimeHopScreen> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
+                _HelpPill(
+                  emoji: '📖',
+                  label: 'ดูหลัก',
+                  onTap: _mic != _Mic.idle ? null : _showTableSheet,
+                ),
+                const SizedBox(width: 10),
                 _HelpPill(
                   emoji: '💡',
                   label: 'ขอเฉลย',
@@ -912,35 +951,56 @@ class _TimeHopScreenState extends ConsumerState<TimeHopScreen> {
   }
 }
 
-/// Highlighted tip above the lyrics: verbs change with time.
-class _TenseTipCard extends StatelessWidget {
-  const _TenseTipCard();
+/// Highlighted tip above the lyrics: one table, verbs × time.
+class _TenseTipCard extends StatefulWidget {
+  const _TenseTipCard({this.collapsible = true});
+
+  /// Tap the header to fold the table away (off in the "ดูหลัก" sheet).
+  final bool collapsible;
+
+  @override
+  State<_TenseTipCard> createState() => _TenseTipCardState();
+}
+
+class _TenseTipCardState extends State<_TenseTipCard> {
+  bool _open = false;
+
+  /// Song verbs + one -ed verb, so both kinds of past show.
+  static final _verbs = <TimeHopVerb>[
+    ...TimeHopContent.songVerbs,
+    TimeHopContent.newVerbs.firstWhere((v) => v.base == 'play'),
+  ];
+
+  static const _gold = Color(0xFF8A6D00);
+  static const _rule = Color(0xFFF0D77A);
 
   @override
   Widget build(BuildContext context) {
-    Widget chip(String when, String verb) => Expanded(
-          child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 7),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFF0D77A)),
-            ),
-            child: Column(
-              children: [
-                Text(when,
-                    style: AppTheme.thai(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: const Color(0xFF8A6D00))),
-                const SizedBox(height: 2),
-                Text(verb,
-                    style: AppTheme.latin(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w900,
-                        color: _C.ink)),
-              ],
-            ),
+    Widget head(String th, String en) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 2),
+          child: Column(
+            children: [
+              Text(th,
+                  textAlign: TextAlign.center,
+                  style: AppTheme.thai(
+                      fontSize: 12, fontWeight: FontWeight.w800, color: _gold)),
+              Text(en,
+                  textAlign: TextAlign.center,
+                  style: AppTheme.latin(
+                      fontSize: 9, fontWeight: FontWeight.w800, color: _gold)),
+            ],
+          ),
+        );
+    Widget cell(String text, {bool first = false}) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(text,
+                textAlign: TextAlign.center,
+                style: AppTheme.latin(
+                    fontSize: 15,
+                    fontWeight: first ? FontWeight.w700 : FontWeight.w900,
+                    color: _C.ink)),
           ),
         );
     return Container(
@@ -964,44 +1024,109 @@ class _TenseTipCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Container(
-                width: 30,
-                height: 30,
-                alignment: Alignment.center,
-                decoration: const BoxDecoration(
-                  color: _C.yellow,
-                  shape: BoxShape.circle,
-                ),
-                child: const Text('💡', style: TextStyle(fontSize: 16)),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'ในภาษาอังกฤษ คำกริยาจะเปลี่ยนรูปตามเวลาที่พูดถึง',
-                  style: AppTheme.thai(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                    color: const Color(0xFF4A3A00),
-                    height: 1.35,
+          Semantics(
+            button: widget.collapsible,
+            expanded: widget.collapsible ? _open : null,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.collapsible
+                  ? () => setState(() => _open = !_open)
+                  : null,
+              child: Row(
+                children: [
+                  Container(
+                    width: 30,
+                    height: 30,
+                    alignment: Alignment.center,
+                    decoration: const BoxDecoration(
+                      color: _C.yellow,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Text('💡', style: TextStyle(fontSize: 16)),
                   ),
-                ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'ในภาษาอังกฤษ คำกริยาจะเปลี่ยนรูปตามเวลาที่พูดถึง',
+                      style: AppTheme.thai(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: const Color(0xFF4A3A00),
+                        height: 1.35,
+                      ),
+                    ),
+                  ),
+                  if (widget.collapsible)
+                    Icon(
+                      _open
+                          ? Icons.keyboard_arrow_up_rounded
+                          : Icons.keyboard_arrow_down_rounded,
+                      color: const Color(0xFF8A6D00),
+                    ),
+                ],
               ),
-            ],
+            ),
           ),
+          if (_open || !widget.collapsible) ...[
           const SizedBox(height: 10),
-          Row(
-            children: [
-              chip('ทุกวัน', 'go'),
-              const SizedBox(width: 6),
-              chip('เมื่อวาน', 'went'),
-              const SizedBox(width: 6),
-              chip('ตอนนี้', 'going'),
-              const SizedBox(width: 6),
-              chip('พรุ่งนี้', 'will go'),
-            ],
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: Table(
+              border: const TableBorder(
+                horizontalInside: BorderSide(color: _rule),
+                verticalInside: BorderSide(color: _rule),
+              ),
+              columnWidths: const {
+                0: FlexColumnWidth(0.8),
+                1: FlexColumnWidth(),
+                2: FlexColumnWidth(),
+                3: FlexColumnWidth(1.1),
+                4: FlexColumnWidth(1.1),
+              },
+              defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+              children: [
+                TableRow(
+                  decoration: const BoxDecoration(color: Color(0xFFFFF8DC)),
+                  children: [
+                    head('คำ', 'VERB'),
+                    head('ทุกวัน', 'EVERY DAY'),
+                    head('เมื่อวาน', 'YESTERDAY'),
+                    head('ตอนนี้', 'NOW'),
+                    head('พรุ่งนี้', 'TOMORROW'),
+                  ],
+                ),
+                for (final v in _verbs)
+                  TableRow(
+                    decoration: const BoxDecoration(color: Colors.white),
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                            vertical: 6, horizontal: 2),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(v.th,
+                              textAlign: TextAlign.center,
+                              style: AppTheme.thai(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: _C.muted)),
+                        ),
+                      ),
+                      cell(v.base),
+                      cell(v.past),
+                      cell(v.ing),
+                      cell('will ${v.base}'),
+                    ],
+                  ),
+              ],
+            ),
           ),
+          const SizedBox(height: 8),
+          Text(
+            'Now ใส่ am / is / are ข้างหน้าด้วย เช่น I am eating',
+            style: AppTheme.thai(fontSize: 12, color: _gold),
+          ),
+          ],
         ],
       ),
     );
@@ -1438,7 +1563,15 @@ class _SlotCard extends StatelessWidget {
                             fontWeight: FontWeight.w900,
                             color: _C.ink,
                           ))
-                    else if (active)
+                    else if (active) ...[
+                      // Thai guide: what to say, e.g. "เมื่อวานเขาไป".
+                      Text(verb.thaiFor(slot, subject),
+                          style: AppTheme.thai(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: _C.purple,
+                          )),
+                      const SizedBox(height: 2),
                       Row(
                         children: [
                           Text(
@@ -1468,7 +1601,8 @@ class _SlotCard extends StatelessWidget {
                                 color: _C.ink,
                               )),
                         ],
-                      )
+                      ),
+                    ]
                     else
                       Text(verb.hiddenFor(slot, subject),
                           style: AppTheme.latin(

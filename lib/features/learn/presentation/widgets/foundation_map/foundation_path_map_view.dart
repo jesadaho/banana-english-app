@@ -223,7 +223,7 @@ class FoundationPathMapViewState extends ConsumerState<FoundationPathMapView>
     if (path == null) return;
     final node = _tutorialFirstLesson(path);
     if (node == null) return;
-    _openNode(node, path, ref.read(lessonProgressProvider).valueOrNull);
+    _openNode(node, ref.read(lessonProgressProvider).valueOrNull);
   }
 
   void _scrollToKey(BuildContext? target) {
@@ -444,7 +444,7 @@ class FoundationPathMapViewState extends ConsumerState<FoundationPathMapView>
                                   unlocked: unlocked,
                                 );
                                 if (canOpen) {
-                                  _openNode(node, path, lessonProgress);
+                                  _openNode(node, lessonProgress);
                                   return;
                                 }
                                 if (isChapterEntry &&
@@ -728,7 +728,6 @@ class FoundationPathMapViewState extends ConsumerState<FoundationPathMapView>
 
   void _openNode(
     FoundationPathNode node,
-    FoundationPath path,
     LessonProgress? lessonProgress,
   ) {
     AppHaptics.light();
@@ -756,7 +755,7 @@ class FoundationPathMapViewState extends ConsumerState<FoundationPathMapView>
       unawaited(showInOnAtConfirmSheet(context, ref, topic: topic, fromPath: true));
       return;
     }
-    final cost = _bananaCostForNode(node, path, lessonProgress);
+    final cost = _bananaCostForNode(node, lessonProgress);
     if (cost != null &&
         cost > 0 &&
         !canAffordBananas(
@@ -771,32 +770,29 @@ class FoundationPathMapViewState extends ConsumerState<FoundationPathMapView>
   /// known after opening the node (missions) or the node is free.
   static int? _bananaCostForNode(
     FoundationPathNode node,
-    FoundationPath path,
     LessonProgress? lessonProgress,
   ) {
     final resolved = FoundationV5Content.resolve(node);
-    final replayFree = path.isMiniGameReplayFree(node.id);
     switch (node.type) {
       case FoundationNodeType.lesson:
       case FoundationNodeType.pronunciation:
         return LearnChapters.bananaCostForLesson(
           resolved?.lessonId ?? node.id,
           progress: lessonProgress,
-          path: path,
         );
       case FoundationNodeType.emojiSpeak:
-        return replayFree ? 0 : EmojiSpeakEconomy.bananaCost;
+        return EmojiSpeakEconomy.bananaCost;
       case FoundationNodeType.newWords:
-        return replayFree ? 0 : NewWordsPools.bananaCost;
+        return NewWordsPools.bananaCost;
       case FoundationNodeType.describeIt:
-        return replayFree ? 0 : DescribeItPools.bananaCost;
+        return DescribeItPools.bananaCost;
       case FoundationNodeType.sayIt:
-        return replayFree ? 0 : SayItTopics.bananaCost;
+        return SayItTopics.bananaCost;
       case FoundationNodeType.listenUp:
       case FoundationNodeType.listenDrill:
       case FoundationNodeType.storyBites:
       case FoundationNodeType.infoTask:
-        return replayFree ? 0 : 1;
+        return 1;
       case FoundationNodeType.interactiveScenario:
         return ScenarioIntroScreen.bananaCostFor(
           resolved?.scenarioId ?? node.scenarioId ?? node.id,

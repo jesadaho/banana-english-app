@@ -14,6 +14,41 @@ if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 }
 
+fun metaAdsValue(key: String): String {
+    val file = rootProject.file("../meta_ads.xcconfig")
+    if (!file.exists()) return ""
+    for (line in file.readLines()) {
+        val trimmed = line.trim()
+        if (trimmed.isEmpty() || trimmed.startsWith("//") || trimmed.startsWith("#")) {
+            continue
+        }
+        val parts = trimmed.split("=", limit = 2)
+        if (parts.size == 2 && parts[0].trim() == key) {
+            return parts[1].trim()
+        }
+    }
+    return ""
+}
+
+fun xmlText(value: String): String {
+    return value
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+}
+
+val metaStrings = file("src/main/res/values/strings.xml")
+metaStrings.parentFile.mkdirs()
+metaStrings.writeText(
+    """
+    <?xml version="1.0" encoding="utf-8"?>
+    <resources>
+        <string name="facebook_app_id">${xmlText(metaAdsValue("FACEBOOK_APP_ID"))}</string>
+        <string name="facebook_client_token">${xmlText(metaAdsValue("FACEBOOK_CLIENT_TOKEN"))}</string>
+    </resources>
+    """.trimIndent() + "\n",
+)
+
 android {
     namespace = "com.bananaenglish.app"
     // flutter_pcm_sound requires >= 34; audioplayers_android requires 36.

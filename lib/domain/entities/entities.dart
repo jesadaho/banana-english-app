@@ -1568,6 +1568,7 @@ class UserProfile {
     this.lessonTeachingLanguage = 'thai',
     this.selfReportedEnglishLevel,
     this.acquisitionSource,
+    this.acquisitionDetail,
     this.surveyGender,
     this.surveyAgeRange,
     this.reminderSlot,
@@ -1588,7 +1589,13 @@ class UserProfile {
     this.communityAdmin = false,
     this.liveTalkCanCreate = false,
     this.liveTalkHostLevel = 'none',
+    this.id,
+    this.liveTalkOfficialSpeakTrialUsed = false,
     this.eventAvatars = const [],
+    this.streakShieldCount = 0,
+    this.streakRevivalCount = 0,
+    this.unlockedAppIconIds = const [],
+    this.activeAppIconId,
   });
 
   /// Server anonymous id — used to switch devices onto an existing profile.
@@ -1650,6 +1657,9 @@ class UserProfile {
   /// Onboarding acquisition survey source.
   final String? acquisitionSource;
 
+  /// Social follow-up: ad | creator | friend_share | organic | other.
+  final String? acquisitionDetail;
+
   /// Onboarding demographics: female | male | prefer_not_say
   final String? surveyGender;
 
@@ -1688,8 +1698,26 @@ class UserProfile {
   /// none | trainee | host | official
   final String liveTalkHostLevel;
 
+  /// Prisma user id. Null on older profile payloads.
+  final String? id;
+
+  /// The one free speak in an Official Host room is already used.
+  final bool liveTalkOfficialSpeakTrialUsed;
+
   /// Event reward faces, rendered from a URL instead of the catalog.
   final List<EventAvatarInfo> eventAvatars;
+
+  /// Gem Shop streak shields owned.
+  final int streakShieldCount;
+
+  /// Gem Shop streak revivals owned.
+  final int streakRevivalCount;
+
+  /// Unlocked alternate app icon ids (classic is always free).
+  final List<String> unlockedAppIconIds;
+
+  /// Active app icon id; null means classic.
+  final String? activeAppIconId;
 
   factory UserProfile.fromJson(Map<String, dynamic> json) {
     final rawUnlocked = json['unlockedAvatarIds'];
@@ -1742,6 +1770,9 @@ class UserProfile {
       lessonTeachingLanguage: rawLang == 'english' ? 'english' : 'thai',
       selfReportedEnglishLevel: _parseSelfReportedEnglishLevel(rawLevel),
       acquisitionSource: _parseAcquisitionSource(rawAcquisition),
+      acquisitionDetail: _parseAcquisitionDetail(
+        json['acquisitionDetail'] as String?,
+      ),
       surveyGender: _parseSurveyGender(rawGender),
       surveyAgeRange: _parseSurveyAgeRange(rawAgeRange),
       reminderSlot: rawReminder == 'morning' ||
@@ -1783,7 +1814,27 @@ class UserProfile {
           _ => 'none',
         };
       }(),
+      id: (json['id'] as String?)?.trim().isNotEmpty == true
+          ? (json['id'] as String).trim()
+          : null,
+      liveTalkOfficialSpeakTrialUsed:
+          json['liveTalkOfficialSpeakTrialUsed'] == true,
       eventAvatars: EventAvatarInfo.listFromJson(json['eventAvatars']),
+      streakShieldCount: (json['streakShieldCount'] as num?)?.toInt() ?? 0,
+      streakRevivalCount: (json['streakRevivalCount'] as num?)?.toInt() ?? 0,
+      unlockedAppIconIds: () {
+        final raw = json['unlockedAppIconIds'];
+        if (raw is! List) return const <String>[];
+        return raw
+            .whereType<String>()
+            .map((e) => e.trim())
+            .where((e) => e.isNotEmpty)
+            .toList(growable: false);
+      }(),
+      activeAppIconId: (json['activeAppIconId'] as String?)?.trim().isNotEmpty ==
+              true
+          ? (json['activeAppIconId'] as String).trim()
+          : null,
     );
   }
 }
@@ -1878,11 +1929,26 @@ String? _parseAcquisitionSource(String? raw) {
   switch (raw) {
     case 'tiktok':
     case 'facebook':
+    case 'instagram':
+    case 'threads':
     case 'friend_line':
     case 'google':
     case 'app_store':
     case 'other':
     case 'skipped':
+      return raw;
+    default:
+      return null;
+  }
+}
+
+String? _parseAcquisitionDetail(String? raw) {
+  switch (raw) {
+    case 'ad':
+    case 'creator':
+    case 'friend_share':
+    case 'organic':
+    case 'other':
       return raw;
     default:
       return null;

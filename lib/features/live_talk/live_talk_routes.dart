@@ -1,3 +1,5 @@
+import 'domain/live_talk_room.dart';
+
 abstract final class LiveTalkRoutes {
   static const list = '/conversation/live-talk';
   static const create = '/conversation/live-talk/create';
@@ -11,6 +13,7 @@ class LiveTalkRoomArgs {
     required this.livekitUrl,
     required this.token,
     this.title = '',
+    this.initialRoom,
   });
 
   final String roomId;
@@ -18,4 +21,5 @@ class LiveTalkRoomArgs {
   final String livekitUrl;
   final String token;
   final String title;
+  final LiveTalkRoom? initialRoom;
 }

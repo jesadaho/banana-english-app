@@ -38,3 +38,7 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Meta App ID and client token. Copy meta_ads.xcconfig.example.
+/meta_ads.xcconfig
+/android/app/src/main/res/values/strings.xml

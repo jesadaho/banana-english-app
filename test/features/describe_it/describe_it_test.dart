@@ -150,7 +150,7 @@ void main() {
       itemId: 'fnd_v7_u13n05',
       fromFoundation: true,
     );
-    expect(replayIntro.bananaCost, 0);
+    expect(replayIntro.bananaCost, 1);
     expect(
         intro.playRoute(), '/games/describe-it/fnd_v7_u13n05?from=foundation');
 

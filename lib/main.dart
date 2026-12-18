@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app.dart';
 import 'core/analytics/analytics_service.dart';
+import 'core/analytics/meta_ads.dart';
 import 'core/analytics/app_error_reporter.dart';
 import 'core/constants/app_constants.dart';
 import 'core/providers/app_providers.dart';
@@ -128,6 +129,10 @@ Future<void> main() async {
       } catch (e, st) {
         debugPrint('Auth bootstrap failed: $e\n$st');
       }
+    }
+
+    if (!kIsWeb && !kDebugMode) {
+      unawaited(MetaAds.start());
     }
   }
 

@@ -12,6 +12,8 @@ import '../data/live_talk_repository.dart';
 import '../live_talk_access.dart';
 import '../live_talk_routes.dart';
 
+import 'live_talk_create_options.dart';
+
 Future<void> showLiveTalkCreateSheet(BuildContext context) {
   return showModalBottomSheet<void>(
     context: context,
@@ -45,6 +47,7 @@ class _LiveTalkCreateSheetState extends ConsumerState<LiveTalkCreateSheet> {
   final _description = TextEditingController();
   String _level = 'listen_all';
   bool _saving = false;
+  LiveTalkCreateSettings _settings = liveTalkDefaultSettings;
 
   @override
   void initState() {
@@ -61,6 +64,12 @@ class _LiveTalkCreateSheetState extends ConsumerState<LiveTalkCreateSheet> {
 
   Future<void> _submit() async {
     if (_saving || _title.text.trim().isEmpty) return;
+    final startsAt = _settings.startsAt;
+    if (_settings.scheduled &&
+        (startsAt == null || !startsAt.isAfter(DateTime.now()))) {
+      setState(() {});
+      return;
+    }
     setState(() => _saving = true);
     final router = GoRouter.of(context);
     final messenger = ScaffoldMessenger.of(context);
@@ -70,6 +79,8 @@ class _LiveTalkCreateSheetState extends ConsumerState<LiveTalkCreateSheet> {
             title: _title.text.trim(),
             description: _description.text.trim(),
             minSpeakLevel: _level,
+            speakerCap: _settings.speakerCap,
+            startsAt: startsAt,
           );
       ref.invalidate(liveTalkRoomsProvider);
       if (!mounted) return;
@@ -82,6 +93,7 @@ class _LiveTalkCreateSheetState extends ConsumerState<LiveTalkCreateSheet> {
           livekitUrl: result.livekitUrl,
           token: result.token,
           title: result.room.title,
+          initialRoom: result.room,
         ),
       );
     } catch (_) {
@@ -138,150 +150,132 @@ class _LiveTalkCreateSheetState extends ConsumerState<LiveTalkCreateSheet> {
               16,
             ),
             child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: _C.line,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      ContentLocaleResolver.liveTalkCreateTitle(locale),
-                      style: style(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w800,
-                        color: _C.ink,
-                      ),
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: _C.line,
+                      borderRadius: BorderRadius.circular(2),
                     ),
                   ),
-                  Material(
-                    color: AppColors.creamBackground,
-                    shape: const CircleBorder(),
-                    child: InkWell(
-                      customBorder: const CircleBorder(),
-                      onTap: () => Navigator.of(context).pop(),
-                      child: const SizedBox(
-                        width: 36,
-                        height: 36,
-                        child: Icon(
-                          Icons.close_rounded,
-                          size: 20,
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        ContentLocaleResolver.liveTalkCreateTitle(locale),
+                        style: style(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
                           color: _C.ink,
                         ),
                       ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              label(ContentLocaleResolver.liveTalkTopicField(locale)),
-              TextField(
-                controller: _title,
-                maxLength: 50,
-                textCapitalization: TextCapitalization.sentences,
-                textInputAction: TextInputAction.next,
-                style: style(fontSize: 14, color: _C.ink),
-                decoration: _fieldDecoration(
-                  style,
-                  hint:
-                      english ? 'e.g. Weekend plans' : 'เช่น คุยเรื่องวันหยุด',
-                ),
-              ),
-              label(ContentLocaleResolver.liveTalkLevelField(locale)),
-              Row(
-                children: [
-                  Expanded(
-                    child: _LevelChip(
-                      label: ContentLocaleResolver.liveTalkLevelEveryone(locale),
-                      selected: _level == 'listen_all',
-                      onTap: () => setState(() => _level = 'listen_all'),
-                      english: english,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _LevelChip(
-                      label: ContentLocaleResolver.liveTalkLevelA1(locale),
-                      selected: _level == 'a1',
-                      onTap: () => setState(() => _level = 'a1'),
-                      english: english,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _LevelChip(
-                      label: ContentLocaleResolver.liveTalkLevelA2(locale),
-                      selected: _level == 'a2',
-                      onTap: () => setState(() => _level = 'a2'),
-                      english: english,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              label(ContentLocaleResolver.liveTalkDescriptionField(locale)),
-              TextField(
-                controller: _description,
-                maxLength: 160,
-                minLines: 1,
-                maxLines: 3,
-                textCapitalization: TextCapitalization.sentences,
-                style: style(fontSize: 14, color: _C.ink),
-                decoration: _fieldDecoration(
-                  style,
-                  hint: english
-                      ? 'What will you talk about?'
-                      : 'ชวนคุยเรื่องอะไร',
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-                decoration: BoxDecoration(
-                  color: AppColors.creamBackground,
-                  borderRadius: BorderRadius.circular(13),
-                  border: Border.all(color: _C.line),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _HintRow(
-                      icon: Icons.mic_none_rounded,
-                      text: english
-                          ? 'Up to 8 speakers, host included'
-                          : 'พูดได้สูงสุด 8 คน รวม Host',
-                      english: english,
-                    ),
-                    const SizedBox(height: 4),
-                    _HintRow(
-                      icon: Icons.headphones_outlined,
-                      text: english
-                          ? 'Up to 50 listeners'
-                          : 'ผู้ฟังได้สูงสุด 50 คน',
-                      english: english,
+                    Material(
+                      color: AppColors.creamBackground,
+                      shape: const CircleBorder(),
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: () => Navigator.of(context).pop(),
+                        child: const SizedBox(
+                          width: 36,
+                          height: 36,
+                          child: Icon(
+                            Icons.close_rounded,
+                            size: 20,
+                            color: _C.ink,
+                          ),
+                        ),
+                      ),
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              PrimaryButton(
-                label: _saving
-                    ? (english ? 'Starting…' : 'กำลังเริ่ม…')
-                    : ContentLocaleResolver.liveTalkStart(locale),
-                enabled: ready,
-                onPressed: _submit,
-              ),
-            ],
-          ),
+                const SizedBox(height: AppSpacing.lg),
+                label(ContentLocaleResolver.liveTalkTopicField(locale)),
+                TextField(
+                  controller: _title,
+                  maxLength: 50,
+                  textCapitalization: TextCapitalization.sentences,
+                  textInputAction: TextInputAction.next,
+                  style: style(fontSize: 14, color: _C.ink),
+                  decoration: _fieldDecoration(
+                    style,
+                    hint: english
+                        ? 'e.g. Weekend plans'
+                        : 'เช่น คุยเรื่องวันหยุด',
+                  ),
+                ),
+                label(ContentLocaleResolver.liveTalkLevelField(locale)),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _LevelChip(
+                        label:
+                            ContentLocaleResolver.liveTalkLevelEveryone(locale),
+                        selected: _level == 'listen_all',
+                        onTap: () => setState(() => _level = 'listen_all'),
+                        english: english,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _LevelChip(
+                        label: ContentLocaleResolver.liveTalkLevelA1(locale),
+                        selected: _level == 'a1',
+                        onTap: () => setState(() => _level = 'a1'),
+                        english: english,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _LevelChip(
+                        label: ContentLocaleResolver.liveTalkLevelA2(locale),
+                        selected: _level == 'a2',
+                        onTap: () => setState(() => _level = 'a2'),
+                        english: english,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                label(ContentLocaleResolver.liveTalkDescriptionField(locale)),
+                TextField(
+                  controller: _description,
+                  maxLength: 160,
+                  minLines: 1,
+                  maxLines: 3,
+                  textCapitalization: TextCapitalization.sentences,
+                  style: style(fontSize: 14, color: _C.ink),
+                  decoration: _fieldDecoration(
+                    style,
+                    hint: english
+                        ? 'What will you talk about?'
+                        : 'ชวนคุยเรื่องอะไร',
+                  ),
+                ),
+                LiveTalkCreateOptions(
+                  value: _settings,
+                  english: english,
+                  enabled: !_saving,
+                  onChanged: (settings) => setState(() => _settings = settings),
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                PrimaryButton(
+                  label: _saving
+                      ? (english ? 'Starting…' : 'กำลังเริ่ม…')
+                      : _settings.scheduled
+                          ? (english ? 'Open waiting room' : 'เปิดห้องรอ')
+                          : ContentLocaleResolver.liveTalkStart(locale),
+                  enabled: ready,
+                  onPressed: _submit,
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -361,37 +355,6 @@ class _LevelChip extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _HintRow extends StatelessWidget {
-  const _HintRow({
-    required this.icon,
-    required this.text,
-    required this.english,
-  });
-
-  final IconData icon;
-  final String text;
-  final bool english;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Icon(icon, size: 16, color: _C.muted),
-        const SizedBox(width: 6),
-        Expanded(
-          child: Text(
-            text,
-            style: (english ? AppTheme.latin : AppTheme.thai)(
-              fontSize: 13,
-              color: _C.body,
-            ),
-          ),
-        ),
-      ],
     );
   }
 }

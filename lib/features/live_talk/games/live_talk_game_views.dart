@@ -188,11 +188,20 @@ class _RingTimer extends StatelessWidget {
 // Player strip (Draw & Guess): all players in one row, compact from 6.
 
 class LiveTalkGamePlayers extends StatelessWidget {
-  const LiveTalkGamePlayers({super.key, required this.ctl, required this.selfId, required this.english});
+  const LiveTalkGamePlayers({
+    super.key,
+    required this.ctl,
+    required this.selfId,
+    required this.english,
+    this.speakingIds = const {},
+  });
 
   final LiveTalkGameController ctl;
   final String? selfId;
   final bool english;
+
+  /// LiveKit active speakers. Their avatar pulses so the row shows who is talking.
+  final Set<String> speakingIds;
 
   @override
   Widget build(BuildContext context) {
@@ -212,36 +221,28 @@ class LiveTalkGamePlayers extends StatelessWidget {
           for (final p in players)
             SizedBox(
               width: cell,
-              child: Column(
-                children: [
-                  Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      GamePlayerAvatar(
-                        avatarId: p.avatarId,
-                        size: size,
-                        ring: turn?.userId == p.userId && game.phase == LiveTalkGamePhase.turn
-                            ? GameColors.drawAccent
-                            : null,
-                      ),
-                      if (turn?.guessed.contains(p.userId) ?? false)
-                        const Positioned(right: -4, bottom: -4, child: _Check()),
-                    ],
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    p.userId == selfId ? (english ? 'You' : 'คุณ') : p.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTheme.thai(fontSize: compact ? 10 : 11, fontWeight: FontWeight.w700, color: GameColors.ink),
-                  ),
-                  Text(
-                    turn?.userId == p.userId && game.phase == LiveTalkGamePhase.turn
-                        ? (english ? 'draws' : 'วาด')
-                        : '${p.score}',
-                    style: AppTheme.thai(fontSize: 10, fontWeight: FontWeight.w800, color: GameColors.score),
-                  ),
-                ],
+              child: _GamePlayerCell(
+                name: p.userId == selfId ? (english ? 'You' : 'คุณ') : p.name,
+                score: turn?.userId == p.userId && game.phase == LiveTalkGamePhase.turn
+                    ? (english ? 'draws' : 'วาด')
+                    : '${p.score}',
+                compact: compact,
+                speaking: speakingIds.contains(p.userId),
+                avatar: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    GamePlayerAvatar(
+                      avatarId: p.avatarId,
+                      size: size,
+                      ring: turn?.userId == p.userId && game.phase == LiveTalkGamePhase.turn
+                          ? GameColors.drawAccent
+                          : null,
+                    ),
+                    if (turn?.guessed.contains(p.userId) ?? false)
+                      const Positioned(right: -4, bottom: -4, child: _Check()),
+                  ],
+                ),
+                avatarSize: size,
               ),
             ),
         ],
@@ -299,6 +300,201 @@ class _Check extends StatelessWidget {
 // ---------------------------------------------------------------------------
 // Draw & Guess body.
 
+class _GamePlayerCell extends StatelessWidget {
+  const _GamePlayerCell({
+    required this.avatar,
+    required this.avatarSize,
+    required this.name,
+    required this.score,
+    required this.compact,
+    required this.speaking,
+  });
+
+  final Widget avatar;
+  final double avatarSize;
+  final String name;
+  final String score;
+  final bool compact;
+  final bool speaking;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        LiveTalkSpeakRing(speaking: speaking, size: avatarSize, child: avatar),
+        const SizedBox(height: 3),
+        Text(
+          name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppTheme.thai(
+            fontSize: compact ? 10 : 11,
+            fontWeight: speaking ? FontWeight.w800 : FontWeight.w700,
+            color: speaking ? GameColors.score : GameColors.ink,
+          ),
+        ),
+        SizedBox(
+          height: 8,
+          child: speaking
+              ? const LiveTalkVoiceBars(height: 8, color: GameColors.score)
+              : const SizedBox.shrink(),
+        ),
+        Text(
+          score,
+          style: AppTheme.thai(fontSize: 10, fontWeight: FontWeight.w800, color: GameColors.score),
+        ),
+      ],
+    );
+  }
+}
+
+/// Yellow ring that breathes while [speaking]. The child keeps its own size.
+class LiveTalkSpeakRing extends StatefulWidget {
+  const LiveTalkSpeakRing({
+    super.key,
+    required this.speaking,
+    required this.size,
+    required this.child,
+  });
+
+  final bool speaking;
+  final double size;
+  final Widget child;
+
+  @override
+  State<LiveTalkSpeakRing> createState() => _LiveTalkSpeakRingState();
+}
+
+class _LiveTalkSpeakRingState extends State<LiveTalkSpeakRing>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.speaking) _pulse.repeat(reverse: true);
+  }
+
+  @override
+  void didUpdateWidget(covariant LiveTalkSpeakRing oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.speaking && !_pulse.isAnimating) {
+      _pulse.repeat(reverse: true);
+    } else if (!widget.speaking && _pulse.isAnimating) {
+      _pulse.animateTo(0, duration: const Duration(milliseconds: 220));
+    }
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    return SizedBox(
+      width: widget.size,
+      height: widget.size,
+      child: Stack(
+        clipBehavior: Clip.none,
+        alignment: Alignment.center,
+        children: [
+          widget.child,
+          if (widget.speaking)
+            IgnorePointer(
+              child: AnimatedBuilder(
+                animation: _pulse,
+                builder: (context, _) {
+                  final t = reduce ? 0.65 : _pulse.value;
+                  return Transform.scale(
+                    scale: 1.12 + 0.10 * t,
+                    child: Container(
+                      width: widget.size,
+                      height: widget.size,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: GameColors.score.withValues(alpha: 0.45 + 0.5 * t),
+                          width: 2.5,
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Three short bars that rise and fall while someone is talking.
+class LiveTalkVoiceBars extends StatefulWidget {
+  const LiveTalkVoiceBars({super.key, this.height = 8, this.color = GameColors.score});
+
+  final double height;
+  final Color color;
+
+  @override
+  State<LiveTalkVoiceBars> createState() => _LiveTalkVoiceBarsState();
+}
+
+class _LiveTalkVoiceBarsState extends State<LiveTalkVoiceBars>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 700),
+  )..repeat();
+
+  static const _phase = [0.0, 0.35, 0.7];
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (context, _) {
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            for (var i = 0; i < 3; i++) ...[
+              if (i > 0) const SizedBox(width: 2),
+              Container(
+                width: 2.5,
+                height: widget.height *
+                    (reduce
+                        ? 0.45 + 0.2 * i
+                        : 0.35 +
+                            0.65 *
+                                (0.5 +
+                                    0.5 *
+                                        math.sin(2 * math.pi * (_c.value + _phase[i])))),
+                decoration: BoxDecoration(
+                  color: widget.color,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ],
+          ],
+        );
+      },
+    );
+  }
+}
+
 class LiveTalkDrawGame extends StatefulWidget {
   const LiveTalkDrawGame({
     super.key,
@@ -306,12 +502,14 @@ class LiveTalkDrawGame extends StatefulWidget {
     required this.selfId,
     required this.english,
     required this.nameOf,
+    this.speakingIds = const {},
   });
 
   final LiveTalkGameController ctl;
   final String? selfId;
   final bool english;
   final String Function(String userId) nameOf;
+  final Set<String> speakingIds;
 
   /// Room mic off while the Game Mic records (true), back on after (false).
 
@@ -334,7 +532,12 @@ class _LiveTalkDrawGameState extends State<LiveTalkDrawGame> {
     final english = widget.english;
     return Column(
       children: [
-        LiveTalkGamePlayers(ctl: ctl, selfId: widget.selfId, english: english),
+        LiveTalkGamePlayers(
+          ctl: ctl,
+          selfId: widget.selfId,
+          english: english,
+          speakingIds: widget.speakingIds,
+        ),
         if (drawer)
           _WordCard(ctl: ctl, english: english)
         else if (turn?.hintPattern != null)

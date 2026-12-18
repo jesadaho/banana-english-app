@@ -8,6 +8,7 @@ import 'package:lottie/lottie.dart';
 import '../../../core/config/content_locale.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/analytics/analytics_events.dart';
+import '../../../core/analytics/meta_ads.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_colors.dart';
@@ -75,6 +76,7 @@ class _IntroResultScreenState extends ConsumerState<IntroResultScreen> {
     await ref.read(analyticsServiceProvider).log(
           AnalyticsEvents.onboardingCompleted,
         );
+    await MetaAds.logCompleteRegistration();
   }
 
   @override

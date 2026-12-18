@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/config/content_locale.dart';
 import '../../../core/providers/app_providers.dart';
+import '../../../core/services/notification_permission_dialog.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/services/open_app_settings.dart';
 import '../../../core/theme/app_colors.dart';
@@ -126,6 +127,13 @@ class _NotificationIntroScreenState
           ? ContentLocaleResolver.notificationIntroBlocked(locale)
           : ContentLocaleResolver.notificationIntroFailed(locale);
     });
+    if (result.needsSettings && mounted) {
+      final open = await showNotificationOffDialog(
+        context: context,
+        locale: locale,
+      );
+      if (open && mounted) await _openSettings();
+    }
   }
 
   Future<void> _openSettings() => openAppSettings();

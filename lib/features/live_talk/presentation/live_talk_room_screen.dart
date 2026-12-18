@@ -28,12 +28,14 @@ import '../live_talk_rtc.dart';
 import 'live_talk_answer_ideas_sheet.dart';
 import 'live_talk_captions.dart';
 import 'live_talk_debug_sheet.dart';
+import 'live_talk_quiet_speak.dart';
 import 'live_talk_cards.dart' show LiveSoundWave;
 import 'live_talk_host_badge.dart';
 import 'live_talk_host_sheet.dart';
 import 'live_talk_invite_sheet.dart';
 import 'live_talk_reactions.dart';
 import 'live_talk_leave_sheet.dart';
+import 'live_talk_speak_pro.dart';
 
 /// Live room (overview panels 05 Speaker / 06 Listener).
 class LiveTalkRoomScreen extends ConsumerStatefulWidget {
@@ -49,6 +51,13 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
     with WidgetsBindingObserver {
   final _rtc = LiveTalkRtc();
   final _sfx = AudioPlayer();
+  final _lobbyMusic = AudioPlayer();
+  Future<void> _musicTask = Future.value();
+  bool _musicWanted = false;
+  bool _audioReady = false;
+  bool _lobbyMicPending = false;
+  bool _startingLive = false;
+  bool _reloadingRoom = false;
   late String _role;
   LiveTalkRoom? _room;
   bool _micOn = false;
@@ -192,6 +201,8 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
     WidgetsBinding.instance.addObserver(this);
     _joinedAt = DateTime.now();
     _role = widget.args.role;
+    _room = widget.args.initialRoom;
+    _lobbyMicPending = _room?.isWaiting ?? false;
     _rtc.onMembershipChanged = _onMembershipChanged;
     _rtc.onForceDisconnected = _onForceDisconnected;
     _rtc.onReaction = _onReaction;
@@ -220,14 +231,16 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
   }
 
   Future<void> _connect() async {
-    final micOn = _role == 'host';
+    final micOn = _role == 'host' && !(_room?.isWaiting ?? false);
     await _rtc.connect(
       url: widget.args.livekitUrl,
       token: widget.args.token,
       microphoneEnabled: micOn,
     );
-    if (!mounted) return;
-    setState(() => _micOn = micOn);
+    if (!mounted || _leaving) return;
+    _audioReady = true;
+    setState(() => _micOn = micOn && _rtc.canPublish && _rtc.isConnected);
+    _syncLobbyMusic();
     // "You're in" cue — after connect, so LiveKit's audio session setup
     // can't cut it off. Before any mic is live for listeners/speakers.
     unawaited(_playJoinCue());
@@ -282,7 +295,8 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
   }
 
   Future<void> _reload() async {
-    if (_leaving) return;
+    if (_leaving || _reloadingRoom) return;
+    _reloadingRoom = true;
     final repo = ref.read(liveTalkRepositoryProvider);
     try {
       LiveTalkRoom? match;
@@ -324,8 +338,20 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
       // API is source of truth: restore anyone still rostered after a
       // LiveKit disconnect blip (old logic kept them hidden forever).
       _departed.removeWhere(present.contains);
-      setState(() => _room = _visibleRoom(room));
+      _applyRoom(room);
       _syncOwnRole(room);
+      if (!room.isWaiting &&
+          _lobbyMicPending &&
+          _isSpeaker &&
+          !_selfMutedByHost &&
+          !_busy &&
+          _audioReady) {
+        if (_rtc.isConnected && _rtc.canPublish) {
+          _lobbyMicPending = false;
+        } else {
+          unawaited(_switchRole('speaker', keepMicOff: true));
+        }
+      }
       if (invite != null && !_shownInviteIds.contains(invite.id)) {
         _shownInviteIds.add(invite.id);
         unawaited(_showInvite(invite));
@@ -335,7 +361,60 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
       } else {
         _toldHostMute = false;
       }
-    } catch (_) {}
+    } catch (_) {
+      // A failed poll should leave the last valid roster on screen.
+    } finally {
+      _reloadingRoom = false;
+    }
+  }
+
+  void _applyRoom(LiveTalkRoom room) {
+    // A poll started before the Host's start request may still return later.
+    if (_room?.isWaiting == false && room.isWaiting) return;
+    if (room.isWaiting) _lobbyMicPending = true;
+    setState(() => _room = _visibleRoom(room));
+    _syncLobbyMusic();
+  }
+
+  Future<void> _startLive() async {
+    if (_startingLive || _leaving || _role != 'host') return;
+    setState(() => _startingLive = true);
+    try {
+      final room = await ref.read(liveTalkRepositoryProvider).startRoom(widget.args.roomId);
+      if (!mounted || _leaving) return;
+      _applyRoom(room);
+      ref.invalidate(liveTalkRoomsProvider);
+      unawaited(_reload());
+    } catch (_) {
+      if (!mounted || _leaving) return;
+      final english = ContentLocaleResolver.isEnglish(ref.read(contentLocaleProvider));
+      _snack(english ? 'Couldn’t start Live. Try again.' : 'เริ่ม Live ไม่ได้ ลองอีกครั้ง');
+    } finally {
+      if (mounted && !_leaving) setState(() => _startingLive = false);
+    }
+  }
+
+  void _syncLobbyMusic() {
+    final wanted = mounted && !_leaving && _audioReady &&
+        (_room?.isWaiting ?? false) && _rtc.roomAudioOn;
+    if (_musicWanted == wanted) return;
+    _musicWanted = wanted;
+    _musicTask = _musicTask.then((_) async {
+      try {
+        if (!wanted) {
+          await _lobbyMusic.stop();
+          return;
+        }
+        await _lobbyMusic.setAudioContext(_cueContext);
+        await _lobbyMusic.setReleaseMode(ReleaseMode.loop);
+        await _lobbyMusic.setVolume(0.15);
+        if (_musicWanted) {
+          await _lobbyMusic.play(AssetSource('audio/live_talk_lobby_cafe.m4a'));
+        }
+      } catch (_) {
+        // An unavailable music asset does not interrupt the room.
+      }
+    });
   }
 
   /// The host made me co-host (or took it back) from their phone.
@@ -349,6 +428,7 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
     } else if (_role == 'cohost' && me.role == 'speaker') {
       setState(() => _role = 'speaker');
     } else if (_role == 'listener' && me.role == 'speaker') {
+      _quietDropSent = false;
       // The host called me up: mic granted on this connection, still off.
       setState(() {
         _role = 'speaker';
@@ -485,7 +565,13 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
   /// publishing token ([fallback], or a fresh one from "speak").
   Future<void> _ensureCanPublish({LiveTalkJoinResult? fallback}) async {
     await Future<void>.delayed(const Duration(seconds: 2));
-    if (!mounted || _leaving || _busy || _rtc.canPublish) return;
+    if (!mounted ||
+        _leaving ||
+        _busy ||
+        _rtc.canPublish ||
+        (_room?.isWaiting ?? false)) {
+      return;
+    }
     if (fallback == null || fallback.token.isEmpty) {
       await _switchRole('speaker');
       return;
@@ -585,7 +671,9 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
   Future<void> _onKicked() async {
     if (_leaving || !mounted) return;
     _leaving = true;
+    _syncLobbyMusic();
     _poll?.cancel();
+    _quietTicker?.cancel();
     await _rtc.disconnect();
     _playLeaveCue();
     ref.invalidate(liveTalkRoomsProvider);
@@ -609,7 +697,9 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
   Future<void> _onRoomEnded() async {
     if (_leaving || !mounted) return;
     _leaving = true;
+    _syncLobbyMusic();
     _poll?.cancel();
+    _quietTicker?.cancel();
     // Disconnect FIRST: LiveKit resets the iOS audio session when the call
     // ends, which cut off a cue that was already playing.
     await _rtc.disconnect();
@@ -738,7 +828,9 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
   }
 
   Future<void> _toggleMic() async {
-    if (_selfMutedByHost || !_rtc.canPublish) return;
+    if (_selfMutedByHost || !_rtc.canPublish || (_room?.isWaiting ?? false)) {
+      return;
+    }
     final next = !_micOn;
     if (_calledUp) setState(() => _calledUp = false);
     unawaited(HapticFeedback.selectionClick());
@@ -748,6 +840,62 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
     if (!next) unawaited(_playMicCue(false));
     if (!mounted) return;
     setState(() => _micOn = next);
+  }
+
+  bool _quietDropSent = false;
+  DateTime? _micOffAt;
+  Timer? _quietTicker;
+
+  /// The 7-minute clock stays on this phone. The server does not move the seat.
+  void _syncQuietClock() {
+    final counting = quietSpeakCounting(
+      role: _role,
+      micOn: _micOn,
+      mutedByHost: _selfMutedByHost,
+      waiting: _room?.isWaiting ?? false,
+    );
+    if (!counting) {
+      _micOffAt = null;
+      _quietTicker?.cancel();
+      _quietTicker = null;
+      return;
+    }
+    _micOffAt ??= DateTime.now();
+    final until = quietSpeakListenAt(_micOffAt, DateTime.now());
+    if (until != null && !until.isAfter(DateTime.now()) && !_quietDropSent) {
+      _quietDropSent = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _quietDropSent = false;
+        if (mounted) unawaited(_dropQuietSeat());
+      });
+    }
+    _quietTicker ??= Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      final still = quietSpeakCounting(
+        role: _role,
+        micOn: _micOn,
+        mutedByHost: _selfMutedByHost,
+        waiting: _room?.isWaiting ?? false,
+      );
+      if (!still) {
+        _micOffAt = null;
+        _quietTicker?.cancel();
+        _quietTicker = null;
+        setState(() {});
+        return;
+      }
+      final deadline = quietSpeakListenAt(_micOffAt, DateTime.now());
+      if (deadline == null) return;
+      setState(() {});
+      if (!deadline.isAfter(DateTime.now())) unawaited(_dropQuietSeat());
+    });
+  }
+
+  Future<void> _dropQuietSeat() async {
+    if (_quietDropSent || _role != 'speaker' || _micOn || _leaving) return;
+    _quietDropSent = true;
+    await _switchRole('listener');
+    if (mounted && _role == 'speaker') _quietDropSent = false;
   }
 
   Future<void> _onHostTap(
@@ -881,7 +1029,7 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
     }
   }
 
-  Future<void> _switchRole(String role) async {
+  Future<void> _switchRole(String role, {bool keepMicOff = false}) async {
     if (_busy) return;
     setState(() => _busy = true);
     try {
@@ -889,23 +1037,34 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
             roomId: widget.args.roomId,
             role: role,
           );
-      final micOn = result.role == 'host';
+      if (result.officialSpeakTrialUsed) noteOfficialSpeakTrialUsed(ref);
+      if (!mounted || _leaving) return;
+      final micOn = result.role == 'host' && !keepMicOff && !result.room.isWaiting;
       await _rtc.disconnect();
       await _rtc.connect(
         url: result.livekitUrl,
         token: result.token,
         microphoneEnabled: micOn,
       );
-      if (!mounted) return;
+      if (!mounted || _leaving) return;
       setState(() {
         _role = result.role;
-        _room = result.room;
-        _micOn = micOn;
+        _micOn = micOn && _rtc.isConnected && _rtc.canPublish;
         _busy = false;
+        if (result.role == 'speaker') _quietDropSent = false;
       });
-    } catch (_) {
+      if (_rtc.isConnected && _rtc.canPublish) _lobbyMicPending = false;
+      _applyRoom(result.room);
+    } catch (error) {
       if (!mounted) return;
       setState(() => _busy = false);
+      if (liveTalkApiCode(error) == 'speak_pro_required') {
+        noteOfficialSpeakTrialUsed(ref);
+        final english = ContentLocaleResolver.isEnglish(
+          ref.read(contentLocaleProvider),
+        );
+        await showLiveTalkSpeakProSheet(context: context, english: english);
+      }
     }
   }
 
@@ -948,7 +1107,9 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
   Future<void> _leave() async {
     if (_leaving) return;
     _leaving = true;
+    _syncLobbyMusic();
     _poll?.cancel();
+    _quietTicker?.cancel();
     // End the room on the API before disconnecting. Host leave used to
     // disconnect first; if leave failed after that, the room stayed live
     // while listeners remained in LiveKit (webhook only ends empty rooms).
@@ -977,6 +1138,7 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _poll?.cancel();
+    _quietTicker?.cancel();
     _debounce?.cancel();
     _rtc.onMembershipChanged = null;
     _rtc.onForceDisconnected = null;
@@ -987,6 +1149,8 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
     _game.removeListener(_onGameChanged);
     _game.dispose();
     _captions.dispose();
+    _musicWanted = false;
+    unawaited(_musicTask.whenComplete(_lobbyMusic.dispose));
     unawaited(_sfx.dispose());
     unawaited(_rtc.disconnect().whenComplete(_rtc.dispose));
     super.dispose();
@@ -1004,11 +1168,17 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
     final locale = ref.watch(contentLocaleProvider);
     final english = ContentLocaleResolver.isEnglish(locale);
     final room = _room;
+    final waiting = room?.isWaiting ?? false;
     // Thai translation is Pro Max; staging/local unlock it for testing.
     final apiEnv = ref.watch(apiEnvironmentProvider);
-    final proMax = ref.watch(effectiveSubscriptionProvider).isProMax ||
+    final subscription = ref.watch(effectiveSubscriptionProvider);
+    final proMax = subscription.isProMax ||
         apiEnv == ApiEnvironment.staging ||
         apiEnv == ApiEnvironment.local;
+    final speakTier = subscription.tier;
+    final speakTrials = flags.valueOrNull?.officialSpeakTrials ?? 1;
+    final speakTrialUsed = watchOfficialSpeakTrialUsed(ref);
+    final profileId = ref.watch(userProfileProvider).valueOrNull?.id;
 
     return PopScope(
       canPop: false,
@@ -1024,6 +1194,14 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
             listenable: _rtc,
             builder: (context, _) {
               final selfId = _rtc.localIdentity;
+              final speakGate = officialSpeakGate(
+                hostLevel: room?.host.hostLevel ?? LiveTalkHostLevel.none,
+                hostUserId: room?.host.userId ?? '',
+                tier: speakTier,
+                trialUsed: speakTrialUsed,
+                selfId: profileId ?? selfId,
+                trials: speakTrials,
+              );
               final g = _game.game;
               final inGame = g != null && g.phase != LiveTalkGamePhase.over;
               final drawing =
@@ -1042,6 +1220,8 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
               final speakers = _orderedSpeakers(room)
                   .where((p) => p.userId != whoAsker)
                   .toList();
+              _syncQuietClock();
+              final quietUntil = quietSpeakListenAt(_micOffAt, DateTime.now());
               final column = Column(
                 children: [
                   _Header(
@@ -1055,7 +1235,7 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (_canModerate && !inGame)
+                        if (_canModerate && !inGame && !waiting)
                           IconButton(
                             tooltip: english ? 'Games' : 'เกม',
                             onPressed: () => showLiveTalkGamePicker(
@@ -1087,6 +1267,8 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
                       ],
                     ),
                   ),
+                  if (waiting)
+                    _LobbyCountdown(until: room!.waitingUntil!, english: english),
                   if (inGame) LiveTalkGameStrip(ctl: _game, english: english),
                   Expanded(
                     child: drawing
@@ -1095,6 +1277,7 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
                             selfId: selfId,
                             english: english,
                             nameOf: _gameNameOf,
+                            speakingIds: _rtc.speakingIds,
                           )
                         : speakers.isEmpty
                         ? Center(
@@ -1142,7 +1325,7 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
                                               final speaking = _rtc.speakingIds
                                                   .contains(person.userId);
                                               final out = inGame &&
-                                                  (g?.chain?.isOut(person.userId) ?? false);
+                                                  (g.chain?.isOut(person.userId) ?? false);
                                               final Widget seat = Opacity(
                                                 // Word Chain: out of hearts.
                                                 opacity: out ? 0.45 : 1,
@@ -1155,11 +1338,11 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
                                                 micOn: micOn,
                                                 english: english,
                                                 score: inGame
-                                                    ? g?.playerOf(person.userId)?.score
+                                                    ? g.playerOf(person.userId)?.score
                                                     : null,
                                                 chainHearts: inGame &&
-                                                        (g?.isPlaying(person.userId) ?? false)
-                                                    ? g?.chain?.heartsOf(person.userId)
+                                                        g.isPlaying(person.userId)
+                                                    ? g.chain?.heartsOf(person.userId)
                                                     : null,
                                                 chainMaxHearts:
                                                     g?.chain?.maxHearts ?? 2,
@@ -1260,9 +1443,42 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
                         showThai: proMax,
                       ),
                     ),
+                  if (waiting && _role == 'host')
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFFFFD644),
+                            foregroundColor: const Color(0xFF302503),
+                            minimumSize: const Size.fromHeight(44),
+                          ),
+                          onPressed: _startingLive ? null : _startLive,
+                          child: Text(english ? 'Start Live now' : 'เริ่ม Live ตอนนี้'),
+                        ),
+                      ),
+                    ),
+                  if (quietUntil != null)
+                    _QuietSpeakCountdown(
+                      until: quietUntil,
+                      english: english,
+                      onMic: _toggleMic,
+                      onElapsed: _dropQuietSeat,
+                    ),
                   _BottomPanel(
                     room: room,
+                    speakingIds: _rtc.speakingIds,
                     selfId: selfId,
+                    speakPro: speakGate.show,
+                    speakTrialUsed: speakGate.trialUsed,
+                    onSpeakLocked: () {
+                      final english = ContentLocaleResolver.isEnglish(locale);
+                      showLiveTalkSpeakProSheet(
+                        context: context,
+                        english: english,
+                      );
+                    },
                     isSpeaker: _isSpeaker,
                     // Co-hosts tap listeners too (mute); host-only actions
                     // are filtered in the sheet.
@@ -1273,12 +1489,13 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
                     roomAudioOn: _rtc.roomAudioOn,
                     busy: _busy,
                     locale: locale,
-                    onToggleMic: (_selfMutedByHost || !_rtc.canPublish)
+                    onToggleMic: (waiting || _selfMutedByHost || !_rtc.canPublish)
                         ? null
                         : _toggleMic,
                     onToggleRoomAudio: () {
                       HapticFeedback.selectionClick();
                       _rtc.setRoomAudioEnabled(!_rtc.roomAudioOn);
+                      _syncLobbyMusic();
                     },
                     onListen: () => _switchRole('listener'),
                     onSpeak: () => _switchRole('speaker'),
@@ -1313,7 +1530,7 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
                         ),
                       ),
                     ),
-                  if (_calledUp && _isSpeaker)
+                  if (_calledUp && _isSpeaker && !waiting)
                     Positioned(
                       left: 12,
                       right: 12,
@@ -1400,6 +1617,167 @@ abstract final class _C {
 
 // ---------------------------------------------------------------------------
 // Header: back · LIVE TALK · title · 🎤 n/10 · 🎧 n
+
+class _LobbyCountdown extends StatefulWidget {
+  const _LobbyCountdown({required this.until, required this.english});
+
+  final DateTime until;
+  final bool english;
+
+  @override
+  State<_LobbyCountdown> createState() => _LobbyCountdownState();
+}
+
+class _LobbyCountdownState extends State<_LobbyCountdown> {
+  Timer? _ticker;
+
+  @override
+  void initState() {
+    super.initState();
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final remaining = widget.until.difference(DateTime.now()).inMilliseconds;
+    final seconds = math.max(0, (remaining / 1000).ceil());
+    String pad(int n) => n.toString().padLeft(2, '0');
+    final countdown = [
+      if (seconds >= 3600) pad(seconds ~/ 3600),
+      pad(seconds ~/ 60 % 60),
+      pad(seconds % 60),
+    ].join(':');
+    const gold = Color(0xFFFFDF83);
+    final style = widget.english ? AppTheme.latin : AppTheme.thai;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      decoration: BoxDecoration(
+        color: const Color(0xFF312818),
+        border: Border.all(color: const Color(0xFF5D4E28)),
+        borderRadius: BorderRadius.circular(11),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.schedule, size: 16, color: gold),
+          const SizedBox(width: 7),
+          Expanded(child: Text(widget.english ? 'Starts in' : 'เริ่มคุยใน',
+              style: style(fontSize: 13, color: gold))),
+          Text(countdown,
+              style: AppTheme.latin(fontSize: 24, fontWeight: FontWeight.w800, color: gold)),
+        ],
+      ),
+    );
+  }
+}
+
+class _QuietSpeakCountdown extends StatefulWidget {
+  const _QuietSpeakCountdown({
+    required this.until,
+    required this.english,
+    required this.onMic,
+    required this.onElapsed,
+  });
+
+  final DateTime until;
+  final bool english;
+  final VoidCallback onMic;
+  final VoidCallback onElapsed;
+
+  @override
+  State<_QuietSpeakCountdown> createState() => _QuietSpeakCountdownState();
+}
+
+class _QuietSpeakCountdownState extends State<_QuietSpeakCountdown> {
+  Timer? _ticker;
+  var _fired = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _tick());
+  }
+
+  @override
+  void didUpdateWidget(covariant _QuietSpeakCountdown oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.until != widget.until) _fired = false;
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    super.dispose();
+  }
+
+  void _tick() {
+    if (!mounted) return;
+    final left = widget.until.difference(DateTime.now()).inMilliseconds;
+    if (left <= 0 && !_fired) {
+      _fired = true;
+      widget.onElapsed();
+    }
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final left = widget.until.difference(DateTime.now()).inMilliseconds;
+    final seconds = math.max(0, (left / 1000).ceil());
+    final style = widget.english ? AppTheme.latin : AppTheme.thai;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+      child: Material(
+        color: const Color(0xFF3A1C1C),
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          onTap: widget.onMic,
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              border: Border.all(color: const Color(0xFF6A3030)),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.mic_off_outlined, size: 18, color: Color(0xFFFFB4AE)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    widget.english
+                        ? 'Tap the mic or move down to listen'
+                        : 'กดไมค์ ไม่งั้นจะลงไปฟัง',
+                    style: style(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFFFFD2CE),
+                    ),
+                  ),
+                ),
+                Text(
+                  '$seconds',
+                  style: AppTheme.latin(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                    color: const Color(0xFFFF8B84),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 class _Header extends StatelessWidget {
   const _Header({
@@ -1835,8 +2213,15 @@ class _BottomPanel extends StatelessWidget {
     this.reactionsOpen = false,
     this.onReact,
     this.anchorKey,
+    this.speakPro = false,
+    this.speakTrialUsed = false,
+    this.onSpeakLocked,
     this.hideListeners = false,
+    this.speakingIds = const {},
   });
+
+  /// People LiveKit currently hears. Their listener avatars pulse.
+  final Set<String> speakingIds;
 
   /// Speakers during a game: no listener row (more room for the game).
   final bool hideListeners;
@@ -1861,6 +2246,9 @@ class _BottomPanel extends StatelessWidget {
   final VoidCallback onToggleRoomAudio;
   final VoidCallback onListen;
   final VoidCallback onSpeak;
+  final VoidCallback? onSpeakLocked;
+  final bool speakPro;
+  final bool speakTrialUsed;
   final VoidCallback onLeave;
   final void Function(LiveTalkPerson person)? onHostTap;
 
@@ -1909,7 +2297,7 @@ class _BottomPanel extends StatelessWidget {
           if (listeners.isNotEmpty && !hideListeners) ...[
             const SizedBox(height: 8),
             SizedBox(
-              height: 50,
+              height: 62,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 itemCount: listeners.length,
@@ -1917,6 +2305,7 @@ class _BottomPanel extends StatelessWidget {
                 itemBuilder: (_, i) {
                   final person = listeners[i];
                   final self = selfId != null && person.userId == selfId;
+                  final speaking = speakingIds.contains(person.userId);
                   return GestureDetector(
                     onTap: isHost && !self
                         ? () => onHostTap?.call(person)
@@ -1926,7 +2315,10 @@ class _BottomPanel extends StatelessWidget {
                     child: Column(
                       children: [
                         // Same light circle as the seat avatars, smaller.
-                        Container(
+                        LiveTalkSpeakRing(
+                          speaking: speaking,
+                          size: 30,
+                          child: Container(
                           key: anchorKey?.call(person.userId),
                           width: 30,
                           height: 30,
@@ -1946,12 +2338,23 @@ class _BottomPanel extends StatelessWidget {
                               size: 30,
                               membership: person.subscriptionTier),
                         ),
+                        ),
                         const SizedBox(height: 3),
                         Text(
                           self ? (english ? 'You' : 'คุณ') : person.displayName,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: style(fontSize: 10, color: _C.listenerName),
+                          style: style(
+                            fontSize: 10,
+                            fontWeight: speaking ? FontWeight.w800 : FontWeight.w400,
+                            color: speaking ? GameColors.score : _C.listenerName,
+                          ),
+                        ),
+                        SizedBox(
+                          height: 8,
+                          child: speaking
+                              ? const LiveTalkVoiceBars(height: 8, color: GameColors.score)
+                              : const SizedBox.shrink(),
                         ),
                       ],
                     ),
@@ -2014,7 +2417,12 @@ class _BottomPanel extends StatelessWidget {
                   _Control(
                     icon: Icons.record_voice_over_outlined,
                     label: ContentLocaleResolver.liveTalkGoSpeak(locale),
-                    onTap: busy || full ? null : onSpeak,
+                    showPro: speakPro,
+                    onTap: busy || full
+                        ? null
+                        : (speakPro && speakTrialUsed
+                            ? onSpeakLocked
+                            : onSpeak),
                   ),
               ],
             ),
@@ -2030,11 +2438,13 @@ class _Control extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.onTap,
+    this.showPro = false,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback? onTap;
+  final bool showPro;
 
   @override
   Widget build(BuildContext context) {
@@ -2050,9 +2460,21 @@ class _Control extends StatelessWidget {
           onTap: onTap,
           radius: 30,
           child: SizedBox(
-            width: 60,
+            width: 64,
             height: 56,
-            child: Center(child: Icon(icon, size: 28, color: color)),
+            child: Stack(
+              clipBehavior: Clip.none,
+              alignment: Alignment.center,
+              children: [
+                Icon(icon, size: 28, color: color),
+                if (showPro)
+                  const Positioned(
+                    top: 0,
+                    right: 0,
+                    child: LiveTalkProPill(compact: true),
+                  ),
+              ],
+            ),
           ),
         ),
       ),

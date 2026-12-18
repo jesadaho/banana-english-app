@@ -112,12 +112,10 @@ Future<void> _handleLessonStart({
   final locale = ref.read(contentLocaleProvider);
   final progress = ref.read(lessonProgressProvider).valueOrNull;
   final profile = ref.read(homeProfileProvider);
-  final path = ref.read(foundationV2PathProvider).valueOrNull;
   final quote = ref.read(lessonQuoteProvider(lessonId)).valueOrNull;
   final bananaCost = LearnChapters.bananaCostForLesson(
     lessonId,
     progress: progress,
-    path: path,
     quote: quote,
   );
 
@@ -217,7 +215,6 @@ class _LessonCoverContent extends ConsumerWidget {
     final bananaCost = LearnChapters.bananaCostForLesson(
       lessonId,
       progress: progress,
-      path: path,
       quote: quote,
     );
     final canStart = hasContent && watchCanAffordBananas(ref, profile.bananaBalance, bananaCost);

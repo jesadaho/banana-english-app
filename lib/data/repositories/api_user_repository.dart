@@ -64,10 +64,16 @@ class ApiUserRepository implements UserRepository {
   }
 
   @override
-  Future<UserProfile> saveAcquisitionSourceSurvey(String source) async {
+  Future<UserProfile> saveAcquisitionSourceSurvey(
+    String source, {
+    String? detail,
+  }) async {
     final response = await _dio.post<Map<String, dynamic>>(
       '/users/me/acquisition-source-survey',
-      data: {'source': source},
+      data: {
+        'source': source,
+        if (detail != null && detail.isNotEmpty) 'detail': detail,
+      },
     );
     return UserProfile.fromJson(response.data!);
   }
@@ -151,6 +157,24 @@ class ApiUserRepository implements UserRepository {
         'avatarId': avatarId,
         'perfectMinigameStars': perfectMinigameStars,
       },
+    );
+    return UserProfile.fromJson(response.data!);
+  }
+
+  @override
+  Future<UserProfile> purchaseGemShopSku(String sku) async {
+    final response = await _dio.post<Map<String, dynamic>>(
+      '/users/me/gem-shop/purchase',
+      data: {'sku': sku},
+    );
+    return UserProfile.fromJson(response.data!);
+  }
+
+  @override
+  Future<UserProfile> setAppIcon(String iconId) async {
+    final response = await _dio.post<Map<String, dynamic>>(
+      '/users/me/app-icon',
+      data: {'iconId': iconId},
     );
     return UserProfile.fromJson(response.data!);
   }

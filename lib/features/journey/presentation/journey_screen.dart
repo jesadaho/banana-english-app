@@ -14,6 +14,8 @@ import 'widgets/achievements_section.dart';
 import 'widgets/growth_share_button.dart';
 import 'widgets/journey_profile_card.dart';
 import 'widgets/placement_rank_chip.dart';
+import '../../gem_shop/presentation/streak_entitlements.dart';
+import '../../home/presentation/widgets/streak_status_bottom_sheet.dart';
 import '../../main_shell/presentation/main_tab_currency.dart';
 import '../../subscription/subscription_access.dart';
 import '../../clips/clips_access.dart';
@@ -22,6 +24,8 @@ import '../../referral/data/referral_repository.dart';
 import '../../settings/presentation/edit_profile_screen.dart';
 import 'me_stats_screen.dart';
 import 'widgets/me_community_row.dart';
+import 'widgets/me_live_talk_host_row.dart';
+import '../../year_recap/year_recap.dart';
 
 class JourneyScreen extends ConsumerStatefulWidget {
   const JourneyScreen({super.key});
@@ -44,6 +48,7 @@ class _JourneyScreenState extends ConsumerState<JourneyScreen> {
         color: AppColors.bananaYellow,
         onRefresh: () async {
           ref.invalidate(streakProvider);
+          ref.invalidate(yearRecapProvider);
           ref.invalidate(userProfileProvider);
           ref.invalidate(placementBetterThanPercentProvider);
           ref.invalidate(recentActivityProvider);
@@ -139,6 +144,15 @@ class _JourneyScreenState extends ConsumerState<JourneyScreen> {
                 captureKey: _heroCaptureKey,
                 levelProgress: levelProgress,
                 locale: locale,
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              const MeLiveTalkHostRow(),
+              const YearRecapEntry(compact: true),
+              StreakEntitlementSummary(
+                onOpen: (days) => showStreakStatusBottomSheet(
+                  context,
+                  days: days,
+                ),
               ),
               const SizedBox(height: AppSpacing.lg),
               // Moved from Settings: upgrade (switches with the sale phase by

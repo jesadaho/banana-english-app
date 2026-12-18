@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/config/content_locale.dart';
+import '../../../core/constants/app_constants.dart';
 import '../../../core/feedback/app_haptics.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/widgets/catalog_avatar.dart';
@@ -136,7 +137,7 @@ class _Ov2NameScreenState extends ConsumerState<Ov2NameScreen> {
                   controller: _controller,
                   focusNode: _focus,
                   autofocus: false,
-                  maxLength: 24,
+                  maxLength: AppConstants.displayNameMaxLength,
                   textInputAction: TextInputAction.done,
                   textCapitalization: TextCapitalization.words,
                   onSubmitted: (_) => _next(),
@@ -146,7 +147,6 @@ class _Ov2NameScreenState extends ConsumerState<Ov2NameScreen> {
                   ),
                   decoration: InputDecoration(
                     hintText: ContentLocaleResolver.ov2NameHint(locale),
-                    counterText: '',
                     hintStyle: m.text(Ov2Text.body).copyWith(fontSize: m(14)),
                     filled: true,
                     fillColor: Colors.white,
@@ -388,14 +388,36 @@ class _Ov2SourceScreenState extends ConsumerState<Ov2SourceScreen> {
   static const _sources = [
     'facebook',
     'tiktok',
+    'instagram',
+    'threads',
     'friend_line',
     'google',
     'app_store',
     'other',
   ];
 
+  static const _social = {
+    'facebook',
+    'tiktok',
+    'instagram',
+    'threads',
+  };
+
+  static const _details = [
+    'ad',
+    'creator',
+    'friend_share',
+    'organic',
+    'other',
+  ];
+
   String? _source;
+  String? _detail;
   bool _saving = false;
+
+  bool get _needsDetail => _source != null && _social.contains(_source);
+  bool get _canContinue =>
+      _source != null && (!_needsDetail || _detail != null);
 
   @override
   void initState() {
@@ -407,16 +429,21 @@ class _Ov2SourceScreenState extends ConsumerState<Ov2SourceScreen> {
   Future<void> _next() async {
     final source = _source;
     if (source == null || _saving) return;
+    if (_needsDetail && _detail == null) return;
     setState(() => _saving = true);
     ref.read(onboardingV2Provider.notifier).setSource(source);
     try {
-      await OnboardingV2Actions.saveAcquisitionSource(ref, source);
+      await OnboardingV2Actions.saveAcquisitionSource(
+        ref,
+        source,
+        detail: _needsDetail ? _detail : null,
+      );
     } catch (e) {
       debugPrint('onboarding v2 source save failed: $e');
     }
     if (!mounted) return;
     setState(() => _saving = false);
-    context.push(OnboardingV2Routes.mic);
+    context.push(OnboardingV2Routes.path);
   }
 
   @override
@@ -451,9 +478,37 @@ class _Ov2SourceScreenState extends ConsumerState<Ov2SourceScreen> {
                   selected: _source == _sources[i],
                   enterDelay:
                       Ov2Motion.contentDelay + Ov2Motion.cardStagger * i,
-                  onTap: () => setState(() => _source = _sources[i]),
+                  onTap: () => setState(() {
+                    if (_source != _sources[i]) _detail = null;
+                    _source = _sources[i];
+                  }),
                 ),
               ),
+              if (_needsDetail) ...[
+                SizedBox(height: m(16)),
+                Text(
+                  ContentLocaleResolver.acquisitionDetailSurveyTitle(locale),
+                  style: m.text(Ov2Text.label).copyWith(
+                    fontSize: m(14),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                SizedBox(height: m(8)),
+                Ov2ChipGrid(
+                  columns: 1,
+                  itemCount: _details.length,
+                  itemBuilder: (i) => Ov2Chip(
+                    label: ContentLocaleResolver.acquisitionDetailOptionLabel(
+                      _details[i],
+                      locale,
+                    ),
+                    selected: _detail == _details[i],
+                    enterDelay:
+                        Ov2Motion.contentDelay + Ov2Motion.cardStagger * i,
+                    onTap: () => setState(() => _detail = _details[i]),
+                  ),
+                ),
+              ],
             ],
           );
         },
@@ -461,7 +516,7 @@ class _Ov2SourceScreenState extends ConsumerState<Ov2SourceScreen> {
       bottom: Ov2PrimaryButton(
         label: ContentLocaleResolver.ov2ContinueCta(locale),
         loading: _saving,
-        onPressed: _source != null ? _next : null,
+        onPressed: _canContinue ? _next : null,
       ),
     );
   }

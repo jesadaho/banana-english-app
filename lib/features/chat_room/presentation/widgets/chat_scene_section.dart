@@ -26,6 +26,7 @@ class ChatSceneSection extends StatelessWidget {
     this.placementDebug,
     this.heroBackgroundAsset,
     this.animatedTeacher,
+    this.placementTeacherMaxHeight,
     this.mouthSyncDebug,
     this.visual,
     this.onReturnToTeacher,
@@ -65,6 +66,8 @@ class ChatSceneSection extends StatelessWidget {
 
   /// Hero scene art behind Teacher B (Free Talk park / lesson classroom).
   final String? heroBackgroundAsset;
+
+  final double? placementTeacherMaxHeight;
 
   bool get _showRoleplayScene => roleplayIntro == null && roleplayNpc != null;
 
@@ -122,6 +125,7 @@ class ChatSceneSection extends StatelessWidget {
           children: [
             _RemoteVisualSplitStage(
               imageUrl: showStageTeacher ? visual?.imageUrl : null,
+              teacherMaxHeight: placementTeacherMaxHeight,
               stage: Stack(
                 fit: StackFit.expand,
                 children: [
@@ -261,10 +265,12 @@ class _RemoteVisualSplitStage extends StatefulWidget {
   const _RemoteVisualSplitStage({
     required this.stage,
     this.imageUrl,
+    this.teacherMaxHeight,
   });
 
   final Widget stage;
   final String? imageUrl;
+  final double? teacherMaxHeight;
 
   @override
   State<_RemoteVisualSplitStage> createState() =>
@@ -273,7 +279,8 @@ class _RemoteVisualSplitStage extends StatefulWidget {
 
 class _RemoteVisualSplitStageState extends State<_RemoteVisualSplitStage>
     with SingleTickerProviderStateMixin {
-  static const _stageFraction = 0.35;
+  static const _phoneTeacherFraction = 0.35;
+  static const _tabletTeacherFraction = 0.28;
 
   late final AnimationController _controller = AnimationController(
     vsync: this,
@@ -352,25 +359,42 @@ class _RemoteVisualSplitStageState extends State<_RemoteVisualSplitStage>
           animation: _controller,
           builder: (context, _) {
             final split = _split.value;
-            final stageWidth = width * (1 - (1 - _stageFraction) * split);
+            final teacherMaxHeight = widget.teacherMaxHeight;
+            final hasSeparateCards = teacherMaxHeight != null;
+            final teacherFraction = hasSeparateCards
+                ? _tabletTeacherFraction
+                : _phoneTeacherFraction;
+            final stageWidth = width * (1 - (1 - teacherFraction) * split);
+            final stageHeight = teacherMaxHeight == null
+                ? height
+                : height.clamp(0.0, teacherMaxHeight);
             final url = _shownUrl;
             return Stack(
               children: [
                 if (url != null && _controller.value > 0)
                   Positioned(
-                    left: stageWidth - 20,
+                    left: hasSeparateCards
+                        ? stageWidth + AppSpacing.sm * split
+                        : stageWidth - 20,
                     top: 0,
                     bottom: 0,
                     right: 0,
                     child: ColoredBox(
                       color: AppColors.creamBackground,
                       child: Padding(
-                        padding: const EdgeInsets.only(left: 20),
+                        padding: hasSeparateCards
+                            ? EdgeInsets.zero
+                            : const EdgeInsets.only(left: 20),
                         child: Opacity(
                           opacity: _fade.value,
-                          child: Center(
+                          child: Align(
+                            alignment: hasSeparateCards
+                                ? Alignment.bottomCenter
+                                : Alignment.center,
                             child: Padding(
-                              padding: const EdgeInsets.all(10),
+                              padding: hasSeparateCards
+                                  ? EdgeInsets.zero
+                                  : const EdgeInsets.all(10),
                               child: AnimatedSwitcher(
                                 duration: const Duration(milliseconds: 480),
                                 switchInCurve: Curves.easeOutCubic,
@@ -390,18 +414,20 @@ class _RemoteVisualSplitStageState extends State<_RemoteVisualSplitStage>
                   ),
                 Positioned(
                   left: 0,
-                  top: 0,
                   bottom: 0,
+                  height: stageHeight,
                   width: stageWidth,
                   child: ClipRRect(
-                    borderRadius: BorderRadius.horizontal(
-                      right: Radius.circular(20 * split),
-                    ),
+                    borderRadius: hasSeparateCards
+                        ? BorderRadius.circular(20)
+                        : BorderRadius.horizontal(
+                            right: Radius.circular(20 * split),
+                          ),
                     child: OverflowBox(
                       minWidth: width,
                       maxWidth: width,
-                      minHeight: height,
-                      maxHeight: height,
+                      minHeight: stageHeight,
+                      maxHeight: stageHeight,
                       child: widget.stage,
                     ),
                   ),

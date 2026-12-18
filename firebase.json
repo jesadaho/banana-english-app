@@ -27,9 +27,23 @@
         "source": "/presale/**",
         "destination": "/promotion/",
         "type": 301
+      },
+      {
+        "source": "/kol-pitch",
+        "destination": "/creator-brief/",
+        "type": 301
+      },
+      {
+        "source": "/kol-pitch/**",
+        "destination": "/creator-brief/",
+        "type": 301
       }
     ],
     "rewrites": [
+      {
+        "regex": "^/go/?$",
+        "destination": "/go.html"
+      },
       {
         "source": "/invite/**",
         "destination": "/invite/index.html"
@@ -41,6 +55,14 @@
       {
         "source": "/promotion/**",
         "destination": "/promotion/index.html"
+      },
+      {
+        "source": "/creator-brief",
+        "destination": "/creator-brief/index.html"
+      },
+      {
+        "source": "/creator-brief/**",
+        "destination": "/creator-brief/index.html"
       },
       {
         "source": "/admin/**",
@@ -143,6 +165,24 @@
       },
       {
         "source": "/host/**",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache"
+          }
+        ]
+      },
+      {
+        "source": "/creator-brief",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache"
+          }
+        ]
+      },
+      {
+        "source": "/creator-brief/**",
         "headers": [
           {
             "key": "Cache-Control",

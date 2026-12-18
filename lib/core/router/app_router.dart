@@ -26,6 +26,8 @@ import '../../features/journey/presentation/mission_details_screen.dart';
 import '../../features/journey/presentation/me_stats_screen.dart';
 import '../../features/journey/presentation/recent_activity_screen.dart';
 import '../../features/journey/presentation/achievements_screen.dart';
+import '../../features/gem_shop/presentation/gem_shop_app_icon_screen.dart';
+import '../../features/gem_shop/presentation/gem_shop_screen.dart';
 import '../../features/landing/presentation/landing_screen.dart';
 import '../../features/maintenance/presentation/maintenance_screen.dart';
 import '../../features/mission_intro/presentation/conversation_cutscene_screen.dart';
@@ -220,7 +222,11 @@ GoRouter createAppRouter(SharedPreferences prefs) {
         path: OnboardingV2Routes.mic,
         pageBuilder: (context, state) => ov2Page(
           key: state.pageKey,
-          child: const Ov2MicScreen(),
+          child: Ov2MicScreen(
+            next: state.uri.queryParameters['next'] == 'placement'
+                ? Ov2MicNext.placement
+                : Ov2MicNext.basics,
+          ),
         ),
       ),
       GoRoute(
@@ -298,6 +304,16 @@ GoRouter createAppRouter(SharedPreferences prefs) {
       GoRoute(
         path: '/debug/welcome',
         builder: (context, state) => const LandingScreen(),
+      ),
+      GoRoute(
+        path: '/gem-shop',
+        builder: (context, state) => const GemShopScreen(),
+      ),
+      GoRoute(
+        path: '/gem-shop/app-icon',
+        builder: (context, state) => GemShopAppIconScreen(
+          initialIconId: state.uri.queryParameters['icon'],
+        ),
       ),
       GoRoute(
         path: '/debug/iap',
@@ -1352,6 +1368,10 @@ Future<void> hydrateLocalProfileFromServer(
   final acquisition = profile.acquisitionSource;
   if (acquisition != null && acquisition.isNotEmpty) {
     await prefs.setString(AppConstants.acquisitionSourceKey, acquisition);
+  }
+  final acquisitionDetail = profile.acquisitionDetail;
+  if (acquisitionDetail != null && acquisitionDetail.isNotEmpty) {
+    await prefs.setString(AppConstants.acquisitionDetailKey, acquisitionDetail);
   }
 
   final gender = profile.surveyGender;

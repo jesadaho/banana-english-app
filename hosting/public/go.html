@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="description" content="ดาวน์โหลด Banana English เพื่อเริ่มฝึกพูดภาษาอังกฤษ">
+  <meta property="og:title" content="ดาวน์โหลด Banana English">
+  <meta property="og:description" content="ออกเดินทางสู่การพูดอังกฤษอย่างมั่นใจ">
+  <meta property="og:image" content="https://bananaenglish.app/images/website/og-banana-plain.jpg?v=20261024">
+  <title>ดาวน์โหลด Banana English</title>
+  <link rel="icon" href="/favicon.png" type="image/png">
+  <style>
+    @font-face {
+      font-family: 'LINE Seed Sans TH';
+      src: url('/fonts/LINESeedSansTH-Regular.ttf') format('truetype');
+      font-display: swap;
+      font-weight: 400;
+    }
+    @font-face {
+      font-family: 'LINE Seed Sans TH';
+      src: url('/fonts/LINESeedSansTH-Bold.ttf') format('truetype');
+      font-display: swap;
+      font-weight: 700;
+    }
+    * { box-sizing: border-box; }
+    body {
+      min-height: 100vh;
+      margin: 0;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background: #fff8e7;
+      color: #34251e;
+      font: 400 16px/1.5 'LINE Seed Sans TH', system-ui, sans-serif;
+    }
+    main { width: min(100%, 380px); text-align: center; }
+    img { display: block; margin: 0 auto; border-radius: 20px; }
+    h1 { margin: 19px 0 5px; font-size: 26px; line-height: 1.3; }
+    p { margin: 0; color: #644b3f; }
+    .stores {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 20px;
+    }
+    .stores a {
+      flex: 1 1 125px;
+      min-height: 48px;
+      display: grid;
+      place-items: center;
+      border-radius: 12px;
+      padding: 8px 12px;
+      background: #fff;
+      color: #34251e;
+      border: 1px solid #d8c9b7;
+      text-decoration: none;
+      font-weight: 700;
+    }
+    .stores a[data-preferred] {
+      order: -1;
+      border-color: #ad7800;
+      background: #ffda44;
+    }
+    .stores a:focus-visible { outline: 2px solid #714d00; outline-offset: 3px; }
+  </style>
+</head>
+<body>
+  <main>
+    <img src="/favicon.png" width="78" height="78" alt="">
+    <h1>ดาวน์โหลด Banana English</h1>
+    <p id="download-status" role="status">เริ่มฝึกพูดภาษาอังกฤษได้เลย</p>
+    <div class="stores">
+      <a id="app-store" href="https://apps.apple.com/th/app/banana-english/id6801801477">App Store</a>
+      <a id="google-play" href="https://play.google.com/store/apps/details?id=com.bananaenglish.app">Google Play</a>
+    </div>
+  </main>
+  <script>
+    (() => {
+      const { userAgent = '', platform, maxTouchPoints } = navigator;
+      const android = /Android/i.test(userAgent) ||
+        navigator.userAgentData?.platform === 'Android';
+      const appleMobile = /iPhone|iPad|iPod/i.test(userAgent) ||
+        (platform === 'MacIntel' && maxTouchPoints > 1);
+      if (!android && !appleMobile) return;
+
+      const store = document.getElementById(android ? 'google-play' : 'app-store');
+      store.setAttribute('data-preferred', '');
+      document.getElementById('download-status').textContent =
+        'ถ้าสโตร์ไม่เปิด กดปุ่มดาวน์โหลดด้านล่างได้เลย';
+      // Verified app links are handled by the OS before this page runs.
+      location.replace(store.href);
+    })();
+  </script>
+</body>
+</html>

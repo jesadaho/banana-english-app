@@ -700,11 +700,17 @@ class MockUserRepository implements UserRepository {
       selfReportedEnglishLevel:
           _prefs.getString(AppConstants.selfReportedEnglishLevelKey),
       acquisitionSource: _prefs.getString(AppConstants.acquisitionSourceKey),
+      acquisitionDetail: _prefs.getString(AppConstants.acquisitionDetailKey),
       surveyGender: _prefs.getString(AppConstants.surveyGenderKey),
       surveyAgeRange: _prefs.getString(AppConstants.surveyAgeRangeKey),
       reminderSlot: _prefs.getString(AppConstants.reminderSlotKey),
       placementRetestAvailable: true,
       placementRetestBananaCost: 0,
+      streakShieldCount: _prefs.getInt('streak_shield_count') ?? 0,
+      streakRevivalCount: _prefs.getInt('streak_revival_count') ?? 0,
+      unlockedAppIconIds:
+          _prefs.getStringList('unlocked_app_icon_ids') ?? const [],
+      activeAppIconId: _prefs.getString('active_app_icon_id'),
     );
   }
 
@@ -713,6 +719,45 @@ class MockUserRepository implements UserRepository {
     final stored = _prefs.getStringList(AppConstants.unlockedAvatarIdsKey);
     if (stored != null) unlocked.addAll(stored);
     return unlocked.toList(growable: false);
+  }
+
+  @override
+  Future<UserProfile> purchaseGemShopSku(String sku) async {
+    final seeds = _prefs.getInt(AppConstants.bananaSeedBalanceKey) ?? 0;
+    final prices = <String, int>{
+      'streak_shield': 120,
+      'streak_revival': 300,
+      'app_icon_classic': 0,
+      'app_icon_sensei_b': 750,
+    };
+    final price = prices[sku] ?? DefaultAvatars.byId(sku).seedCost;
+    if (seeds < price) throw Exception('Insufficient gem balance');
+    await _prefs.setInt(AppConstants.bananaSeedBalanceKey, seeds - price);
+    if (sku == 'streak_shield') {
+      await _prefs.setInt(
+        'streak_shield_count',
+        (_prefs.getInt('streak_shield_count') ?? 0) + 1,
+      );
+    } else if (sku == 'streak_revival') {
+      await _prefs.setInt(
+        'streak_revival_count',
+        (_prefs.getInt('streak_revival_count') ?? 0) + 1,
+      );
+    } else if (sku.startsWith('app_icon_') && sku != 'app_icon_classic') {
+      final icons = _prefs.getStringList('unlocked_app_icon_ids') ?? [];
+      if (!icons.contains(sku)) {
+        await _prefs.setStringList('unlocked_app_icon_ids', [...icons, sku]);
+      }
+    } else if (!sku.startsWith('streak_') && !sku.startsWith('app_icon_')) {
+      return unlockAvatar(sku);
+    }
+    return syncProfile();
+  }
+
+  @override
+  Future<UserProfile> setAppIcon(String iconId) async {
+    await _prefs.setString('active_app_icon_id', iconId);
+    return syncProfile();
   }
 
   @override
@@ -787,8 +832,16 @@ class MockUserRepository implements UserRepository {
   }
 
   @override
-  Future<UserProfile> saveAcquisitionSourceSurvey(String source) async {
+  Future<UserProfile> saveAcquisitionSourceSurvey(
+    String source, {
+    String? detail,
+  }) async {
     await _prefs.setString(AppConstants.acquisitionSourceKey, source);
+    if (detail != null && detail.isNotEmpty) {
+      await _prefs.setString(AppConstants.acquisitionDetailKey, detail);
+    } else {
+      await _prefs.remove(AppConstants.acquisitionDetailKey);
+    }
     return syncProfile();
   }
 
@@ -997,6 +1050,10 @@ class MockUserRepository implements UserRepository {
       placementRetestCooldownDays: profile.placementRetestCooldownDays,
       placementPublicResult: profile.placementPublicResult,
       authSessionId: profile.authSessionId,
+      streakShieldCount: profile.streakShieldCount,
+      streakRevivalCount: profile.streakRevivalCount,
+      unlockedAppIconIds: profile.unlockedAppIconIds,
+      activeAppIconId: profile.activeAppIconId,
     );
   }
 }

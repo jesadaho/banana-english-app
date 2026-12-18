@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/analytics/analytics_events.dart';
+import '../../../core/analytics/meta_ads.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../english_level_survey/domain/english_level_landing.dart';
@@ -71,21 +72,42 @@ abstract final class OnboardingV2Actions {
     ref.invalidate(userProfileProvider);
   }
 
-  static Future<void> saveAcquisitionSource(WidgetRef ref, String source) async {
+  static Future<void> saveAcquisitionSource(
+    WidgetRef ref,
+    String source, {
+    String? detail,
+  }) async {
     if (ref.read(onboardingV2Provider).preview) return;
-    await ref.read(userRepositoryProvider).saveAcquisitionSourceSurvey(source);
+    await ref.read(userRepositoryProvider).saveAcquisitionSourceSurvey(
+          source,
+          detail: detail,
+        );
     final prefs = ref.read(sharedPreferencesProvider);
     await prefs.setString(AppConstants.acquisitionSourceKey, source);
+    if (detail != null && detail.isNotEmpty) {
+      await prefs.setString(AppConstants.acquisitionDetailKey, detail);
+    } else {
+      await prefs.remove(AppConstants.acquisitionDetailKey);
+    }
 
     final analytics = ref.read(analyticsServiceProvider);
     await analytics.log(
       AnalyticsEvents.onboardingAcquisitionSource,
-      {AnalyticsParams.source: source},
+      {
+        AnalyticsParams.source: source,
+        if (detail != null) AnalyticsParams.detail: detail,
+      },
     );
     await analytics.setUserProperty(
       AnalyticsUserProperties.acquisitionSource,
       source,
     );
+    if (detail != null) {
+      await analytics.setUserProperty(
+        AnalyticsUserProperties.acquisitionDetail,
+        detail,
+      );
+    }
     ref.invalidate(userProfileProvider);
   }
 
@@ -124,6 +146,7 @@ abstract final class OnboardingV2Actions {
           AnalyticsParams.source: OnboardingVersion.v2.key,
         },
       );
+      await MetaAds.logCompleteRegistration();
     } catch (e) {
       debugPrint('onboarding v2 completed log failed: $e');
     }

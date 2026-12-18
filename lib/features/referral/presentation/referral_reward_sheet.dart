@@ -125,10 +125,12 @@ class ReferralRewardSheet extends ConsumerWidget {
                 borderRadius: BorderRadius.circular(20),
               ),
               child: Text(
-                ContentLocaleResolver.referralYouGetProDays(
-                  reward.proDays,
-                  locale,
-                ),
+                reward.isGems
+                    ? '+${reward.gems} Gems'
+                    : ContentLocaleResolver.referralYouGetProDays(
+                        reward.proDays,
+                        locale,
+                      ),
                 style: english
                     ? AppTheme.latin(
                         fontSize: 18,
@@ -151,7 +153,15 @@ class ReferralRewardSheet extends ConsumerWidget {
           ),
           const SizedBox(height: AppSpacing.sm),
           Text(
-            ContentLocaleResolver.referralRewardThanks(reward.proDays, locale),
+            reward.isGems
+                ? ContentLocaleResolver.referralRewardThanksGems(
+                    reward.gems,
+                    locale,
+                  )
+                : ContentLocaleResolver.referralRewardThanks(
+                    reward.proDays,
+                    locale,
+                  ),
             textAlign: TextAlign.center,
             style: AppTheme.body(
               english: english,

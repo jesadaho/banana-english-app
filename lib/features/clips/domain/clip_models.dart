@@ -328,6 +328,30 @@ class ClipHighlight {
       );
 }
 
+/// One spoken word with its time in the video. From the karaoke caption.
+class ClipTimedWord {
+  const ClipTimedWord({
+    required this.text,
+    required this.startMs,
+    required this.endMs,
+  });
+
+  final String text;
+  final int startMs;
+  final int endMs;
+
+  static ClipTimedWord? tryParse(Object? raw) {
+    if (raw is! Map) return null;
+    final text = (raw['text'] as String? ?? '').trim();
+    final startMs = (raw['startMs'] as num?)?.toInt();
+    final endMs = (raw['endMs'] as num?)?.toInt();
+    if (text.isEmpty || startMs == null || endMs == null || endMs < startMs) {
+      return null;
+    }
+    return ClipTimedWord(text: text, startMs: startMs, endMs: endMs);
+  }
+}
+
 class ClipSentence {
   const ClipSentence({
     required this.idx,
@@ -337,6 +361,7 @@ class ClipSentence {
     required this.textTh,
     required this.dictation,
     this.highlights = const [],
+    this.words = const [],
   });
 
   final int idx;
@@ -346,6 +371,9 @@ class ClipSentence {
   final String textTh;
   final ClipDictation dictation;
   final List<ClipHighlight> highlights;
+
+  /// Real per-word karaoke times. Empty when the clip only has a line range.
+  final List<ClipTimedWord> words;
 
   /// Highlight covering word [i], if any. Returns null while
   /// [kShowClipHighlights] is off.
@@ -371,6 +399,10 @@ class ClipSentence {
           for (final h in (json['highlights'] as List?) ?? const [])
             if (h is Map)
               ClipHighlight.fromJson(Map<String, dynamic>.from(h)),
+        ],
+        words: [
+          for (final w in (json['words'] as List?) ?? const [])
+            if (ClipTimedWord.tryParse(w) case final word?) word,
         ],
       );
 }

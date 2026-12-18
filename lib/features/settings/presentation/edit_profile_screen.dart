@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/config/content_locale.dart';
+import '../../../core/constants/app_constants.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/services/named_sentence_speech.dart';
@@ -39,7 +40,9 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
 
   String _initialName() {
     final n = ref.read(homeProfileProvider).userName.trim();
-    return n == 'เพื่อน' ? '' : n; // local placeholder, not a real name
+    if (n == 'เพื่อน') return ''; // local placeholder, not a real name
+    if (n.length <= AppConstants.displayNameMaxLength) return n;
+    return n.substring(0, AppConstants.displayNameMaxLength);
   }
 
   @override
@@ -181,7 +184,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                   const SizedBox(height: 8),
                   TextField(
                     controller: _name,
-                    maxLength: 24,
+                    maxLength: AppConstants.displayNameMaxLength,
                     textInputAction: TextInputAction.done,
                     onSubmitted: (_) {
                       if (_canSave) _save();
@@ -193,7 +196,6 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                     ),
                     decoration: InputDecoration(
                       hintText: ContentLocaleResolver.settingsEditNameHint(locale),
-                      counterText: '',
                       filled: true,
                       fillColor: AppColors.white,
                       contentPadding: const EdgeInsets.symmetric(

@@ -32,10 +32,9 @@ class GeminiTtsService {
   static const _generateContentBase =
       'https://generativelanguage.googleapis.com/v1beta/models';
 
-  static const _defaultPrimary = 'gemini-3.1-flash-tts-preview';
+  static const _defaultPrimary = 'gemini-3.8-flash-tts';
   static const _defaultFallbacks = <String>[
-    'gemini-2.5-pro-preview-tts',
-    'gemini-2.5-flash-preview-tts',
+    'gemini-3.8-flash-lite-tts',
   ];
 
   static String _inputFor(String text, String? prompt) =>
@@ -142,13 +141,17 @@ class GeminiTtsService {
         .toList();
   }
 
-  /// Map Cloud TTS ids → Gemini Developer API ids when needed.
+  /// Map Cloud TTS ids and Gemini API ids retired on 2026-12-18 to live ones.
   String _normalizeModelId(String model) {
     switch (model) {
+      case 'gemini-3.1-flash-tts-preview':
+      case 'gemini-2.5-pro-preview-tts':
       case 'gemini-2.5-pro-tts':
-        return 'gemini-2.5-pro-preview-tts';
+        return 'gemini-3.8-flash-tts';
+      case 'gemini-2.5-flash-preview-tts':
+      case 'gemini-2.5-flash-lite-preview-tts':
       case 'gemini-2.5-flash-tts':
-        return 'gemini-2.5-flash-preview-tts';
+        return 'gemini-3.8-flash-lite-tts';
       default:
         return model;
     }
@@ -272,9 +275,11 @@ class GeminiTtsService {
     );
   }
 
-  /// Short label for snackbars, e.g. `Gemini 3.1`, `Gemini 2.5 Pro`.
+  /// Short label for snackbars, e.g. `Gemini 3.8 Flash`, `Gemini 2.5 Pro`.
   static String displayModelName(String model) {
     final lower = model.toLowerCase();
+    if (lower.contains('3.8-flash-lite')) return 'Gemini 3.8 Flash Lite';
+    if (lower.contains('3.8')) return 'Gemini 3.8 Flash';
     if (lower.contains('3.1')) return 'Gemini 3.1';
     if (lower.contains('2.5-pro') || lower.contains('pro-preview-tts')) {
       return 'Gemini 2.5 Pro';

@@ -20,6 +20,9 @@ class AudioRecordingService {
   String _extension = 'm4a';
   String? _currentRecordPath;
   bool _warmedUp = false;
+
+  /// In-flight warm-up take; a real press waits for it instead of racing it.
+  Future<void>? _warmFuture;
   StreamSubscription<Amplitude>? _amplitudeSub;
   double? _peakDb;
   double? _floorDb;
@@ -54,7 +57,14 @@ class AudioRecordingService {
   Future<bool> hasPermission({bool request = false}) async {
     if (_permissionGranted) return true;
     final granted = await _recorder.hasPermission(request: request);
-    if (granted) _permissionGranted = true;
+    if (granted) {
+      _permissionGranted = true;
+      // First grant mid-session (the very first press): prime the input
+      // pipeline now so the next press is fast.
+      if (!_warmedUp && !_isRecording && _startFuture == null) {
+        unawaited(warmUp());
+      }
+    }
     if (request && !_permissionReported) {
       _permissionReported = true;
       onPermissionPrompted?.call(granted);
@@ -71,34 +81,46 @@ class AudioRecordingService {
   /// is playing) removes the initial lag. Never throws — best effort only.
   Future<void> warmUp() async {
     if (kIsWeb || _warmedUp || _isRecording || _startFuture != null) return;
-    _warmedUp = true;
 
     try {
+      // No mic permission yet (first run): don't mark warmed, or the
+      // first real press after granting stays cold for the whole run.
       if (!await hasPermission()) return;
+      if (_warmedUp || _isRecording || _startFuture != null) return;
+      _warmedUp = true;
 
-      final config = await _resolveConfig(wavForGcp: false);
-      final path = await _resolveRecordPath();
-      await _recorder.start(config, path: path);
-      await _recorder.stop();
+      final run = () async {
+        final config = await _resolveConfig();
+        final path = await _resolveRecordPath();
+        await _recorder.start(config, path: path);
+        await _recorder.stop();
+      }();
+      _warmFuture = run;
+      await run;
     } catch (e) {
       debugPrint('Recorder warm-up skipped: $e');
+    } finally {
+      _warmFuture = null;
     }
   }
 
   /// [shareAudioSession]: record inside the session another engine already
   /// owns (Live Talk / LiveKit) — don't deactivate or re-categorise it on
   /// iOS, or the room's mic and speaker go silent.
-  Future<void> start({bool wavForGcp = false, bool shareAudioSession = false}) async {
+  Future<void> start({bool shareAudioSession = false}) async {
     if (_isRecording) return;
     if (_startFuture != null) {
       await _startFuture;
       return;
     }
+    final warming = _warmFuture;
+    if (warming != null) {
+      try {
+        await warming.timeout(const Duration(milliseconds: 800));
+      } catch (_) {}
+    }
 
-    _startFuture = _startRecording(
-      wavForGcp: wavForGcp,
-      shareAudioSession: shareAudioSession,
-    );
+    _startFuture = _startRecording(shareAudioSession: shareAudioSession);
     try {
       await _startFuture;
     } finally {
@@ -106,17 +128,14 @@ class AudioRecordingService {
     }
   }
 
-  Future<void> _startRecording({
-    required bool wavForGcp,
-    bool shareAudioSession = false,
-  }) async {
+  Future<void> _startRecording({bool shareAudioSession = false}) async {
     final startWatch = Stopwatch()..start();
     final granted = await hasPermission(request: true);
     if (!granted) {
       throw RecordingException('ไม่ได้รับอนุญาตให้ใช้ไมโครโฟน');
     }
 
-    final base = await _resolveConfig(wavForGcp: wavForGcp);
+    final base = await _resolveConfig();
     final config = shareAudioSession && !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS
         ? RecordConfig(
             encoder: base.encoder,
@@ -174,7 +193,7 @@ class AudioRecordingService {
     return '$dirPath/recording_${DateTime.now().millisecondsSinceEpoch}.$_extension';
   }
 
-  Future<RecordConfig> _resolveConfig({required bool wavForGcp}) async {
+  Future<RecordConfig> _resolveConfig() async {
     if (kIsWeb) {
       const webmConfig = RecordConfig(
         encoder: AudioEncoder.opus,
@@ -194,38 +213,14 @@ class AudioRecordingService {
       );
     }
 
-    if (wavForGcp) {
-      _extension = 'wav';
-      return const RecordConfig(
-        encoder: AudioEncoder.wav,
-        sampleRate: 44100,
-        numChannels: 1,
-        iosConfig: IosRecordConfig(
-          categoryOptions: [
-            IosAudioCategoryOption.defaultToSpeaker,
-            IosAudioCategoryOption.allowBluetooth,
-          ],
-        ),
-      );
-    }
-
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      // Plain 16 kHz PCM WAV: no MediaCodec AAC encoder to spin up on each
-      // press (the slow part on low-end Android), and 16 kHz is what Whisper
-      // and GCP use anyway. ~32 KB per second of speech.
-      _extension = 'wav';
-      return const RecordConfig(
-        encoder: AudioEncoder.wav,
-        sampleRate: 16000,
-        numChannels: 1,
-      );
-    }
-
-    _extension = 'm4a';
+    // Plain 16 kHz mono PCM WAV on every native platform: Groq Whisper and
+    // both GCP Speech engines decode it, so the GCP fallback always works
+    // (it cannot read the AAC/M4A iOS used to record). It also skips the
+    // AAC encoder spin-up on each press. ~32 KB per second of speech.
+    _extension = 'wav';
     return const RecordConfig(
-      encoder: AudioEncoder.aacLc,
-      bitRate: 128000,
-      sampleRate: 44100,
+      encoder: AudioEncoder.wav,
+      sampleRate: 16000,
       numChannels: 1,
       // A2DP is output-only. Leaving it on keeps AirPods off the mic route.
       iosConfig: IosRecordConfig(

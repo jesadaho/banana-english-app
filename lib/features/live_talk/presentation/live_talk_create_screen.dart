@@ -11,6 +11,8 @@ import '../data/live_talk_repository.dart';
 import '../live_talk_access.dart';
 import '../live_talk_routes.dart';
 
+import 'live_talk_create_options.dart';
+
 class LiveTalkCreateScreen extends ConsumerStatefulWidget {
   const LiveTalkCreateScreen({super.key});
 
@@ -32,6 +34,7 @@ class _LiveTalkCreateScreenState extends ConsumerState<LiveTalkCreateScreen> {
   final _description = TextEditingController();
   String _level = 'listen_all';
   bool _saving = false;
+  LiveTalkCreateSettings _settings = liveTalkDefaultSettings;
 
   @override
   void initState() {
@@ -48,12 +51,20 @@ class _LiveTalkCreateScreenState extends ConsumerState<LiveTalkCreateScreen> {
 
   Future<void> _submit() async {
     if (_saving || _title.text.trim().isEmpty) return;
+    final startsAt = _settings.startsAt;
+    if (_settings.scheduled &&
+        (startsAt == null || !startsAt.isAfter(DateTime.now()))) {
+      setState(() {});
+      return;
+    }
     setState(() => _saving = true);
     try {
       final result = await ref.read(liveTalkRepositoryProvider).createRoom(
             title: _title.text.trim(),
             description: _description.text.trim(),
             minSpeakLevel: _level,
+            speakerCap: _settings.speakerCap,
+            startsAt: startsAt,
           );
       ref.invalidate(liveTalkRoomsProvider);
       if (!mounted) return;
@@ -65,6 +76,7 @@ class _LiveTalkCreateScreenState extends ConsumerState<LiveTalkCreateScreen> {
           livekitUrl: result.livekitUrl,
           token: result.token,
           title: result.room.title,
+          initialRoom: result.room,
         ),
       );
     } catch (_) {
@@ -196,33 +208,11 @@ class _LiveTalkCreateScreenState extends ConsumerState<LiveTalkCreateScreen> {
                         : 'ชวนคุยเรื่องอะไร',
                   ),
                 ),
-                Container(
-                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-                  decoration: BoxDecoration(
-                    color: AppColors.white,
-                    borderRadius: BorderRadius.circular(13),
-                    border: Border.all(color: _C.line),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _HintRow(
-                        icon: Icons.mic_none_rounded,
-                        text: english
-                            ? 'Up to 8 speakers, host included'
-                            : 'พูดได้สูงสุด 8 คน รวม Host',
-                        english: english,
-                      ),
-                      const SizedBox(height: 4),
-                      _HintRow(
-                        icon: Icons.headphones_outlined,
-                        text: english
-                            ? 'Up to 50 listeners'
-                            : 'ผู้ฟังได้สูงสุด 50 คน',
-                        english: english,
-                      ),
-                    ],
-                  ),
+                LiveTalkCreateOptions(
+                  value: _settings,
+                  english: english,
+                  enabled: !_saving,
+                  onChanged: (settings) => setState(() => _settings = settings),
                 ),
               ],
             ),
@@ -232,7 +222,9 @@ class _LiveTalkCreateScreenState extends ConsumerState<LiveTalkCreateScreen> {
             child: PrimaryButton(
               label: _saving
                   ? (english ? 'Starting…' : 'กำลังเริ่ม…')
-                  : ContentLocaleResolver.liveTalkStart(locale),
+                  : _settings.scheduled
+                      ? (english ? 'Open waiting room' : 'เปิดห้องรอ')
+                      : ContentLocaleResolver.liveTalkStart(locale),
               enabled: ready,
               onPressed: _submit,
             ),
@@ -309,45 +301,12 @@ class _LevelChip extends StatelessWidget {
               style: style(
                 fontSize: 14,
                 fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                color: selected
-                    ? AppColors.charcoal
-                    : AppColors.textSecondary,
+                color: selected ? AppColors.charcoal : AppColors.textSecondary,
               ),
             ),
           ),
         ),
       ),
-    );
-  }
-}
-
-class _HintRow extends StatelessWidget {
-  const _HintRow({
-    required this.icon,
-    required this.text,
-    required this.english,
-  });
-
-  final IconData icon;
-  final String text;
-  final bool english;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Icon(icon, size: 16, color: AppColors.mutedGray),
-        const SizedBox(width: 6),
-        Expanded(
-          child: Text(
-            text,
-            style: (english ? AppTheme.latin : AppTheme.thai)(
-              fontSize: 13,
-              color: AppColors.textSecondary,
-            ),
-          ),
-        ),
-      ],
     );
   }
 }

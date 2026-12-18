@@ -20,11 +20,15 @@ abstract final class AppConstants {
       'games_above_course_intro_pending';
   static const selfReportedEnglishLevelKey = 'self_reported_english_level';
   static const acquisitionSourceKey = 'acquisition_source';
+  static const acquisitionDetailKey = 'acquisition_detail';
   static const surveyGenderKey = 'survey_gender';
   static const surveyAgeRangeKey = 'survey_age_range';
   static const englishTalkingTeacherKey = 'english_talking_teacher';
   static const postOnboardingHomeRouteKey = 'post_onboarding_home_route';
   static const userDisplayNameKey = 'user_display_name';
+
+  /// Nickname / display name cap (onboarding + edit profile + API).
+  static const displayNameMaxLength = 16;
   static const bananaBalanceKey = 'banana_balance';
   static const freeBananaBalanceKey = 'free_banana_balance';
   static const xpBalanceKey = 'xp_balance';

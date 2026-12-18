@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Nunito:wght@700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261106-events-tiers" />
+  <link rel="stylesheet" href="./styles.css?v=20261201-mobile-layout" />
 </head>
 <body>
   <div id="login-view" class="login-view hidden">
@@ -22,8 +22,9 @@
   </div>
 
   <div id="app-view" class="app-view hidden">
-    <header class="topbar">
-      <div class="topbar-brand">
+    <div class="sidebar-backdrop" id="sidebar-backdrop" hidden></div>
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-brand">
         <span class="logo-dot" aria-hidden="true"></span>
         <div>
           <strong>Banana English</strong>
@@ -31,78 +32,103 @@
         </div>
       </div>
       <nav class="nav" id="nav">
-        <button type="button" data-page="overview" class="nav-btn active">Overview</button>
-        <button type="button" data-page="acquisition" class="nav-btn">Acquisition</button>
-        <button type="button" data-page="onboarding" class="nav-btn">Onboarding</button>
-        <button type="button" data-page="survey" class="nav-btn">Survey</button>
-        <button type="button" data-page="placement" class="nav-btn">Level Test</button>
-        <button type="button" data-page="retention" class="nav-btn">Retention</button>
-        <button type="button" data-page="content" class="nav-btn">Content</button>
-        <button type="button" data-page="economy" class="nav-btn">Economy</button>
-        <button type="button" data-page="invite" class="nav-btn">Invite</button>
-        <button type="button" data-page="users" class="nav-btn">Users</button>
-        <button type="button" data-page="userinfo" class="nav-btn">User info</button>
-        <button type="button" data-page="subscriptions" class="nav-btn">Subscriptions</button>
-        <button type="button" data-page="presale" class="nav-btn">Presale</button>
-        <button type="button" data-page="bugs" class="nav-btn">Tickets</button>
-        <button type="button" data-page="articles" class="nav-btn">Articles</button>
-        <button type="button" data-page="events" class="nav-btn">Events</button>
-        <button type="button" data-page="livetalk" class="nav-btn">Live Talk</button>
-        <button type="button" data-page="videos" class="nav-btn">Videos</button>
-        <a href="./clips.html" class="nav-btn" style="text-decoration:none">Clips ↗</a>
-        <button type="button" data-page="ledger" class="nav-btn">Ledger</button>
-        <button type="button" data-page="tts" class="nav-btn">Live TTS</button>
-        <button type="button" data-page="errors" class="nav-btn">Errors</button>
-        <button type="button" data-page="ab" class="nav-btn">A/B Tests</button>
-        <button type="button" data-page="cohorts" class="nav-btn">Cohorts</button>
-      </nav>
-      <div class="topbar-actions">
-        <label class="field">
-          <span>From</span>
-          <input type="date" id="from-date" />
-        </label>
-        <label class="field">
-          <span>To</span>
-          <input type="date" id="to-date" />
-        </label>
-        <div class="presets">
-          <button type="button" data-days="1" class="chip">Today</button>
-          <button type="button" data-days="7" class="chip">7d</button>
-          <button type="button" data-days="30" class="chip active">30d</button>
+        <div class="nav-group">
+          <p class="nav-group-label">Insights</p>
+          <button type="button" data-page="overview" class="nav-btn active">Overview</button>
+          <button type="button" data-page="acquisition" class="nav-btn">Acquisition</button>
+          <button type="button" data-page="onboarding" class="nav-btn">Onboarding</button>
+          <button type="button" data-page="survey" class="nav-btn">Survey</button>
+          <button type="button" data-page="placement" class="nav-btn">Level Test</button>
+          <button type="button" data-page="retention" class="nav-btn">Retention</button>
+          <button type="button" data-page="cohorts" class="nav-btn">Cohorts</button>
+          <button type="button" data-page="ab" class="nav-btn">A/B Tests</button>
         </div>
-        <button type="button" id="btn-refresh" class="btn ghost">Refresh</button>
-        <button type="button" id="btn-signout" class="btn ghost">Sign out</button>
+        <div class="nav-group">
+          <p class="nav-group-label">Growth &amp; money</p>
+          <button type="button" data-page="invite" class="nav-btn">Invite</button>
+          <button type="button" data-page="subscriptions" class="nav-btn">Subscriptions</button>
+          <button type="button" data-page="presale" class="nav-btn">Presale</button>
+          <button type="button" data-page="economy" class="nav-btn">Economy</button>
+          <button type="button" data-page="accounting" class="nav-btn">Accounting</button>
+          <button type="button" data-page="gemshop" class="nav-btn">Gem Shop</button>
+          <button type="button" data-page="ledger" class="nav-btn">Ledger</button>
+        </div>
+        <div class="nav-group">
+          <p class="nav-group-label">Product</p>
+          <button type="button" data-page="content" class="nav-btn">Content</button>
+          <button type="button" data-page="articles" class="nav-btn">Articles</button>
+          <button type="button" data-page="events" class="nav-btn">Events</button>
+          <button type="button" data-page="videos" class="nav-btn">Videos</button>
+          <a href="./clips.html" class="nav-btn nav-link">Clips ↗</a>
+          <button type="button" data-page="livetalk" class="nav-btn">Live Talk</button>
+          <button type="button" data-page="tts" class="nav-btn">Live TTS</button>
+        </div>
+        <div class="nav-group">
+          <p class="nav-group-label">People &amp; ops</p>
+          <button type="button" data-page="users" class="nav-btn">Users</button>
+          <button type="button" data-page="userinfo" class="nav-btn">User info</button>
+          <button type="button" data-page="bugs" class="nav-btn">Tickets</button>
+          <button type="button" data-page="errors" class="nav-btn">Errors</button>
+        </div>
+      </nav>
+    </aside>
+
+    <div class="app-shell">
+      <header class="topbar">
+        <button type="button" class="menu-toggle" id="btn-menu" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false">
+          <span class="menu-toggle-bars" aria-hidden="true"></span>
+        </button>
+        <div class="topbar-title">
+          <strong id="topbar-page-title">Overview</strong>
+        </div>
+        <div class="topbar-actions">
+          <label class="field">
+            <span>From</span>
+            <input type="date" id="from-date" />
+          </label>
+          <label class="field">
+            <span>To</span>
+            <input type="date" id="to-date" />
+          </label>
+          <div class="presets">
+            <button type="button" data-days="1" class="chip">Today</button>
+            <button type="button" data-days="7" class="chip">7d</button>
+            <button type="button" data-days="30" class="chip active">30d</button>
+          </div>
+          <button type="button" id="btn-refresh" class="btn ghost">Refresh</button>
+          <button type="button" id="btn-signout" class="btn ghost">Sign out</button>
+        </div>
+      </header>
+
+      <div class="filters-bar" id="filters-bar">
+        <span class="filters-label">Filters</span>
+        <label class="check">
+          <input type="checkbox" id="f-onboarding" checked />
+          Onboarded only
+        </label>
+        <label class="check">
+          <input type="checkbox" id="f-app-open" checked />
+          Has opened app
+        </label>
+        <label class="check">
+          <input type="checkbox" id="f-signed-in" />
+          Signed-in only
+        </label>
+        <label class="check">
+          <input type="checkbox" id="f-unset-source" checked />
+          Exclude unknown source
+        </label>
+        <span class="filters-hint">New users = Postgres guest rows (reinstall/test inflate). Firebase AU ≠ this.</span>
       </div>
-    </header>
 
-    <div class="filters-bar" id="filters-bar">
-      <span class="filters-label">Filters</span>
-      <label class="check">
-        <input type="checkbox" id="f-onboarding" checked />
-        Onboarded only
-      </label>
-      <label class="check">
-        <input type="checkbox" id="f-app-open" checked />
-        Has opened app
-      </label>
-      <label class="check">
-        <input type="checkbox" id="f-signed-in" />
-        Signed-in only
-      </label>
-      <label class="check">
-        <input type="checkbox" id="f-unset-source" checked />
-        Exclude unknown source
-      </label>
-      <span class="filters-hint">New users = Postgres guest rows (reinstall/test inflate). Firebase AU ≠ this.</span>
+      <main class="main">
+        <div id="status-bar" class="status-bar"></div>
+        <div id="page" class="page"></div>
+      </main>
     </div>
-
-    <main class="main">
-      <div id="status-bar" class="status-bar"></div>
-      <div id="page" class="page"></div>
-    </main>
   </div>
 
   <script src="./config.js"></script>
-  <script type="module" src="./app.js?v=20261108-official-host"></script>
+  <script type="module" src="./app.js?v=20261210-tts-clips"></script>
 </body>
 </html>

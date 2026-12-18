@@ -1,0 +1,5 @@
+// Copy this file to meta_ads.xcconfig in the app root.
+// That file is gitignored. Put the Meta App ID and client token there.
+// Do not commit the real values.
+FACEBOOK_APP_ID=
+FACEBOOK_CLIENT_TOKEN=

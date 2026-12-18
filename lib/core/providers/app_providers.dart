@@ -27,6 +27,7 @@ import '../analytics/analytics_service.dart';
 import '../analytics/lesson_session_tracker.dart';
 import '../analytics/mission_session_tracker.dart';
 import '../services/anonymous_user_service.dart';
+import '../services/app_icon_switcher.dart';
 import '../services/auth_service.dart';
 import '../services/notification_service.dart';
 import '../config/api_config.dart';
@@ -1143,6 +1144,8 @@ final userProfileProvider = FutureProvider<UserProfile>((ref) async {
     await ref.read(authSessionIdProvider.notifier).setId(session);
   }
   unawaited(syncAnalyticsIdentity(ref.read(analyticsServiceProvider), profile));
+  // Keep the home-screen icon in sync with the gem-shop selection.
+  unawaited(AppIconSwitcher.applySku(profile.activeAppIconId));
   return profile;
 });
 
@@ -1254,7 +1257,10 @@ Future<void> saveUserDisplayName(
 ) async {
   final trimmed = name.trim();
   if (trimmed.isEmpty) return;
-  await prefs.setString(AppConstants.userDisplayNameKey, trimmed);
+  final capped = trimmed.length <= AppConstants.displayNameMaxLength
+      ? trimmed
+      : trimmed.substring(0, AppConstants.displayNameMaxLength);
+  await prefs.setString(AppConstants.userDisplayNameKey, capped);
 }
 
 Future<void> spendBanana(SharedPreferences prefs, {int amount = 1}) async {

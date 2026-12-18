@@ -25,6 +25,9 @@ import '../domain/emoji_speak_economy.dart';
 import '../domain/emoji_speak_endless_pools.dart';
 import '../domain/emoji_speak_endless_progress.dart';
 import '../domain/emoji_speak_endless_rules.dart';
+import '../domain/emoji_speak_event_themes.dart';
+import '../../events/data/events_repository.dart';
+import '../../events/domain/event_models.dart';
 import '../domain/emoji_speak_match.dart';
 import 'widgets/emoji_speak_confirm_sheet.dart' show emojiSpeakEndlessPoolId;
 
@@ -170,20 +173,64 @@ class _EmojiSpeakEndlessScreenState
     super.dispose();
   }
 
+  /// Event theme (`topicId` of the active Emoji Speak event), e.g. Christmas.
+  String? _themeId;
+  List<EndlessItem>? _themeDeck;
+
+  /// Christmas night look (event topic `christmas`): deep green, snow,
+  /// white timer face, gold label.
+  bool get _night => _themeId == EmojiSpeakEventThemes.christmasId;
+  Color get _bgNow => _night ? const Color(0xFF123B2C) : _bg;
+  Color get _trackNow => _night ? const Color(0xFF2C5A47) : _timerTrack;
+  Color get _inkNow => _night ? Colors.white : AppColors.charcoal;
+  Color get _mutedNow => _night ? const Color(0xFFB9D3C7) : AppColors.mutedGray;
+
   void _bootstrap() {
     _learned = EmojiSpeakEndlessPools.allLearnedPacks();
+    final forcedTheme = ref.read(emojiSpeakDebugThemeProvider);
+    final forcedDeck = EmojiSpeakEventThemes.deckFor(forcedTheme);
+    if (forcedDeck != null) {
+      _themeId = forcedTheme;
+      _themeDeck = forcedDeck;
+    }
+    // Events load async: pick the theme up as soon as they arrive (later
+    // rounds use it; the run never switches back).
+    ref.listenManual<ActiveEvent?>(
+      eventForGameProvider('emoji_speak_endless'),
+      (_, event) {
+        final deck = EmojiSpeakEventThemes.deckFor(event?.topicId);
+        if (deck == null || !mounted || _themeDeck != null) return;
+        setState(() {
+          _themeId = event?.topicId;
+          _themeDeck = deck;
+        });
+      },
+      fireImmediately: true,
+    );
     setState(() => _loaded = true);
     _dealNext();
   }
 
   void _dealNext() {
     _roundTimer?.cancel();
-    final item = EmojiSpeakEndlessPools.dealNext(
-      score: _score,
-      learned: _learned,
-      lastAnswer: _current?.answer,
-      recentAnswers: _usedAnswers,
-    );
+    final deck = _themeDeck;
+    final themed = deck == null
+        ? null
+        : EmojiSpeakEventThemes.pick(
+            deck: deck,
+            score: _score,
+            recent: {
+              ..._usedAnswers,
+              if (_current != null) _current!.answer.trim().toLowerCase(),
+            },
+          );
+    final item = themed ??
+        EmojiSpeakEndlessPools.dealNext(
+          score: _score,
+          learned: _learned,
+          lastAnswer: _current?.answer,
+          recentAnswers: _usedAnswers,
+        );
     _usedAnswers.add(item.answer.trim().toLowerCase());
     // Reset cycle when we've seen most of the active deck for this band.
     final bandSize = _approxBandDeckSize();
@@ -568,8 +615,16 @@ class _EmojiSpeakEndlessScreenState
         _status == _EndlessStatus.timeoutFlash;
 
     return Scaffold(
-      backgroundColor: _bg,
-      body: SafeArea(
+      backgroundColor: _bgNow,
+      body: Stack(
+        children: [
+          if (_night)
+            const Positioned.fill(
+              child: IgnorePointer(
+                child: CustomPaint(painter: _SnowPainter()),
+              ),
+            ),
+          SafeArea(
         child: Column(
           children: [
             _buildHeader(),
@@ -617,7 +672,24 @@ class _EmojiSpeakEndlessScreenState
                                     color: const Color(0xFFE65100),
                                   ),
                                 )
-                              : null,
+                              : _themeId != null
+                                  ? Text(
+                                      EmojiSpeakEventThemes.labelFor(
+                                            _themeId,
+                                            english: ContentLocaleResolver
+                                                .isEnglish(locale),
+                                          ) ??
+                                          '',
+                                      textAlign: TextAlign.center,
+                                      style: AppTheme.thai(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                        color: _night
+                                            ? const Color(0xFFFFD93D)
+                                            : const Color(0xFF2E7D32),
+                                      ),
+                                    )
+                                  : null,
                         ),
                         const SizedBox(height: bannerGap),
                         AnimatedBuilder(
@@ -635,7 +707,8 @@ class _EmojiSpeakEndlessScreenState
                             return _TimerRing(
                               size: ringSize,
                               progress: _ringProgress,
-                              trackColor: _timerTrack,
+                              trackColor: _trackNow,
+                              fillColor: _night ? Colors.white : null,
                               activeColor: _ringColor,
                               pulse: _shouldPulse ? _pulse.value : 0,
                               result: resultKind,
@@ -700,7 +773,7 @@ class _EmojiSpeakEndlessScreenState
                                 style: AppTheme.latin(
                                   fontSize: showAnswer ? 28 : 24,
                                   fontWeight: FontWeight.w800,
-                                  color: AppColors.charcoal,
+                                  color: _inkNow,
                                   letterSpacing: 3,
                                 ),
                               ),
@@ -716,7 +789,7 @@ class _EmojiSpeakEndlessScreenState
                                   style: AppTheme.thai(
                                     fontSize: 16,
                                     fontWeight: FontWeight.w600,
-                                    color: AppColors.charcoal,
+                                    color: _inkNow,
                                   ),
                                 ),
                               if (showAnswer && item.meaningTh.isNotEmpty)
@@ -728,7 +801,7 @@ class _EmojiSpeakEndlessScreenState
                                   style: AppTheme.thai(
                                     fontSize: 15,
                                     fontWeight: FontWeight.w500,
-                                    color: AppColors.mutedGray,
+                                    color: _mutedNow,
                                   ),
                                 ),
                               if (_status == _EndlessStatus.timeoutFlash &&
@@ -767,6 +840,8 @@ class _EmojiSpeakEndlessScreenState
           ],
         ),
       ),
+        ],
+      ),
     );
   }
 
@@ -791,7 +866,9 @@ class _EmojiSpeakEndlessScreenState
                         size: 26,
                         color: i < _lives
                             ? const Color(0xFFE53935)
-                            : const Color(0xFFBDBDBD),
+                            : (_night
+                                ? const Color(0xFF7FA393)
+                                : const Color(0xFFBDBDBD)),
                       ),
                     ),
                 ],
@@ -805,7 +882,7 @@ class _EmojiSpeakEndlessScreenState
                   style: AppTheme.latin(
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.mutedGray,
+                    color: _mutedNow,
                     letterSpacing: 1.2,
                   ),
                 ),
@@ -814,7 +891,7 @@ class _EmojiSpeakEndlessScreenState
                   style: AppTheme.latin(
                     fontSize: 28,
                     fontWeight: FontWeight.w800,
-                    color: AppColors.charcoal,
+                    color: _night ? const Color(0xFFFFD93D) : AppColors.charcoal,
                     height: 1.05,
                   ),
                 ),
@@ -825,7 +902,7 @@ class _EmojiSpeakEndlessScreenState
               child: IconButton(
                 onPressed: _leave,
                 icon: const Icon(Icons.close, size: 26),
-                color: AppColors.charcoal,
+                color: _inkNow,
               ),
             ),
           ],
@@ -883,7 +960,7 @@ class _EmojiSpeakEndlessScreenState
           const SizedBox(height: 12),
           Text(
             'กำลังประเมิน...',
-            style: AppTheme.thai(fontSize: 14, color: AppColors.mutedGray),
+            style: AppTheme.thai(fontSize: 14, color: _mutedNow),
           ),
         ] else ...[
           HoldToSpeakMicButton(
@@ -908,7 +985,7 @@ class _EmojiSpeakEndlessScreenState
             style: AppTheme.latin(
               fontSize: 15,
               fontWeight: FontWeight.w500,
-              color: AppColors.mutedGray,
+              color: _mutedNow,
             ),
           ),
           if (_transcript != null && _status == _EndlessStatus.idle) ...[
@@ -916,7 +993,9 @@ class _EmojiSpeakEndlessScreenState
             Text(
               _transcript!,
               textAlign: TextAlign.center,
-              style: AppTheme.thai(fontSize: 12, color: Colors.black38),
+              style: AppTheme.thai(
+                  fontSize: 12,
+                  color: _night ? Colors.white60 : Colors.black38),
             ),
           ],
         ],
@@ -1050,6 +1129,7 @@ class _TimerRing extends StatelessWidget {
     required this.trackColor,
     required this.activeColor,
     required this.child,
+    this.fillColor,
     this.pulse = 0,
     this.result = _RingResult.none,
   });
@@ -1059,6 +1139,9 @@ class _TimerRing extends StatelessWidget {
   final Color trackColor;
   final Color activeColor;
   final Widget child;
+
+  /// Face behind the emoji (white on the Christmas night background).
+  final Color? fillColor;
 
   /// 0–1 pulse intensity (outer glow only — ring radius stays fixed).
   final double pulse;
@@ -1086,6 +1169,7 @@ class _TimerRing extends StatelessWidget {
                 progress: progress.clamp(0.0, 1.0),
                 trackColor: trackColor,
                 activeColor: activeColor,
+                fillColor: fillColor,
                 strokeWidth: stroke,
                 glowOpacity: pulse * 0.4,
                 // Countdown runs from the bottom (6 o'clock), clockwise.
@@ -1189,11 +1273,13 @@ class _RingPainter extends CustomPainter {
     required this.strokeWidth,
     required this.glowOpacity,
     required this.startAngle,
+    this.fillColor,
   });
 
   final double progress;
   final Color trackColor;
   final Color activeColor;
+  final Color? fillColor;
   final double strokeWidth;
   final double glowOpacity;
 
@@ -1216,6 +1302,9 @@ class _RingPainter extends CustomPainter {
       ..strokeWidth = strokeWidth
       ..strokeCap = StrokeCap.round;
 
+    if (fillColor != null) {
+      canvas.drawCircle(center, radius, Paint()..color = fillColor!);
+    }
     canvas.drawCircle(center, radius, track);
 
     if (glowOpacity > 0.01) {
@@ -1253,6 +1342,7 @@ class _RingPainter extends CustomPainter {
     return oldDelegate.progress != progress ||
         oldDelegate.activeColor != activeColor ||
         oldDelegate.trackColor != trackColor ||
+        oldDelegate.fillColor != fillColor ||
         oldDelegate.glowOpacity != glowOpacity ||
         oldDelegate.startAngle != startAngle;
   }
@@ -1553,4 +1643,37 @@ class _StatCell extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Static snow dots for the Christmas night theme (fixed layout, no motion).
+class _SnowPainter extends CustomPainter {
+  const _SnowPainter();
+
+  // (x, y) as a fraction of the screen, radius, opacity.
+  static const _flakes = <(double, double, double, double)>[
+    (0.08, 0.10, 2.5, 0.8),
+    (0.28, 0.19, 1.6, 0.6),
+    (0.85, 0.15, 3.0, 0.8),
+    (0.62, 0.07, 1.8, 0.6),
+    (0.77, 0.50, 2.0, 0.7),
+    (0.11, 0.55, 2.5, 0.7),
+    (0.54, 0.68, 1.6, 0.5),
+    (0.90, 0.73, 2.5, 0.8),
+    (0.05, 0.82, 2.0, 0.6),
+    (0.40, 0.88, 1.6, 0.5),
+    (0.95, 0.35, 1.6, 0.6),
+    (0.18, 0.36, 1.4, 0.5),
+  ];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint();
+    for (final (x, y, r, a) in _flakes) {
+      paint.color = Colors.white.withValues(alpha: a);
+      canvas.drawCircle(Offset(x * size.width, y * size.height), r, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SnowPainter oldDelegate) => false;
 }

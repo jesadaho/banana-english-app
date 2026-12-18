@@ -145,14 +145,32 @@ class _AvatarFrame extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     // Match the membership ring used in the leaderboard / Live Talk mock.
-    // Keep the stroke legible on 30px listeners without covering the face.
-    final width = size.width <= 32
-        ? 1.7
-        : size.width < 48
-            ? 2.0
-            : 2.5;
-    final rect = (Offset.zero & size).deflate(width / 2);
-    final colors = membership == SubscriptionTier.proMax
+    // The avatar box is clipped, so the stroke sits fully inside it.
+    // Pro is thicker and rimmed in dark steel: the old pale ring vanished
+    // on light faces, especially the 30px listener chips.
+    final proMax = membership == SubscriptionTier.proMax;
+    final width = proMax
+        ? (size.width <= 32
+            ? 1.7
+            : size.width < 48
+                ? 2.0
+                : 2.5)
+        : (size.width <= 32
+            ? 2.6
+            : size.width < 48
+                ? 2.8
+                : 3.2);
+    final rect = (Offset.zero & size).deflate(width / 2 + 1);
+    if (!proMax) {
+      canvas.drawOval(
+        rect,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = width + 1.2
+          ..color = const Color(0xFF1C2C3C),
+      );
+    }
+    final colors = proMax
         ? const [
             Color(0xFFFFF2B6),
             Color(0xFFE9BD51),
@@ -160,10 +178,10 @@ class _AvatarFrame extends CustomPainter {
             Color(0xFFFFE8A0),
           ]
         : const [
-            Color(0xFFF8FBFF),
-            Color(0xFFA5BBD1),
-            Color(0xFF617E9E),
-            Color(0xFFE9F2FB),
+            Color(0xFFF5F8FC),
+            Color(0xFFB7C6D6),
+            Color(0xFF3E5670),
+            Color(0xFFE4EDF6),
           ];
     final paint = Paint()
       ..style = PaintingStyle.stroke

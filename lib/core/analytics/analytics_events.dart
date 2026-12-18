@@ -79,6 +79,10 @@ abstract final class AnalyticsEvents {
   static const apiError = 'api_error';
   static const appError = 'app_error';
   static const sttError = 'stt_error';
+  /// Transcribed OK (denominator for the STT error rate).
+  static const sttOk = 'stt_ok';
+  /// Not sent to STT: the take was too short or silent on the device.
+  static const sttSkipped = 'stt_skipped';
   static const sttFallbackUsed = 'stt_fallback_used';
 
   /// User actually saw an error (snackbar, dialog, retry screen).
@@ -122,6 +126,10 @@ abstract final class AnalyticsParams {
   static const latencyMs = 'latency_ms';
   static const latencySec = 'latency_sec';
   static const sttMs = 'stt_ms';
+  /// Length of the recorded take (ms) on STT events.
+  static const audioMs = 'audio_ms';
+  /// Loudest level of the take (dBFS, rounded) on STT events.
+  static const peakDb = 'peak_db';
   static const sttSec = 'stt_sec';
   static const responseMs = 'response_ms';
   static const responseSec = 'response_sec';
@@ -190,6 +198,7 @@ abstract final class AnalyticsUserProperties {
   /// Subscription tier name (free / pro / pro_max).
   static const plan = 'plan';
   static const acquisitionSource = 'acquisition_source';
+  static const acquisitionDetail = 'acquisition_detail';
   static const surveyGender = 'survey_gender';
   static const surveyAgeRange = 'survey_age_range';
 }

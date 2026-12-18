@@ -109,7 +109,10 @@ abstract class UserRepository {
 
   Future<UserProfile> saveEnglishLevelSurvey(String level);
 
-  Future<UserProfile> saveAcquisitionSourceSurvey(String source);
+  Future<UserProfile> saveAcquisitionSourceSurvey(
+    String source, {
+    String? detail,
+  });
 
   Future<UserProfile> saveAboutYouSurvey({
     required String gender,
@@ -137,6 +140,12 @@ abstract class UserRepository {
     String avatarId, {
     int perfectMinigameStars = 0,
   });
+
+  /// Spend gems on a Gem Shop sku (streak / app icon / avatar).
+  Future<UserProfile> purchaseGemShopSku(String sku);
+
+  /// Set the active home-screen app icon among unlocked icons.
+  Future<UserProfile> setAppIcon(String iconId);
 
   /// Server-stored Perfect Star keys (`game:poolId`).
   Future<Set<String>> getPerfectStars();

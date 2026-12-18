@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/providers/app_providers.dart';
+import 'core/services/app_icon_switcher.dart';
 import 'core/theme/app_text_scale.dart';
 import 'core/theme/app_theme.dart';
 import 'core/widgets/banana_bounce_loading.dart';
@@ -10,11 +13,37 @@ import 'features/maintenance/presentation/maintenance_screen.dart';
 import 'features/referral/presentation/referral_coordinator.dart';
 import 'features/live_talk/presentation/live_talk_room_alert.dart';
 
-class BananaEnglishApp extends ConsumerWidget {
+class BananaEnglishApp extends ConsumerStatefulWidget {
   const BananaEnglishApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<BananaEnglishApp> createState() => _BananaEnglishAppState();
+}
+
+class _BananaEnglishAppState extends ConsumerState<BananaEnglishApp> {
+  late final AppLifecycleListener _iconLifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _iconLifecycle = AppLifecycleListener(onResume: _refreshAppIcon);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _refreshAppIcon();
+    });
+  }
+
+  void _refreshAppIcon() {
+    unawaited(AppIconSwitcher.refreshSeasonalIcon());
+  }
+
+  @override
+  void dispose() {
+    _iconLifecycle.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final forceUpdate = ref.watch(forceUpdateStatusProvider);
     final maintenance = ref.watch(maintenanceStatusProvider);
 

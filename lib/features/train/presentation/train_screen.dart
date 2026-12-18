@@ -22,6 +22,7 @@ import '../../membership/membership_providers.dart';
 import '../../membership/presentation/presale_offer_host.dart';
 import '../../membership/presentation/widgets/settings_membership_entry.dart';
 import '../../live_talk/presentation/live_talk_path_pill.dart';
+import '../../year_recap/year_recap.dart';
 
 class TrainScreen extends ConsumerStatefulWidget {
   const TrainScreen({super.key});
@@ -69,6 +70,7 @@ class _TrainScreenState extends ConsumerState<TrainScreen> {
           ),
           // Always mounted so it keeps listening for rooms opening/ending.
           const LiveTalkPathPill(),
+          const YearRecapEntry(),
           if ((presalePhase == PresalePhase.earlyBird ||
                   presalePhase == PresalePhase.specialOffer) &&
               !liveTalkLive) ...[

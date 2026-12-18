@@ -415,7 +415,7 @@
         <p class="offer-note">ตกเดือนละประมาณ ฿58 · ราคาโปรโมชันพิเศษ</p>
         <div class="seat-row">
           <span class="left" id="offer-seats">กำลังนับวันเหลือ…</span>
-          <span class="right" id="offer-sold">ถึงสิ้นเดือน พ.ย. 2026</span>
+          <span class="right" id="offer-sold">ถึงสิ้นเดือน ธ.ค. 2026</span>
         </div>
         <p class="countdown"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v5l3 2"/></svg><span id="countdown"></span></p>
         <ul class="checks">
@@ -568,7 +568,7 @@
 
     // Promotion window (API may override closesAt).
     let SALE_OPENS_AT = Date.parse('2026-10-18T14:00:00.000Z');
-    let SALE_CLOSES_AT = Date.parse('2026-11-30T17:00:00.000Z');
+    let SALE_CLOSES_AT = Date.parse('2026-12-31T17:00:00.000Z');
     const PREVIEW = new URLSearchParams(location.search).has('preview');
 
     function pad(n) { return String(n).padStart(2, '0'); }
@@ -601,7 +601,7 @@
       const seats = document.getElementById('offer-seats');
       if (seats) seats.textContent = closed ? 'ปิดรับแล้ว' : `เหลืออีก ${parts.days} วัน`;
       const soldEl = document.getElementById('offer-sold');
-      if (soldEl) soldEl.textContent = 'ถึงสิ้นเดือน พ.ย. 2026';
+      if (soldEl) soldEl.textContent = 'ถึงสิ้นเดือน ธ.ค. 2026';
       const heroCountdown = document.getElementById('hero-countdown');
       if (heroCountdown) heroCountdown.hidden = !opened || closed;
       const heroLabel = document.querySelector('.hero-countdown-label');

@@ -17,6 +17,7 @@ import 'membership_purchase_feedback.dart';
 import 'membership_theme.dart';
 import 'widgets/membership_comparison_table.dart';
 import 'widgets/membership_sales_hero.dart';
+import 'widgets/membership_yearly_countdown.dart';
 
 /// Screens 03A / 03B — Pro and Pro Max as two tabs on one sales page.
 class MembershipSalesScreen extends ConsumerStatefulWidget {
@@ -218,6 +219,7 @@ class _MembershipSalesScreenState extends ConsumerState<MembershipSalesScreen> {
     final locale = ref.watch(contentLocaleProvider);
     final heroVariant =
         ref.watch(featureFlagsProvider).valueOrNull?.membershipSalesHero;
+    final yearlyEndsAt = ref.watch(yearlyOfferEndsAtProvider);
 
     return Scaffold(
       backgroundColor: MembershipColors.background,
@@ -313,6 +315,7 @@ class _MembershipSalesScreenState extends ConsumerState<MembershipSalesScreen> {
                                           store[pInfo.productIds[period]]
                                               ?.introPriceString,
                                       couponActive: coupon.active,
+                                      yearlyEndsAt: yearlyEndsAt,
                                       onTap: () => setState(() {
                                         _userPicked = true;
                                         _period = period;
@@ -631,10 +634,12 @@ class _PeriodOption extends StatelessWidget {
     this.storePrice,
     this.introPrice,
     this.couponActive = false,
+    required this.yearlyEndsAt,
   });
 
   /// First-period offer price this user will pay (store-checked), if any.
   final String? introPrice;
+  final DateTime? yearlyEndsAt;
 
   final MembershipPlanInfo info;
   final MembershipPalette palette;
@@ -659,86 +664,92 @@ class _PeriodOption extends StatelessWidget {
         borderRadius: BorderRadius.circular(selected ? 14 : 16),
         border: selected ? null : Border.all(color: const Color(0xFF383940)),
       ),
-      child: Row(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Container(
-            width: 18,
-            height: 18,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: selected ? palette.gradient : null,
-              border:
-                  selected ? null : Border.all(color: const Color(0xFF73747C)),
-            ),
-            alignment: Alignment.center,
-            child: selected
-                ? Text('✓',
-                    style: membershipText(10,
-                        weight: FontWeight.w700,
-                        color: const Color(0xFF15171B)))
-                : null,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (yearly) ...[
-                  const _OfferTag(
-                      label: 'Pioneer Deal', color: Color(0xFFFFD83D)),
-                  const SizedBox(height: 4),
-                ],
-                Row(children: [
-                  Text(period.label,
-                      style: membershipText(13, weight: FontWeight.w700)),
-                  if (yearly) ...[
-                    const SizedBox(width: 4),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 5, vertical: 3),
-                      decoration: BoxDecoration(
-                        gradient: palette.gradient,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text('คุ้มที่สุด',
-                          style: membershipText(8,
-                              weight: FontWeight.w700,
-                              color: const Color(0xFF15171B))),
-                    ),
-                  ],
-                ]),
-                const SizedBox(height: 2),
-                Text(info.perPeriodNote(period),
-                    style: membershipText(10, color: const Color(0xFFB1B2BA))),
-              ],
-            ),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            mainAxisSize: MainAxisSize.min,
+          Row(
             children: [
-              if (yearly)
-                Text(
-                  formatThb(info.prices[MembershipPeriod.month1]! * 12),
-                  semanticsLabel:
-                      'ราคาเปรียบเทียบเมื่อจ่ายรายเดือนครบ 12 เดือน',
-                  style: membershipText(12,
-                          color: const Color(0xFFB1B2BA), height: 1.4)
-                      .copyWith(
-                    decoration: TextDecoration.lineThrough,
-                    decorationColor: const Color(0xFFB1B2BA),
-                  ),
+              Container(
+                width: 18,
+                height: 18,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: selected ? palette.gradient : null,
+                  border:
+                      selected ? null : Border.all(color: const Color(0xFF73747C)),
                 ),
-              Text(price, style: membershipText(20, weight: FontWeight.w700)),
-              // Store rule: say what it renews at after the offer.
-              if (introPrice != null)
-                Text(
-                  '${yearly ? 'ปีแรก' : 'งวดแรก'} · ต่ออายุ $regular',
-                  style: membershipText(10, color: const Color(0xFFB1B2BA)),
+                alignment: Alignment.center,
+                child: selected
+                    ? Text('✓',
+                        style: membershipText(10,
+                            weight: FontWeight.w700,
+                            color: const Color(0xFF15171B)))
+                    : null,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(children: [
+                      Text(period.label,
+                          style: membershipText(13, weight: FontWeight.w700)),
+                      if (yearly) ...[
+                        const SizedBox(width: 4),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 5, vertical: 3),
+                          decoration: BoxDecoration(
+                            gradient: palette.gradient,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text('คุ้มที่สุด',
+                              style: membershipText(8,
+                                  weight: FontWeight.w700,
+                                  color: const Color(0xFF15171B))),
+                        ),
+                      ],
+                    ]),
+                    const SizedBox(height: 2),
+                    Text(info.perPeriodNote(period),
+                        style: membershipText(10, color: const Color(0xFFB1B2BA))),
+                  ],
                 ),
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (yearly)
+                    Text(
+                      formatThb(info.prices[MembershipPeriod.month1]! * 12),
+                      semanticsLabel:
+                          'ราคาเปรียบเทียบเมื่อจ่ายรายเดือนครบ 12 เดือน',
+                      style: membershipText(12,
+                              color: const Color(0xFFB1B2BA), height: 1.4)
+                          .copyWith(
+                        decoration: TextDecoration.lineThrough,
+                        decorationColor: const Color(0xFFB1B2BA),
+                      ),
+                    ),
+                  Text(price, style: membershipText(20, weight: FontWeight.w700)),
+                  // Store rule: say what it renews at after the offer.
+                  if (introPrice != null)
+                    Text(
+                      '${yearly ? 'ปีแรก' : 'งวดแรก'} · ต่ออายุ $regular',
+                      style: membershipText(10, color: const Color(0xFFB1B2BA)),
+                    ),
+                ],
+              ),
             ],
           ),
+          if (yearly && !couponActive)
+            MembershipYearlyCountdown(
+              palette: palette,
+              compact: true,
+              endsAt: yearlyEndsAt,
+            ),
         ],
       ),
     );
@@ -767,19 +778,4 @@ class _PeriodOption extends StatelessWidget {
       ),
     );
   }
-}
-
-class _OfferTag extends StatelessWidget {
-  const _OfferTag({required this.label, required this.color});
-  final String label;
-  final Color color;
-  @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-        decoration: BoxDecoration(
-            color: color.withValues(alpha: .18),
-            borderRadius: BorderRadius.circular(6)),
-        child: Text(label,
-            style: membershipText(9, weight: FontWeight.w700, color: color)),
-      );
 }

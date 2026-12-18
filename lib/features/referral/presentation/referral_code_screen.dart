@@ -59,6 +59,7 @@ class _ReferralCodeScreenState extends ConsumerState<ReferralCodeScreen> {
         couponPercent: 10,
         couponExpiresAt: null,
         offeringId: 'invite_10',
+        bananaBonus: 20,
       );
     }
     unawaited(
@@ -198,9 +199,8 @@ class _ReferralCodeScreenState extends ConsumerState<ReferralCodeScreen> {
   Widget _buildForm() {
     final locale = ref.watch(contentLocaleProvider);
     final english = ContentLocaleResolver.isEnglish(locale);
-    final percent =
-        ref.watch(referralOverviewProvider).valueOrNull?.inviteeCouponPercent ??
-            10;
+    final bananas =
+        ref.watch(referralOverviewProvider).valueOrNull?.inviteeBananas ?? 20;
     final canSubmit =
         !_submitting && normalizeReferralCode(_controller.text) != null;
     return Column(
@@ -228,7 +228,7 @@ class _ReferralCodeScreenState extends ConsumerState<ReferralCodeScreen> {
         ),
         const SizedBox(height: AppSpacing.sm),
         Text(
-          ContentLocaleResolver.referralCodeSubtitle(percent, locale),
+          ContentLocaleResolver.referralCodeSubtitle(bananas, locale),
           textAlign: TextAlign.center,
           style:
               AppTheme.body(english: english, color: AppColors.textSecondary),
@@ -327,30 +327,34 @@ class _ReferralCodeScreenState extends ConsumerState<ReferralCodeScreen> {
   Widget _buildSuccess(ReferralClaimResult claimed) {
     final locale = ref.watch(contentLocaleProvider);
     final english = ContentLocaleResolver.isEnglish(locale);
+    final bananas = claimed.bananaBonus > 0 ? claimed.bananaBonus : 20;
+    final nodes =
+        ref.watch(referralOverviewProvider).valueOrNull?.requiredNodes ?? 3;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const Spacer(),
-        Center(child: _CouponTicket(percent: claimed.couponPercent)),
+        Center(child: _BananaTicket(bananas: bananas)),
         const SizedBox(height: AppSpacing.md),
         Text(
-          ContentLocaleResolver.referralClaimedTitle(
-            claimed.couponPercent,
-            locale,
-          ),
+          ContentLocaleResolver.referralClaimedTitle(bananas, locale),
           textAlign: TextAlign.center,
           style: AppTheme.h1(english: english, fontSize: 24),
         ),
         const SizedBox(height: AppSpacing.sm),
         Text(
-          ContentLocaleResolver.referralClaimedBody(locale),
+          english
+              ? "Your friend's code is confirmed. The bananas are in your bag."
+              : 'ยืนยันโค้ดของเพื่อนแล้ว กล้วยเข้ากระเป๋าแล้ว',
           textAlign: TextAlign.center,
           style:
               AppTheme.body(english: english, color: AppColors.textSecondary),
         ),
         const SizedBox(height: AppSpacing.sm),
         Text(
-          ContentLocaleResolver.referralCouponReadyHint(locale),
+          english
+              ? 'Finish $nodes lessons and your friend gets bananas too'
+              : 'เรียนให้ครบ $nodes บท เพื่อนจะได้กล้วยด้วย',
           textAlign: TextAlign.center,
           style: AppTheme.caption(
             english: english,
@@ -359,14 +363,15 @@ class _ReferralCodeScreenState extends ConsumerState<ReferralCodeScreen> {
         ),
         const Spacer(flex: 2),
         PrimaryButton(
-          label: ContentLocaleResolver.referralViewPlans(locale),
-          onPressed: _openPlans,
+          label: english ? 'Start learning' : 'เริ่มเรียนเลย',
+          onPressed: _leave,
         ),
         const SizedBox(height: AppSpacing.sm),
         TextButton(
-          onPressed: _leave,
+          onPressed: _openPlans,
+          style: TextButton.styleFrom(minimumSize: const Size.fromHeight(44)),
           child: Text(
-            ContentLocaleResolver.referralUseLater(locale),
+            english ? 'See membership plans' : 'ดูแพ็กเกจสมาชิก',
             style: AppTheme.body(
               english: english,
               color: AppColors.textSecondary,
@@ -383,9 +388,11 @@ class _ReferralCodeScreenState extends ConsumerState<ReferralCodeScreen> {
       );
 }
 
-class _CouponTicket extends StatelessWidget {
-  const _CouponTicket({required this.percent});
-  final int percent;
+/// Yellow invite ticket (same look as the old coupon) showing the banana gift.
+class _BananaTicket extends StatelessWidget {
+  const _BananaTicket({required this.bananas});
+
+  final int bananas;
 
   @override
   Widget build(BuildContext context) => Stack(
@@ -412,13 +419,26 @@ class _CouponTicket extends StatelessWidget {
                       fontWeight: FontWeight.w800,
                       letterSpacing: 1.5,
                       color: Color(0xFF503A26))),
-              Text(percent.toString() + '%',
-                  style: const TextStyle(
-                      fontSize: 62,
-                      fontWeight: FontWeight.w900,
-                      color: Color(0xFF503A26),
-                      height: 1.1)),
-              const Text('ส่วนลดสมาชิกครั้งแรก',
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Text('$bananas',
+                      style: const TextStyle(
+                          fontSize: 62,
+                          fontWeight: FontWeight.w900,
+                          color: Color(0xFF503A26),
+                          height: 1.1)),
+                  const SizedBox(width: 6),
+                  const Text('กล้วย',
+                      style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF503A26))),
+                ],
+              ),
+              const Text('ของขวัญจากเพื่อน',
                   style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
@@ -427,7 +447,7 @@ class _CouponTicket extends StatelessWidget {
                 padding: EdgeInsets.symmetric(vertical: 10),
                 child: Divider(color: Color(0xFFAE894D), height: 1),
               ),
-              const Text('ใช้กับ Pro หรือ Pro Max',
+              const Text('ใช้เรียนบทเรียน เกม และพูดกับครูบีได้',
                   style: TextStyle(fontSize: 11, color: Color(0xFF755E3B))),
             ]),
           ),

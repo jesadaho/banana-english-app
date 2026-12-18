@@ -19,18 +19,6 @@ enum MinigamePlayKind {
   timeHop
 }
 
-/// Path เรียนซ้ำ is free. Games-tab intros always cost [normalCost].
-int _bananaCostForContent(
-  String contentId,
-  int normalCost, {
-  bool fromFoundation = false,
-}) {
-  if (!fromFoundation) return normalCost;
-  final path = activeLearnPathFor(contentId);
-  if (path != null && path.isMiniGameReplayFree(contentId)) return 0;
-  return normalCost;
-}
-
 class MinigamePlayIntroSpec {
   const MinigamePlayIntroSpec({
     required this.kind,
@@ -145,7 +133,7 @@ class MinigamePlayIntroSpec {
     }
   }
 
-  /// Listen Up (easy): same look as Listen Up, 1 banana, path replay free.
+  /// Listen Up (easy): same look as Listen Up, 1 banana every play.
   static MinigamePlayIntroSpec _listenDrill(String poolId) {
     var titleEn = 'Listen Up';
     var titleTh = 'ฝึกฟัง';
@@ -171,7 +159,7 @@ class MinigamePlayIntroSpec {
       titleEn: titleEn,
       titleTh: titleTh,
       questionCount: 6,
-      bananaCost: _bananaCostForContent(poolId, 1, fromFoundation: true),
+      bananaCost: 1,
       estimatedMinutes: estimatedMinutes,
     );
   }
@@ -207,7 +195,7 @@ class MinigamePlayIntroSpec {
       titleEn: titleEn,
       titleTh: titleTh,
       questionCount: 5,
-      bananaCost: _bananaCostForContent(poolId, 1, fromFoundation: true),
+      bananaCost: 1,
       estimatedMinutes: estimatedMinutes,
       estimatedSeconds: estimatedSeconds,
     );
@@ -228,11 +216,7 @@ class MinigamePlayIntroSpec {
       titleEn: topic?.titleEn ?? topicId,
       titleTh: topic?.titleTh ?? topicId,
       questionCount: SayItPools.dealCountFor(topicId),
-      bananaCost: _bananaCostForContent(
-        topicId,
-        SayItTopics.bananaCost,
-        fromFoundation: fromFoundation,
-      ),
+      bananaCost: SayItTopics.bananaCost,
       estimatedMinutes: topic?.estimatedMinutes ?? 3,
       fromFoundation: fromFoundation,
     );
@@ -287,11 +271,7 @@ class MinigamePlayIntroSpec {
       titleEn: titleEn,
       titleTh: titleTh,
       questionCount: EmojiSpeakPools.dealCountFor(poolId),
-      bananaCost: _bananaCostForContent(
-        poolId,
-        EmojiSpeakEconomy.bananaCost,
-        fromFoundation: true,
-      ),
+      bananaCost: EmojiSpeakEconomy.bananaCost,
       estimatedMinutes: estimatedMinutes,
       estimatedSeconds: estimatedSeconds,
     );
@@ -332,11 +312,7 @@ class MinigamePlayIntroSpec {
       titleEn: titleEn,
       titleTh: titleTh,
       questionCount: questionCount > 0 ? questionCount : 3,
-      bananaCost: _bananaCostForContent(
-        poolId,
-        NewWordsPools.bananaCost,
-        fromFoundation: true,
-      ),
+      bananaCost: NewWordsPools.bananaCost,
       estimatedMinutes: estimatedMinutes,
       estimatedSeconds: estimatedSeconds,
     );
@@ -379,11 +355,7 @@ class MinigamePlayIntroSpec {
       titleEn: titleEn,
       titleTh: titleTh,
       questionCount: DescribeItPools.dealCountFor(poolId),
-      bananaCost: _bananaCostForContent(
-        poolId,
-        DescribeItPools.bananaCost,
-        fromFoundation: fromFoundation,
-      ),
+      bananaCost: DescribeItPools.bananaCost,
       estimatedMinutes: estimatedMinutes,
       estimatedSeconds: estimatedSeconds,
       fromFoundation: fromFoundation,

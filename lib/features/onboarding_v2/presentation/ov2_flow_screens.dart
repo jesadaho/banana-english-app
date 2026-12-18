@@ -200,8 +200,52 @@ class _Ov2LandingScreenState extends ConsumerState<Ov2LandingScreen> {
 
 // ─── 05 · Mic permission ────────────────────────────────────────────────────
 
+/// Where the mic step leads: it sits right before the first chat with
+/// Teacher Bee on both paths (placement interview or basics "say hello").
+enum Ov2MicNext { placement, basics }
+
+/// Opens the first chat for [next]. Shared by the path screen (mic already
+/// granted → no mic step) and the mic screen.
+void _openFirstChat(BuildContext context, WidgetRef ref, Ov2MicNext next,
+    {bool replace = false}) {
+  if (next == Ov2MicNext.placement) {
+    replace
+        ? context.pushReplacement(OnboardingV2Routes.placement)
+        : context.push(OnboardingV2Routes.placement);
+    return;
+  }
+  // First speaking before the first lesson: the v1 "say hello" chat with
+  // Teacher Bee (basics learners skip placement). It then goes to the
+  // notification ask (or Ready), like placement.
+  ref.read(pendingIntroReportProvider.notifier).state = null;
+  ref.invalidate(chatRoomProvider(IntroScript.topicId));
+  context.go(
+    '/chat/intro?from=ov2&t=${DateTime.now().millisecondsSinceEpoch}',
+  );
+}
+
+/// Mic step only when access is not granted yet; otherwise straight to chat.
+Future<void> _toMicOrChat(
+  BuildContext context,
+  WidgetRef ref,
+  Ov2MicNext next,
+) async {
+  var granted = false;
+  try {
+    granted = await ref.read(audioRecordingServiceProvider).hasPermission();
+  } catch (_) {}
+  if (!context.mounted) return;
+  if (granted) {
+    _openFirstChat(context, ref, next);
+  } else {
+    context.push('${OnboardingV2Routes.mic}?next=${next.name}');
+  }
+}
+
 class Ov2MicScreen extends ConsumerStatefulWidget {
-  const Ov2MicScreen({super.key});
+  const Ov2MicScreen({super.key, this.next = Ov2MicNext.basics});
+
+  final Ov2MicNext next;
 
   @override
   ConsumerState<Ov2MicScreen> createState() => _Ov2MicScreenState();
@@ -229,21 +273,21 @@ class _Ov2MicScreenState extends ConsumerState<Ov2MicScreen> {
     OnboardingV2Actions.logStep(ref, granted ? 'mic_granted' : 'mic_denied');
     if (!mounted) return;
     setState(() => _busy = false);
-    // Denied is fine: lessons show the existing mic gate later.
-    context.push(OnboardingV2Routes.path);
+    // Denied is fine: the chat shows the existing mic gate.
+    _openFirstChat(context, ref, widget.next, replace: true);
   }
 
   @override
   Widget build(BuildContext context) {
     return Ov2Scaffold(
-      onBack: () => _back(context, OnboardingV2Routes.source),
+      onBack: () => _back(context, OnboardingV2Routes.path),
       scrollBody: false,
       body: const Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Ov2Hero(Ov2Assets.mic),
           Ov2Title(
-            'เปิดไมโครโฟน\nเพื่อฝึกพูด',
+            'เปิดไมค์\nแล้วมาลองคุยกัน',
             subtitle:
                 'Banana English ต้องใช้ไมโครโฟนเพื่อฟังเสียงของคุณ แล้ววิเคราะห์การออกเสียงภาษาอังกฤษ',
             headlineDelay: Ov2Motion.flowHeadlineDelay,
@@ -286,7 +330,7 @@ class _Ov2PathScreenState extends ConsumerState<Ov2PathScreen> {
   @override
   Widget build(BuildContext context) {
     return Ov2Scaffold(
-      onBack: () => _back(context, OnboardingV2Routes.mic),
+      onBack: () => _back(context, OnboardingV2Routes.source),
       scrollBody: false,
       body: const Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -316,7 +360,7 @@ class _Ov2PathScreenState extends ConsumerState<Ov2PathScreen> {
               );
               if (!context.mounted || !accepted) return;
               OnboardingV2Actions.logStep(ref, 'path_placement');
-              context.push(OnboardingV2Routes.placement);
+              await _toMicOrChat(context, ref, Ov2MicNext.placement);
             },
           ),
           const SizedBox(height: 10),
@@ -325,14 +369,7 @@ class _Ov2PathScreenState extends ConsumerState<Ov2PathScreen> {
             label: 'ไม่เป็นไร ฉันต้องการเริ่มจากพื้นฐาน',
             onPressed: () {
               OnboardingV2Actions.logStep(ref, 'path_basics');
-              // First speaking before the first lesson: the v1 "say hello"
-              // chat with Teacher Bee (basics learners skip placement). It
-              // then goes to the notification ask (or Ready), like placement.
-              ref.read(pendingIntroReportProvider.notifier).state = null;
-              ref.invalidate(chatRoomProvider(IntroScript.topicId));
-              context.go(
-                '/chat/intro?from=ov2&t=${DateTime.now().millisecondsSinceEpoch}',
-              );
+              unawaited(_toMicOrChat(context, ref, Ov2MicNext.basics));
             },
           ),
         ],

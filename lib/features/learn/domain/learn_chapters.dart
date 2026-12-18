@@ -101,13 +101,11 @@ abstract final class LearnChapters {
   static int bananaCostForLesson(
     String lessonId, {
     LessonProgress? progress,
-    FoundationPath? path,
     LessonQuote? quote,
   }) {
     if (quote != null) return quote.bananaCost;
     final itemCost = progress?.itemFor(lessonId)?.bananaCost;
     if (itemCost != null) return itemCost;
-    if (path != null && path.isMiniGameReplayFree(lessonId)) return 0;
     return progress?.bananaCost ?? 1;
   }
 

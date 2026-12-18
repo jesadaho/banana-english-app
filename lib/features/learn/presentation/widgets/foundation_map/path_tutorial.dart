@@ -200,8 +200,8 @@ PathTutorialStep _step(
             ? 'Each stage costs ${bananaRules.missionCost} banana'
             : 'เล่น 1 ด่าน ใช้ ${bananaRules.missionCost} กล้วย 🍌',
         body: english
-            ? 'Bananas refill every ${bananaRules.refillHours}h, up to ${bananaRules.maxBalance}. Replaying finished stages is free.'
-            : 'กล้วยเติมเองทุก ${bananaRules.refillHours} ชม. เก็บได้สูงสุด ${bananaRules.maxBalance} ลูก · เล่นด่านที่ผ่านแล้วซ้ำได้ฟรี',
+            ? 'Bananas refill every ${bananaRules.refillHours}h, up to ${bananaRules.maxBalance}. Replaying a finished stage costs a banana too.'
+            : 'กล้วยเติมเองทุก ${bananaRules.refillHours} ชม. เก็บได้สูงสุด ${bananaRules.maxBalance} ลูก · เล่นด่านที่ผ่านแล้วซ้ำก็ใช้กล้วย',
         hint: PathTutorialStepId.banana.name,
         cardBelow: true,
         showNext: true,

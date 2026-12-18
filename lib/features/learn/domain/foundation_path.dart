@@ -331,7 +331,7 @@ class FoundationPathProgress {
   final Set<String> skippedNodeIds;
   final Set<String> placementUnlockedNodeIds;
 
-  /// Nodes finished today in the learner timezone — path replay is free.
+  /// Kept for older payloads. Replay now costs the same bananas as the first play.
   final Set<String> replayFreeNodeIds;
   final String? currentNodeId;
   final int completedCount;
@@ -538,13 +538,6 @@ class FoundationPath {
   bool isContentCompleted(String contentId) {
     final node = nodeByContentId(contentId);
     return node != null && progress.doneNodeIds.contains(node.id);
-  }
-
-  /// True when this mini-game node was finished today (not merely skipped).
-  /// Used to waive banana charge on same-day path replay in the UI.
-  bool isMiniGameReplayFree(String contentId) {
-    final node = nodeByContentId(contentId);
-    return node != null && progress.replayFreeNodeIds.contains(node.id);
   }
 
   FoundationPathNode? nodeById(String id) {

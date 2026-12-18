@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
-import '../../home/presentation/widgets/banana_seed_bottom_sheet.dart';
 import '../../home/presentation/widgets/banana_ticket_bottom_sheet.dart';
 
 void openMainTabBananaSheet(BuildContext context) {
@@ -8,5 +8,5 @@ void openMainTabBananaSheet(BuildContext context) {
 }
 
 void openMainTabSeedSheet(BuildContext context) {
-  showBananaSeedBottomSheet(context);
+  GoRouter.of(context).push('/gem-shop');
 }

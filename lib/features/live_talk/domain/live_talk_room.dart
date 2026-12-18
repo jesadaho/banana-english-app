@@ -66,6 +66,7 @@ class LiveTalkPerson {
     this.subscriptionTier = SubscriptionTier.free,
     this.role = 'listener',
     this.hostLevel = LiveTalkHostLevel.none,
+    this.listenBy,
   });
 
   final String userId;
@@ -81,6 +82,9 @@ class LiveTalkPerson {
   /// Host level badge (Trainee / Host / Official), separate from [role].
   final LiveTalkHostLevel hostLevel;
 
+  /// When a quiet speaker seat moves to listen. Null until the last 30 seconds.
+  final DateTime? listenBy;
+
   bool get isCohost => role == 'cohost';
 
   factory LiveTalkPerson.fromJson(Map<String, dynamic> json) => LiveTalkPerson(
@@ -95,6 +99,7 @@ class LiveTalkPerson {
         role: json['role'] as String? ??
             ((json['isHost'] as bool? ?? false) ? 'host' : 'listener'),
         hostLevel: LiveTalkHostLevel.parse(json['hostLevel']),
+        listenBy: DateTime.tryParse(json['listenBy'] as String? ?? ''),
       );
 
   String get initial {
@@ -116,6 +121,7 @@ class LiveTalkRoom {
     required this.listenerCap,
     required this.listenerCount,
     required this.host,
+    this.waitingUntil,
     this.speakers = const [],
     this.listeners = const [],
   });
@@ -130,6 +136,7 @@ class LiveTalkRoom {
   final int listenerCap;
   final int listenerCount;
   final LiveTalkPerson host;
+  final DateTime? waitingUntil;
   final List<LiveTalkPerson> speakers;
   final List<LiveTalkPerson> listeners;
 
@@ -138,6 +145,8 @@ class LiveTalkRoom {
   bool get isListenerFull => listenerCount >= listenerCap;
 
   bool get isLive => status == 'live';
+
+  bool get isWaiting => isLive && waitingUntil != null;
 
   LiveTalkRoom withoutUser(String userId) {
     if (userId.isEmpty) return this;
@@ -149,6 +158,7 @@ class LiveTalkRoom {
       description: description,
       minSpeakLevel: minSpeakLevel,
       status: status,
+      waitingUntil: waitingUntil,
       speakerCap: speakerCap,
       speakerCount: speakers.length,
       listenerCap: listenerCap,
@@ -175,6 +185,7 @@ class LiveTalkRoom {
       description: json['description'] as String? ?? '',
       minSpeakLevel: json['minSpeakLevel'] as String? ?? 'a1',
       status: json['status'] as String? ?? 'live',
+      waitingUntil: DateTime.tryParse(json['waitingUntil'] as String? ?? ''),
       speakerCap: (json['speakerCap'] as num?)?.toInt() ?? 8,
       speakerCount: (json['speakerCount'] as num?)?.toInt() ?? 0,
       listenerCap: (json['listenerCap'] as num?)?.toInt() ?? 50,
@@ -196,12 +207,16 @@ class LiveTalkJoinResult {
     required this.role,
     required this.livekitUrl,
     required this.token,
+    this.officialSpeakTrialUsed = false,
   });
 
   final LiveTalkRoom room;
   final String role;
   final String livekitUrl;
   final String token;
+
+  /// The one free Official speak is spent, including this join.
+  final bool officialSpeakTrialUsed;
 
   factory LiveTalkJoinResult.fromJson(Map<String, dynamic> json) =>
       LiveTalkJoinResult(
@@ -211,6 +226,7 @@ class LiveTalkJoinResult {
         role: json['role'] as String? ?? 'listener',
         livekitUrl: json['livekitUrl'] as String? ?? '',
         token: json['token'] as String? ?? '',
+        officialSpeakTrialUsed: json['officialSpeakTrialUsed'] == true,
       );
 }
 

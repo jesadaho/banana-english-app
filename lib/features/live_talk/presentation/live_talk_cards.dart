@@ -71,7 +71,10 @@ class LiveTalkMiniCard extends StatelessWidget {
                     children: [
                       Row(
                         children: [
-                          const LiveSoundWave(color: Colors.white, height: 12),
+                          if (room.isWaiting)
+                            const Icon(Icons.schedule, color: Colors.white, size: 15)
+                          else
+                            const LiveSoundWave(color: Colors.white, height: 12),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
@@ -235,7 +238,9 @@ class LiveTalkLargeCard extends StatelessWidget {
                                   color: Colors.white, height: 10),
                               const SizedBox(width: 5),
                               Text(
-                                'LIVE',
+                                room.isWaiting
+                                    ? (ContentLocaleResolver.isEnglish(locale) ? 'WAITING' : 'เปิดให้เข้ารอ')
+                                    : 'LIVE',
                                 style: AppTheme.latin(
                                   color: Colors.white,
                                   fontSize: 9,

@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 
 import '../../features/membership/domain/presale_config.dart';
 import '../../features/membership/domain/pro_launch_offer_config.dart';
+import '../../features/membership/domain/yearly_offer_deadline.dart';
+import '../../features/year_recap/year_recap_deadline.dart';
 import '../constants/app_constants.dart';
 
 /// Firebase Remote Config keys for product feature toggles.
@@ -21,8 +23,14 @@ import '../constants/app_constants.dart';
 /// - [keyProMaxPresale] JSON — Early Bird stages, see [PresaleConfig] (default off)
 /// - [keyProLaunchOffer] JSON — Banana Pro Launch Offer UI prices, see
 ///   [ProLaunchOfferConfig] (default ฿299 / was ฿1,440)
+/// - [keyYearlyOfferEndsAt] string — ISO-8601 instant when the yearly price
+///   countdown disappears. Empty hides it. Default 1 Jan 2027 00:00 Thailand.
+/// - [keyYearRecapHidesAt] string — ISO-8601 instant when Year in Review 2026
+///   leaves Path and Me. Empty hides it. Default 1 Feb 2027 00:00 Thailand.
 /// - [keySubscriptionSaleEnabled] bool — normal Pro / Pro Max sale (default false)
 /// - [keyLiveTalkEnabled] bool — Conversation Live Talk (default false, fail-closed)
+/// - [keyLiveTalkOfficialSpeakTrials] number — free speaks in someone else's
+///   Official Host room. `0` turns the trial off. Default `1`.
 /// - [keyClipsEnabled] bool — Clips tab (default false, fail-closed; staging always on)
 /// - [keyClipsLockEnabled] bool — Clips practice lock: 3 free clips, then 🍌2 per clip (default false; the API reads the same key)
 /// - [keyGamesGridColumns] number — Games tab grid: 2 or 3 columns (default 3)
@@ -38,6 +46,8 @@ import '../constants/app_constants.dart';
 abstract final class FeatureFlagsRemoteConfigKeys {
   static const keyProMaxPresale = 'pro_max_presale';
   static const keyProLaunchOffer = 'pro_launch_offer';
+  static const keyYearlyOfferEndsAt = 'yearly_offer_ends_at';
+  static const keyYearRecapHidesAt = 'year_recap_hides_at';
   static const keySubscriptionSaleEnabled = 'subscription_sale_enabled';
   static const keyIapEnabled = 'iap_enabled';
   static const keyLineOpenChatEnabled = 'line_open_chat_enabled';
@@ -47,6 +57,8 @@ abstract final class FeatureFlagsRemoteConfigKeys {
   static const keyReferralEnabled = 'referral_enabled';
   static const keyOnboardingVersion = 'onboarding_version';
   static const keyLiveTalkEnabled = 'live_talk_enabled';
+  static const keyLiveTalkOfficialSpeakTrials =
+      'live_talk_official_speak_trials';
   static const keyGamesGridColumns = 'games_grid_columns';
   static const keyClipsEnabled = 'clips_enabled';
   static const keyClipsLockEnabled = 'clips_lock_enabled';
@@ -67,8 +79,11 @@ class FeatureFlags {
     this.onboardingVersion = 'v2',
     this.presale = PresaleConfig.disabled,
     this.proLaunchOffer = ProLaunchOfferConfig.defaults,
+    this.yearlyOfferEndsAt = yearlyOfferEndsAtDefaultIso,
+    this.yearRecapHidesAt = yearRecapHidesAtDefaultIso,
     this.subscriptionSaleEnabled = false,
     this.liveTalkEnabled = false,
+    this.officialSpeakTrials = 1,
     this.gamesGridColumns = 3,
     this.clipsEnabled = false,
     this.clipsLockEnabled = false,
@@ -122,6 +137,12 @@ class FeatureFlags {
   /// Banana Pro Launch Offer UI prices (`priceThb` / `wasPriceThb`).
   final ProLaunchOfferConfig proLaunchOffer;
 
+  /// ISO-8601 instant when the yearly-price countdown disappears. Empty hides it.
+  final String yearlyOfferEndsAt;
+
+  /// ISO-8601 instant when Year in Review 2026 leaves Path and Me. Empty hides it.
+  final String yearRecapHidesAt;
+
   /// Normal Pro / Pro Max sale. Independent from [iapEnabled] (banana shop).
   final bool subscriptionSaleEnabled;
 
@@ -131,6 +152,15 @@ class FeatureFlags {
 
   /// Conversation Live Talk rooms. Fail-closed: hidden unless RC is true.
   final bool liveTalkEnabled;
+
+  /// Free Official-Host speaks for a free user. `0` means Pro only.
+  final int officialSpeakTrials;
+
+  /// Negative or huge values fall back to one trial. `0` is intentional.
+  static int parseOfficialSpeakTrials(int raw) {
+    if (raw < 0 || raw > 20) return 1;
+    return raw;
+  }
 
   /// Shows invite-friends entry points (cards, invite page links).
   final bool referralEnabled;
@@ -217,8 +247,13 @@ class FeatureFlagsRemoteConfig {
       FeatureFlagsRemoteConfigKeys.keyProMaxPresale: PresaleConfig.defaultJson,
       FeatureFlagsRemoteConfigKeys.keyProLaunchOffer:
           ProLaunchOfferConfig.defaultJson,
+      FeatureFlagsRemoteConfigKeys.keyYearlyOfferEndsAt:
+          yearlyOfferEndsAtDefaultIso,
+      FeatureFlagsRemoteConfigKeys.keyYearRecapHidesAt:
+          yearRecapHidesAtDefaultIso,
       FeatureFlagsRemoteConfigKeys.keySubscriptionSaleEnabled: false,
       FeatureFlagsRemoteConfigKeys.keyLiveTalkEnabled: false,
+      FeatureFlagsRemoteConfigKeys.keyLiveTalkOfficialSpeakTrials: 1,
       FeatureFlagsRemoteConfigKeys.keyGamesGridColumns: 3,
       FeatureFlagsRemoteConfigKeys.keyClipsEnabled: false,
       FeatureFlagsRemoteConfigKeys.keyClipsLockEnabled: false,
@@ -265,10 +300,19 @@ class FeatureFlagsRemoteConfig {
           FeatureFlagsRemoteConfigKeys.keyProLaunchOffer,
         ),
       ),
+      yearlyOfferEndsAt: remoteConfig
+          .getString(FeatureFlagsRemoteConfigKeys.keyYearlyOfferEndsAt),
+      yearRecapHidesAt: remoteConfig
+          .getString(FeatureFlagsRemoteConfigKeys.keyYearRecapHidesAt),
       subscriptionSaleEnabled: remoteConfig
           .getBool(FeatureFlagsRemoteConfigKeys.keySubscriptionSaleEnabled),
       liveTalkEnabled:
           remoteConfig.getBool(FeatureFlagsRemoteConfigKeys.keyLiveTalkEnabled),
+      officialSpeakTrials: FeatureFlags.parseOfficialSpeakTrials(
+        remoteConfig.getInt(
+          FeatureFlagsRemoteConfigKeys.keyLiveTalkOfficialSpeakTrials,
+        ),
+      ),
       gamesGridColumns: FeatureFlags.parseGamesGridColumns(
         remoteConfig.getInt(FeatureFlagsRemoteConfigKeys.keyGamesGridColumns),
       ),

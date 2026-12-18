@@ -935,6 +935,7 @@ class _ClipGroupedListPage extends StatelessWidget {
   final void Function(ClipCard clip, int index) onOpen;
 
   static const _catOrder = [
+    'once_upon_a_day',
     'toeic',
     'ielts',
     'listening',
@@ -952,6 +953,7 @@ class _ClipGroupedListPage extends StatelessWidget {
       if (s.id == categoryId) return english ? s.titleEn : s.titleTh;
     }
     return switch (categoryId) {
+      'once_upon_a_day' => 'Once Upon a Day',
       'toeic' => 'TOEIC Listening Practice',
       'ielts' => 'IELTS Listening',
       'listening' => english ? 'Listening practice' : 'ฝึกฟัง',

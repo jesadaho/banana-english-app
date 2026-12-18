@@ -19,12 +19,33 @@ const els = {
   btnGoogle: document.getElementById('btn-google'),
   btnSignout: document.getElementById('btn-signout'),
   btnRefresh: document.getElementById('btn-refresh'),
+  btnMenu: document.getElementById('btn-menu'),
+  sidebarBackdrop: document.getElementById('sidebar-backdrop'),
+  topbarPageTitle: document.getElementById('topbar-page-title'),
   fromDate: document.getElementById('from-date'),
   toDate: document.getElementById('to-date'),
   page: document.getElementById('page'),
   status: document.getElementById('status-bar'),
   nav: document.getElementById('nav'),
 };
+
+function setNavOpen(open) {
+  els.appView?.classList.toggle('nav-open', open);
+  if (els.sidebarBackdrop) els.sidebarBackdrop.hidden = !open;
+  if (els.btnMenu) els.btnMenu.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+
+function setActivePage(page) {
+  state.page = page;
+  els.nav?.querySelectorAll('.nav-btn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.page === page);
+  });
+  const active = els.nav?.querySelector(`.nav-btn.active`);
+  if (els.topbarPageTitle) {
+    els.topbarPageTitle.textContent = active?.textContent?.trim() || page;
+  }
+  setNavOpen(false);
+}
 
 const FILTER_KEY = 'banana_admin_filters_v1';
 
@@ -104,14 +125,15 @@ const state = {
   userInfoQuery: '',
   userInfoUserId: '',
   ttsSource: localStorage.getItem('banana_admin_tts_source') || 'all',
+  ttsClipStatus: localStorage.getItem('banana_admin_tts_clip_status') || 'all',
   ttsWindow: localStorage.getItem('banana_admin_tts_window') || 'range',
   ttsSince: '',
   ttsUntil: '',
   presaleStatus: 'all',
   presaleQuery: '',
   presalePage: 1,
-  /** Invite admin tab: Invite V2 is the default; banana_v1 is legacy. */
-  inviteProgram: localStorage.getItem('banana_admin_invite_program') || 'invite_v2',
+  /** Invite admin tab: Invite V3 is the default; invite_v2 / banana_v1 are older cohorts. */
+  inviteProgram: localStorage.getItem('banana_admin_invite_program') || 'invite_v3',
 };
 
 const TTS_WINDOW_HOURS = { '1h': 1, '6h': 6, '24h': 24 };
@@ -174,13 +196,18 @@ document.querySelectorAll('.presets .chip').forEach((chip) => {
   });
 });
 
+els.btnMenu?.addEventListener('click', () => {
+  setNavOpen(!els.appView.classList.contains('nav-open'));
+});
+els.sidebarBackdrop?.addEventListener('click', () => setNavOpen(false));
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') setNavOpen(false);
+});
+
 els.nav.addEventListener('click', (e) => {
   const btn = e.target.closest('[data-page]');
   if (!btn) return;
-  state.page = btn.dataset.page;
-  els.nav.querySelectorAll('.nav-btn').forEach((b) => {
-    b.classList.toggle('active', b.dataset.page === state.page);
-  });
+  setActivePage(btn.dataset.page);
   loadPage();
 });
 
@@ -188,10 +215,7 @@ els.page.addEventListener('click', (e) => {
   const goto = e.target.closest('[data-goto-page]');
   if (goto) {
     e.preventDefault();
-    state.page = goto.dataset.gotoPage;
-    els.nav.querySelectorAll('.nav-btn').forEach((b) => {
-      b.classList.toggle('active', b.dataset.page === state.page);
-    });
+    setActivePage(goto.dataset.gotoPage);
     loadPage();
     return;
   }
@@ -206,6 +230,13 @@ els.page.addEventListener('click', (e) => {
   if (ttsFilter) {
     state.ttsSource = ttsFilter.dataset.ttsSource;
     localStorage.setItem('banana_admin_tts_source', state.ttsSource);
+    loadPage();
+    return;
+  }
+  const ttsClipStatus = e.target.closest('[data-tts-clip-status]');
+  if (ttsClipStatus) {
+    state.ttsClipStatus = ttsClipStatus.dataset.ttsClipStatus;
+    localStorage.setItem('banana_admin_tts_clip_status', state.ttsClipStatus);
     loadPage();
     return;
   }
@@ -596,20 +627,14 @@ async function apiUpload(path, file) {
 }
 
 function openUserInfo(userId) {
-  state.page = 'userinfo';
   state.userInfoUserId = userId || '';
-  els.nav.querySelectorAll('.nav-btn').forEach((b) => {
-    b.classList.toggle('active', b.dataset.page === 'userinfo');
-  });
+  setActivePage('userinfo');
   loadPage();
 }
 
 function openLedger(userId) {
-  state.page = 'ledger';
   state.ledgerUserId = userId;
-  els.nav.querySelectorAll('.nav-btn').forEach((b) => {
-    b.classList.toggle('active', b.dataset.page === 'ledger');
-  });
+  setActivePage('ledger');
   loadPage();
 }
 
@@ -1111,6 +1136,7 @@ async function loadPage() {
     else if (state.page === 'retention') body = await renderRetention();
     else if (state.page === 'content') body = await renderContent();
     else if (state.page === 'economy') body = await renderEconomy();
+    else if (state.page === 'gemshop') body = await renderGemShop();
     else if (state.page === 'invite') body = await renderInvite();
     else if (state.page === 'users') body = await renderUsers();
     else if (state.page === 'userinfo') body = await renderUserInfo();
@@ -1123,6 +1149,7 @@ async function loadPage() {
     else if (state.page === 'videos') body = await renderVideos();
     else if (state.page === 'ledger') body = await renderLedger();
     else if (state.page === 'tts') body = await renderLiveTts();
+    else if (state.page === 'cost' || state.page === 'accounting') body = await renderCost();
     else if (state.page === 'errors') body = await renderErrors();
     else if (state.page === 'ab') body = await renderAbTests();
     else if (state.page === 'cohorts') body = await renderCohorts();
@@ -1270,9 +1297,76 @@ async function exportLiveTtsCsv(button) {
   }
 }
 
+function liveTtsClipPanel(clips) {
+  if (!clips) {
+    return `<section class="panel"><h2>ไฟล์ที่สร้าง</h2><p class="empty">ยังโหลดรายการไฟล์ไม่ได้</p></section>`;
+  }
+  const counts = clips.counts || {};
+  const chips = [
+    ['all', 'ทั้งหมด', clips.total],
+    ['ready', 'พร้อมใช้', counts.ready],
+    ['pending', 'กำลังสร้าง', counts.pending],
+    ['failed', 'ไม่สำเร็จ', counts.failed],
+  ]
+    .map(
+      ([id, label, count]) =>
+        `<button type="button" class="chip ${state.ttsClipStatus === id ? 'active' : ''}" data-tts-clip-status="${id}">${label} ${fmt(count)}</button>`,
+    )
+    .join('');
+  const rows = clips.clips || [];
+  const body = rows.length
+    ? `<div class="table-scroll"><table class="data">
+        <thead><tr>
+          <th>สถานะ</th>
+          <th>เสียง</th>
+          <th>ประโยค</th>
+          <th>สร้างเมื่อ</th>
+          <th>อัปเดต</th>
+          <th></th>
+        </tr></thead>
+        <tbody>${rows
+          .map((row) => {
+            const file = row.audioUrl
+              ? `<a href="${escapeHtml(row.audioUrl)}" target="_blank" rel="noopener">เปิด</a>`
+              : '';
+            const reason = row.error
+              ? `<div class="muted">${escapeHtml(row.error)}</div>`
+              : '';
+            return `<tr>
+              <td>${escapeHtml(row.status)}</td>
+              <td title="${escapeHtml(row.prompt || '')}">${escapeHtml(row.voice)}</td>
+              <td class="tts-text">${escapeHtml(row.text)}${reason}</td>
+              <td class="cell-id">${escapeHtml(fmtWhen(row.createdAt))}</td>
+              <td class="cell-id">${escapeHtml(fmtWhen(row.updatedAt))}</td>
+              <td>${file}</td>
+            </tr>`;
+          })
+          .join('')}</tbody>
+      </table></div>`
+    : '<p class="empty">ยังไม่มีไฟล์ที่สร้างในช่วงนี้</p>';
+  return `
+    <section class="panel">
+      <div class="panel-head">
+        <h2>ไฟล์ที่สร้าง</h2>
+        <div class="seg">${chips}</div>
+      </div>
+      <p class="chart-note dim">คลิปที่เซิร์ฟเวอร์สร้างหลังหา bank ไม่เจอ เทิร์นไม่รอไฟล์ แถว pending ที่ค้างเกิน 2 นาทีจะถูกลบแล้วสร้างใหม่ แสดงไม่เกิน 200 แถวล่าสุด</p>
+      ${body}
+    </section>
+  `;
+}
+
 async function renderLiveTts() {
   const { search, label: windowLabel } = liveTtsSearch();
-  const data = await apiSend('/admin/tts-live-lines', { search });
+  const clipSearch = { ...search };
+  delete clipSearch.source;
+  if (state.ttsClipStatus && state.ttsClipStatus !== 'all') {
+    clipSearch.status = state.ttsClipStatus;
+  }
+  const [data, clips] = await Promise.all([
+    apiSend('/admin/tts-live-lines', { search }),
+    apiSend('/admin/tts-clips', { search: clipSearch }).catch(() => null),
+  ]);
   const sources = data.sources || [];
   const chips = [['all', 'All', data.totalLines, data.totalHits]]
     .concat(sources.map((row) => [row.source, row.source, row.lines, row.hits]))
@@ -1321,6 +1415,7 @@ async function renderLiveTts() {
       </div>
       ${body}
     </section>
+    ${liveTtsClipPanel(clips)}
   `;
 }
 
@@ -1548,6 +1643,147 @@ function errorsOverviewHtml(data) {
 }
 
 /** Admin → Errors: what breaks for users, from GA error events. */
+function fmtUsd(n, currency = 'USD') {
+  if (n == null || Number.isNaN(Number(n))) return '—';
+  const value = Number(n);
+  const digits = Math.abs(value) > 0 && Math.abs(value) < 0.01 ? 4 : 2;
+  try {
+    return new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: currency || 'USD',
+      minimumFractionDigits: 2,
+      maximumFractionDigits: digits,
+    }).format(value);
+  } catch {
+    return `${value.toFixed(digits)} ${currency || ''}`.trim();
+  }
+}
+
+function costSetupHtml(data) {
+  const reason = data?.reason || data?.message || 'billing export is not set';
+  return `<section class="panel"><h2>Accounting</h2>
+    <p>ยังไม่ได้ต่อ Cloud Billing export</p>
+    <p class="dim">เปิด Billing → Billing export → BigQuery (standard usage cost) แล้วตั้ง <code>BILLING_BQ_TABLE</code> เป็น <code>project.dataset.gcp_billing_export_v1_...</code> บัญชีที่ใช้เรียกต้องมี bigquery.jobUser บนโปรเจกต์ และ bigquery.dataViewer บน dataset</p>
+    <p class="dim">${escapeHtml(String(reason))}</p>
+  </section>`;
+}
+
+function baht(value) {
+  return new Intl.NumberFormat('th-TH', {
+    style: 'currency',
+    currency: 'THB',
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  }).format(value || 0);
+}
+
+async function renderMonthlyCosts() {
+  let data;
+  try {
+    data = await apiGet('/admin/metrics/monthly-costs');
+  } catch (err) {
+    return `<section class="panel"><h2>รายจ่ายรายเดือน</h2><p class="empty">${escapeHtml(err.message || 'โหลดสรุปไม่สำเร็จ')}</p></section>`;
+  }
+  const rows = data.months || [];
+  const tokenCurrency = data.tokenCurrency || 'USD';
+  const tokenComplete = rows.length > 0 && rows.every((row) => row.tokenUsd != null);
+  const profitComplete = rows.length > 0 && rows.every((row) => row.netThb != null);
+  const total = rows.reduce(
+    (sum, row) => ({
+      revenueThb: sum.revenueThb + (Number(row.revenueThb) || 0),
+      storeFeeThb: sum.storeFeeThb + (Number(row.storeFeeThb) || 0),
+      railwayUsd: sum.railwayUsd + (Number(row.railwayUsd) || 0),
+      railwayThb: sum.railwayThb + (Number(row.railwayThb) || 0),
+      devAiUsd: sum.devAiUsd + (Number(row.devAiUsd) || 0),
+      devAiThb: sum.devAiThb + (Number(row.devAiThb) || 0),
+      sessions: sum.sessions + (Number(row.sessions) || 0),
+      liveTalkThb: sum.liveTalkThb + (Number(row.liveTalkThb) || 0),
+      tokenUsd: sum.tokenUsd + (Number(row.tokenUsd) || 0),
+      netThb: sum.netThb + (Number(row.netThb) || 0),
+    }),
+    { revenueThb: 0, storeFeeThb: 0, railwayUsd: 0, railwayThb: 0, devAiUsd: 0, devAiThb: 0, sessions: 0, liveTalkThb: 0, tokenUsd: 0, netThb: 0 },
+  );
+  const body = rows.map((row) => [
+    escapeHtml(row.label || row.month),
+    baht(row.revenueThb),
+    row.storeFeeThb == null ? '—' : baht(row.storeFeeThb),
+    row.railwayThb == null ? fmtUsd(row.railwayUsd, 'USD') : baht(row.railwayThb),
+    row.devAiThb == null ? (row.devAiUsd == null ? '—' : fmtUsd(row.devAiUsd, 'USD')) : baht(row.devAiThb),
+    `${fmt(row.sessions)} ครั้ง`,
+    baht(row.liveTalkThb),
+    row.tokenUsd == null ? '—' : fmtUsd(row.tokenUsd, tokenCurrency),
+    row.netThb == null ? '—' : baht(row.netThb),
+  ]);
+  if (rows.length) {
+    body.push([
+      '<strong>รวม</strong>',
+      `<strong>${baht(total.revenueThb)}</strong>`,
+      `<strong>${rows.every((row) => row.storeFeeThb != null) ? baht(total.storeFeeThb) : '—'}</strong>`,
+      `<strong>${rows.every((row) => row.railwayThb != null) ? baht(total.railwayThb) : fmtUsd(total.railwayUsd, 'USD')}</strong>`,
+      `<strong>${rows.every((row) => row.devAiThb != null) ? baht(total.devAiThb) : (rows.every((row) => row.devAiUsd != null) ? fmtUsd(total.devAiUsd, 'USD') : '—')}</strong>`,
+      `<strong>${fmt(total.sessions)} ครั้ง</strong>`,
+      `<strong>${baht(total.liveTalkThb)}</strong>`,
+      `<strong>${tokenComplete ? fmtUsd(total.tokenUsd, tokenCurrency) : '—'}</strong>`,
+      `<strong>${profitComplete ? baht(total.netThb) : '—'}</strong>`,
+    ]);
+  }
+  const usdThb = Number(data.usdThb);
+  const converted = Number.isFinite(usdThb) && usdThb > 0 && rows.every((row) => row.railwayThb != null);
+  const fxNote = converted
+    ? `Railway เดือนละ ${fmtUsd(data.railwayUsdPerMonth, 'USD')} และค่า AI ของ dev ประมาณเดือนละ ${fmtUsd(data.devAiUsdPerMonth ?? 70, 'USD')} คูณ ${usdThb.toFixed(2)} บาทต่อดอลลาร์${data.usdThbSource === 'fallback' ? ' (เรทสำรอง)' : ''} แล้วหักในกำไรสุทธิ${data.tokenCurrency && data.tokenCurrency !== 'THB' ? ` · ค่า token ที่เป็น ${escapeHtml(data.tokenCurrency)} ใช้เรทเดียวกัน` : ''}`
+    : `Railway เดือนละ ${fmtUsd(data.railwayUsdPerMonth, 'USD')} และค่า AI ของ dev ประมาณเดือนละ ${fmtUsd(data.devAiUsdPerMonth ?? 70, 'USD')} ยังเป็นดอลลาร์ จึงไม่ถูกหักในกำไรสุทธิ`;
+  const profitNote = converted
+    ? 'กำไรสุทธิ = รายรับ − ค่าสโตร์ − Railway − AI dev − ค่า Live Talk − ค่า token'
+    : 'กำไรสุทธิ = รายรับ − ค่าสโตร์ − ค่า Live Talk − ค่า token';
+  return `<section class="panel"><h2>บัญชีรายเดือน</h2>
+    <p class="dim">รายรับเป็นราคาป้าย รวมสมาชิก แพ็กกล้วย และพรีเซลที่จ่ายแล้ว · ค่าสโตร์ ${Math.round((data.storeFeeRate ?? 0.15) * 100)}% ของราคาป้ายที่ขายผ่าน App Store และ Play พรีเซลไม่ผ่านสโตร์ · ${fxNote} · Live Talk ครั้งละ ${baht(data.liveTalkThbPerSession)} นับห้องที่เริ่ม Live แล้ว · ค่า token คือบิล Gemini ของแอปหลังหักเครดิต · ${profitNote} เดือนตามเวลาไทย Groq ไม่อยู่ในบิลนี้${data.tokenNote ? ` · บิล token ยังโหลดไม่ได้ (${escapeHtml(data.tokenNote)})` : ''}</p>
+    <div class="table-wrap">${table(
+      ['เดือน', 'รายรับ', 'ค่าสโตร์', 'Railway', 'AI Dev', 'Live Talk', 'ค่า Live Talk', 'ค่า Token', 'กำไรสุทธิ'],
+      body,
+    )}</div>
+  </section>`;
+}
+
+async function renderCost() {
+  const monthly = await renderMonthlyCosts();
+  let data;
+  try {
+    data = await apiGet('/admin/metrics/llm-cost');
+  } catch (err) {
+    return `${monthly}<section class="panel"><h2>Accounting</h2><p class="empty">${escapeHtml(err.message || 'Billing query failed')}</p>
+      <p class="dim">ถ้าเป็น billing_no_access ให้สิทธิ์บัญชีอ่านตาราง export ถ้าเป็น billing_query_failed ตรวจชื่อตารางกับ BILLING_BQ_LOCATION (ค่าเริ่มต้น US)</p></section>`;
+  }
+  if (!data?.configured) return monthly + costSetupHtml(data);
+  const currency = data.currency || 'USD';
+  const money = (n) => fmtUsd(n, currency);
+  const days = data.daily || [];
+  return `${monthly}
+    <p class="chart-note dim">บิลจริงจาก Cloud Billing เฉพาะ Gemini กับ Generative Language API วันเป็น UTC ตัวเลขอาจช้าประมาณหนึ่งวัน เครดิตในบิลเป็นจำนวนติดลบ Groq ไม่อยู่ในบิลนี้</p>
+    <div class="kpi-row">
+      ${kpiCard('Net', money(data.netCost), false, 'หลังหักเครดิต')}
+      ${kpiCard('Gross', money(data.grossCost), false, 'ก่อนเครดิต')}
+      ${kpiCard('Credits', money(data.credit), false)}
+      ${kpiCard('SKUs', fmt((data.skus || []).length), false)}
+    </div>
+    <section class="panel">
+      <h2>ต่อวัน (${escapeHtml(currency)} cents)</h2>
+      <div class="chart-wrap">${sparkline(days.map((d) => ({ day: d.day, value: Math.round((d.netCost || 0) * 100) })))}</div>
+    </section>
+    <section class="panel">
+      <h2>ตาม SKU</h2>
+      <div class="table-wrap">${table(
+        ['Service', 'SKU', 'Usage', 'Net'],
+        (data.skus || []).map((row) => [
+          escapeHtml(row.service || ''),
+          escapeHtml(row.sku || ''),
+          `${fmt(row.usageAmount, { maximumFractionDigits: 0 })} ${escapeHtml(row.usageUnit || '')}`.trim(),
+          money(row.netCost),
+        ]),
+      )}</div>
+    </section>
+  `;
+}
+
 async function renderErrors() {
   let data;
   try {
@@ -1822,6 +2058,24 @@ async function renderAcquisition() {
     hideUnknown,
   );
 
+  const detailBars = (data.details || []).map((d) => ({
+    label: DETAIL_LABELS[d.detail] || d.detail,
+    count: d.count,
+  }));
+  const detailTotal = detailBars.reduce((sum, s) => sum + s.count, 0);
+  const sourceDetailRows = (data.sourceDetail || [])
+    .map((row) => {
+      const parts = Object.entries(row.details || {})
+        .sort((a, b) => b[1] - a[1])
+        .map(
+          ([k, n]) =>
+            `${escapeHtml(DETAIL_LABELS[k] || k)} ${fmt(n)}`,
+        )
+        .join(' · ');
+      return `<tr><td>${escapeHtml(SOURCE_LABELS[row.source] || row.source)}</td><td>${fmt(row.total)}</td><td>${parts || '—'}</td></tr>`;
+    })
+    .join('');
+
   const avatarBars = (data.avatars || []).map((a) => ({
     label: avatarLabel(a.avatar),
     count: a.count,
@@ -1869,6 +2123,25 @@ async function renderAcquisition() {
         <h2>Self-reported level</h2>
         ${levelNote}
         ${barChart(levelBars)}
+      </section>
+    </div>
+    <div class="grid-2">
+      <section class="panel">
+        <h2>Social detail</h2>
+        <p class="chart-note dim">Follow-up for Facebook / TikTok / Instagram / Threads · รวม <strong>${fmt(detailTotal)}</strong></p>
+        ${
+          detailBars.length
+            ? barChart(detailBars)
+            : '<p class="empty">No social detail yet</p>'
+        }
+      </section>
+      <section class="panel">
+        <h2>Source × detail</h2>
+        ${
+          sourceDetailRows
+            ? `<div class="table-wrap"><table class="data"><thead><tr><th>Source</th><th>Total</th><th>Breakdown</th></tr></thead><tbody>${sourceDetailRows}</tbody></table></div>`
+            : '<p class="empty">No social detail yet</p>'
+        }
       </section>
     </div>
     <div class="grid-2">
@@ -2061,6 +2334,11 @@ async function renderPlacement() {
       ${kpiCard('Started only', fmt(t.startedOnly), null, 'เริ่มแล้วยังไม่มีผล')}
       ${kpiCard('No band', fmt(t.inconclusive), null, 'มีผลแต่ไม่มี publicResult')}
     </div>
+    <section class="panel">
+      <h2>Channel × level</h2>
+      <p class="chart-note dim">คนที่ทำ Level Test จบในช่วงนี้ แยกตามช่องทางที่ตอบตอนสมัคร Instagram กับ Threads แยกกัน คนที่ไม่ได้ตอบช่องทางอยู่แถว (none)</p>
+      ${placementSourceTable(data.sourceByBand)}
+    </section>
     <div class="grid-2">
       <section class="panel">
         <h2>Public band</h2>
@@ -2104,6 +2382,31 @@ async function renderPlacement() {
       )}
     </section>
   `;
+}
+
+function placementSourceTable(mix) {
+  const rows = mix?.rows || [];
+  const cols = mix?.bands || [];
+  if (!rows.length || !cols.length) return '<p class="empty">No completed tests in this range</p>';
+  const body = rows
+    .map((row) => {
+      const cells = cols
+        .map((band) => `<td>${fmt(row.bands?.[band] ?? 0)}</td>`)
+        .join('');
+      const label = SOURCE_LABELS[row.source] || row.source;
+      return `<tr><td><strong>${escapeHtml(label)}</strong></td>${cells}<td><strong>${fmt(row.total)}</strong></td></tr>`;
+    })
+    .join('');
+  const totals = cols.map((band) =>
+    rows.reduce((sum, row) => sum + (row.bands?.[band] ?? 0), 0),
+  );
+  const grand = rows.reduce((sum, row) => sum + (row.total || 0), 0);
+  return `<div class="table-scroll"><table class="data">
+    <thead><tr><th>Channel</th>${cols.map((band) => `<th>${escapeHtml(band)}</th>`).join('')}<th>Total</th></tr></thead>
+    <tbody>${body}<tr class="total-row"><td><strong>Total</strong></td>${totals
+      .map((n) => `<td><strong>${fmt(n)}</strong></td>`)
+      .join('')}<td><strong>${fmt(grand)}</strong></td></tr></tbody>
+  </table></div>`;
 }
 
 function genderAgeMatrixTable(matrix, ageKeys) {
@@ -2639,6 +2942,80 @@ async function renderContent() {
   `;
 }
 
+async function renderGemShop() {
+  const data = await apiGet('/admin/metrics/gem-shop');
+  const s = data.summary || {};
+  const inv = data.inventory || {};
+  const kindLabel = {
+    avatar: 'Avatar',
+    streak_shield: 'Streak shield',
+    streak_revival: 'Streak revival',
+    app_icon: 'App icon',
+    other: 'Other',
+  };
+  return `
+    <p class="chart-note dim">Gem spends from shop unlocks in range (avatar unlock + gem_shop ledger). Inventory is a live snapshot. Filters apply.</p>
+    <div class="kpi-row">
+      ${kpiCard('Purchases', fmt(s.purchases), null)}
+      ${kpiCard('Gems spent', fmt(s.gemsSpent), null)}
+      ${kpiCard('Unique buyers', fmt(s.uniqueBuyers), null)}
+      ${kpiCard('Avg gems / buyer', fmt(s.avgGemsPerBuyer), null)}
+      ${kpiCard('Avg gems / buy', fmt(s.avgGemsPerPurchase), null)}
+    </div>
+    <div class="grid-2">
+      <section class="panel">
+        <h2>Spend by category</h2>
+        ${barChart(
+          (data.byKind || []).map((r) => ({
+            label: kindLabel[r.kind] || r.kind,
+            count: r.gemsSpent,
+          })),
+        )}
+      </section>
+      <section class="panel">
+        <h2>Inventory snapshot</h2>
+        ${table(
+          ['Item', 'Holders', 'Units'],
+          [
+            ['Streak shields', fmt(inv.shieldHolders), fmt(inv.shieldsOwned)],
+            ['Streak revivals', fmt(inv.revivalHolders), fmt(inv.revivalsOwned)],
+            ['Sensei B icon owned', fmt(inv.senseiIconOwners), '—'],
+            ['Sensei B icon active', fmt(inv.senseiIconActive), '—'],
+          ],
+        )}
+      </section>
+    </div>
+    <div class="grid-2">
+      <section class="panel">
+        <h2>Top SKUs</h2>
+        ${table(
+          ['SKU', 'Kind', 'Buys', 'Gems', 'Buyers'],
+          (data.bySku || []).slice(0, 25).map((r) => [
+            r.sku,
+            kindLabel[r.kind] || r.kind,
+            fmt(r.purchases),
+            fmt(r.gemsSpent),
+            fmt(r.buyers),
+          ]),
+        )}
+      </section>
+      <section class="panel">
+        <h2>Gems spent / day</h2>
+        <div class="chart-wrap">${sparkline(
+          (data.daily || []).map((d) => ({ day: d.day, value: d.gemsSpent })),
+        )}</div>
+        ${table(
+          ['Day', 'Buys', 'Gems', 'Buyers'],
+          (data.daily || [])
+            .filter((d) => d.purchases > 0)
+            .slice(-14)
+            .map((d) => [d.day, fmt(d.purchases), fmt(d.gemsSpent), fmt(d.buyers)]),
+        )}
+      </section>
+    </div>
+  `;
+}
+
 async function renderEconomy() {
   const data = await apiGet('/admin/metrics/economy');
   const b = data.bananas;
@@ -2721,6 +3098,12 @@ const INVITE_COUPON_LABELS = {
 };
 
 function referralStatusCell(r, program) {
+  if (program === 'invite_v3') {
+    if (r.status === 'rewarded') return 'Rewarded (Pro / Gems)';
+    if (r.status === 'capped') return 'Clawed back';
+    if (r.inviteePurchasedAt) return 'Purchased';
+    return r.qualifiedAt ? 'Learned · bananas paid' : 'Not started';
+  }
   if (program === 'invite_v2') {
     if (r.status === 'rewarded') return 'Pro days granted';
     if (r.status === 'capped') return 'Clawed back';
@@ -2747,20 +3130,25 @@ function fmtDateTime(iso) {
   });
 }
 
+function inviteProgramNow() {
+  return ['banana_v1', 'invite_v2'].includes(state.inviteProgram) ? state.inviteProgram : 'invite_v3';
+}
+
 function inviteProgramTabs() {
-  const prog = state.inviteProgram === 'banana_v1' ? 'banana_v1' : 'invite_v2';
+  const prog = inviteProgramNow();
   return `<div class="seg">
-    <button type="button" class="chip ${prog === 'invite_v2' ? 'active' : ''}" data-invite-program="invite_v2">Invite V2 (buy)</button>
+    <button type="button" class="chip ${prog === 'invite_v3' ? 'active' : ''}" data-invite-program="invite_v3">Invite V3 (bananas + buy)</button>
+    <button type="button" class="chip ${prog === 'invite_v2' ? 'active' : ''}" data-invite-program="invite_v2">Invite V2 (coupon)</button>
     <button type="button" class="chip ${prog === 'banana_v1' ? 'active' : ''}" data-invite-program="banana_v1">Banana V1 (legacy)</button>
   </div>`;
 }
 
 async function renderInvite() {
-  const program = state.inviteProgram === 'banana_v1' ? 'banana_v1' : 'invite_v2';
+  const program = inviteProgramNow();
   const data = await apiGet('/admin/metrics/referrals', { program });
-  return program === 'invite_v2'
-    ? renderInviteV2(data)
-    : renderInviteV1(data);
+  return program === 'banana_v1'
+    ? renderInviteV1(data)
+    : renderInviteV2(data);
 }
 
 function renderInviteV2(data) {
@@ -2843,7 +3231,7 @@ function renderInviteV2(data) {
           userProfileCell(r.invitee),
           userProfileCell(r.referrer),
           REFERRAL_SOURCE_LABELS[r.source] || escapeHtml(r.source),
-          referralStatusCell(r, 'invite_v2'),
+          referralStatusCell(r, data.program === 'invite_v3' ? 'invite_v3' : 'invite_v2'),
           fmtDateTime(r.inviteePurchasedAt),
           fmtDateTime(r.qualifiedAt),
         ]),
@@ -2950,11 +3338,20 @@ function genderAgeCells(u) {
 const SOURCE_LABELS = {
   tiktok: 'TikTok',
   facebook: 'Facebook',
+  instagram: 'Instagram',
+  threads: 'Threads',
   friend_line: 'Friend / LINE',
   google: 'Google',
   app_store: 'App Store',
   other: 'Other',
   skipped: 'Skipped',
+};
+const DETAIL_LABELS = {
+  ad: 'Ad',
+  creator: 'Creator',
+  friend_share: 'Friend share',
+  organic: 'Organic / FYP',
+  other: 'Other',
 };
 
 function communityAdminButton(userId, enabled) {
@@ -3648,11 +4045,54 @@ async function exportPresaleCsv(button) {
   }
 }
 
+const DEVICE_LABELS = {
+  ios: 'iOS (iPhone + iPad)',
+  android: 'Android',
+  web: 'Web',
+  unknown: 'ไม่ทราบ',
+};
+
+function labeledMixRows(rows, labels) {
+  return (rows || []).map((row) => [
+    escapeHtml(labels[row.value] || row.value || '—'),
+    fmt(row.n),
+    `${row.pct}%`,
+  ]);
+}
+
+function buyerMixSection(mix) {
+  if (!mix) return '';
+  const ageLabels = { ...AGE_LABELS, unknown: 'ไม่ระบุ' };
+  const sourceLabels = { ...SOURCE_LABELS, unknown: 'ไม่ระบุ' };
+  return `
+    <section class="panel">
+      <h2>คนที่จ่ายจริง</h2>
+      <p class="chart-note dim">${fmt(mix.buyers)} คน · ไม่รวม sandbox และสิทธิ์ที่แอดมินให้ · ${escapeHtml(mix.note || '')}</p>
+      <div class="grid-2">
+        <div>
+          <h3>เครื่อง</h3>
+          ${table(['เครื่อง', 'คน', '%'], labeledMixRows(mix.device, DEVICE_LABELS))}
+        </div>
+        <div>
+          <h3>อายุ</h3>
+          ${table(['ช่วง', 'คน', '%'], labeledMixRows(mix.age, ageLabels))}
+        </div>
+      </div>
+      <h3>เข้ามาจาก</h3>
+      ${table(['ช่องทาง', 'คน', '%'], labeledMixRows(mix.source, sourceLabels))}
+    </section>`;
+}
+
 async function renderSubscriptions() {
-  const data = await apiSend('/admin/subscriptions');
+  const data = await apiSend('/admin/subscriptions', {
+    search: { from: els.fromDate.value, to: els.toDate.value },
+  });
   const k = data.kpis || {};
+  const daily = Array.isArray(data.daily) ? data.daily : [];
   const grants = Array.isArray(data.grants) ? data.grants : [];
   const orders = Array.isArray(data.orders) ? data.orders : [];
+  const rangePaid = daily.reduce((s, d) => s + (d.paidGrants || 0), 0);
+  const rangeRevenue = daily.reduce((s, d) => s + (d.totalRevenueThb || 0), 0);
   const grantRows = grants.length
     ? grants
         .map(
@@ -3690,13 +4130,70 @@ async function renderSubscriptions() {
         .join('')
     : '<tr><td colspan="11" class="empty">ยังไม่มีออเดอร์</td></tr>';
   return `
+    <p class="chart-note dim">การ์ดสรุป = สถานะปัจจุบัน · กราฟ daily ตามช่วงวันที่ด้านบน (วันไทย) · รายได้ store ไม่รวม sandbox · รวม Beam founder presale ที่จ่ายแล้ว</p>
     <div class="kpi-row">
       ${kpiCard('Pro', fmt(k.pro), false)}
       ${kpiCard('Pro Max', fmt(k.proMax), false)}
       ${kpiCard('หมดใน 7 วัน', fmt(k.expiringSoon), false)}
       ${kpiCard('Presale', fmt(k.presalePaid), false, `${fmt(k.seatsRemaining)} / ${fmt(k.seatCap)} ที่เหลือ · ${fmtThb(k.presaleRevenueThb)}`)}
       ${kpiCard('Early Bird', fmt(k.earlyBirdBuyers), false, `จอง ${fmt(k.earlyBirdReserved)} · ${fmtThb(k.earlyBirdRevenueThb)}`)}
+      ${kpiCard('Paid grants (ช่วงนี้)', fmt(rangePaid), false, fmtThb(rangeRevenue))}
     </div>
+    ${buyerMixSection(data.buyerMix)}
+    <div class="grid-2">
+      <section class="panel">
+        <h2>Paid grants / day</h2>
+        <div class="chart-wrap">${sparkline(
+          daily.map((d) => ({ day: d.day, value: d.paidGrants || 0 })),
+        )}</div>
+      </section>
+      <section class="panel">
+        <h2>Revenue ฿ / day</h2>
+        <div class="chart-wrap">${sparkline(
+          daily.map((d) => ({ day: d.day, value: d.totalRevenueThb || 0 })),
+          '#3ddc84',
+        )}</div>
+      </section>
+    </div>
+    <div class="grid-2">
+      <section class="panel">
+        <h2>Early Bird grants / day</h2>
+        <div class="chart-wrap">${sparkline(
+          daily.map((d) => ({ day: d.day, value: d.earlyBirdGrants || 0 })),
+          '#91CBFA',
+        )}</div>
+      </section>
+      <section class="panel">
+        <h2>Admin comps / day</h2>
+        <div class="chart-wrap">${sparkline(
+          daily.map((d) => ({ day: d.day, value: d.adminGrants || 0 })),
+          '#F59C8B',
+        )}</div>
+      </section>
+    </div>
+    <section class="panel">
+      <h2>Daily breakdown</h2>
+      ${table(
+        ['Day', 'Paid', 'Early Bird', 'Admin', 'Presale', 'Revenue ฿'],
+        daily
+          .filter(
+            (d) =>
+              d.paidGrants ||
+              d.earlyBirdGrants ||
+              d.adminGrants ||
+              d.presalePaid ||
+              d.totalRevenueThb,
+          )
+          .map((d) => [
+            d.day,
+            fmt(d.paidGrants),
+            fmt(d.earlyBirdGrants),
+            fmt(d.adminGrants),
+            fmt(d.presalePaid),
+            fmt(d.totalRevenueThb),
+          ]),
+      )}
+    </section>
     <section class="panel">
       <h2>สิทธิ์ล่าสุด</h2>
       <div class="table-scroll"><table class="data">
@@ -4515,7 +5012,7 @@ async function renderEvents() {
             `<option value="${id}" ${event?.gameKey === id ? 'selected' : ''}>${label}</option>`).join('')}</select>
         </label>
         <label class="field">
-          <span>Explain It topic (optional)</span>
+          <span>Topic / theme (optional · Explain It topic, or Emoji Speak theme: <code>christmas</code>)</span>
           <input type="text" name="topicId" value="${escapeHtml(event?.topicId || '')}" placeholder="challenge" />
         </label>
         <label class="field">
@@ -4746,7 +5243,7 @@ async function renderCohorts() {
     }
     return `<span style="${style};padding:2px 6px;border-radius:6px">${v}%</span>`;
   };
-  const head = ['Group', 'Users', 'Paid', 'D1', 'D2', 'D3', 'D7', 'Drop after D1', 'Comeback D3–7', 'Activities day 0', 'Activities D0–7', '🍌 used day 0', '🍌 ran out day 0'];
+  const head = ['Group', 'Users', 'Paid', '฿ / user', 'D1', 'D2', 'D3', 'D7', 'Drop after D1', 'Comeback D3–7', 'Activities day 0', 'Activities D0–7', '🍌 used day 0', '🍌 ran out day 0'];
   const banana = (r) => [
     r.bananas0 == null ? '<span class="dim">—</span>' : String(r.bananas0),
     r.outOfBananas0 == null ? '<span class="dim">—</span>' : `${r.outOfBananas0}%`,
@@ -4755,6 +5252,7 @@ async function renderCohorts() {
     label,
     fmt(r.n),
     r.paid ? `${fmt(r.paid)} <span class="dim">(${r.paidPct}%)</span>` : '<span class="dim">0</span>',
+    r.revenuePerUser == null ? '<span class="dim">—</span>' : `฿${r.revenuePerUser}`,
     ...keys.map((k) => cell(r, k)),
     r.acts0 == null ? '<span class="dim">—</span>' : String(r.acts0),
     r.acts7 == null ? '<span class="dim">—</span>' : String(r.acts7),
@@ -4779,7 +5277,7 @@ async function renderCohorts() {
     <section class="panel">
       <h2>Cohorts · first week</h2>
       <p class="chart-note dim">New users who finished onboarding, signup day ${escapeHtml(d.from)} → ${escapeHtml(d.to)} (Bangkok). Active = any learning activity (lesson, path mini-game, clip, event, Live Talk) on that calendar day; a day counts only once it is over.
-        <b>Drop after D1</b> = came back on D1 but not D2 or D3. <b>Comeback</b> = away on D1 and D2, back on any day 3–7. Green/red = ±5 pts vs overall. Groups under ${fmt(d.minN)} users are hidden. Activities = average lessons, mini-games, clips, events and Live Talk joins per user (D0–7: users whose day 7 is over). 🍌 = bananas spent on signup day, and share who ended that day with 0 bananas.</p>
+        <b>Drop after D1</b> = came back on D1 but not D2 or D3. <b>Comeback</b> = away on D1 and D2, back on any day 3–7. Green/red = ±5 pts vs overall. Groups under ${fmt(d.minN)} users are hidden. <b>฿ / user</b> = average revenue per person (store + presale, renewals included, sandbox excluded). Activities = average lessons, mini-games, clips, events and Live Talk joins per user (D0–7: users whose day 7 is over). 🍌 = bananas spent on signup day, and share who ended that day with 0 bananas.</p>
       <div class="presets" style="margin:8px 0 12px">${chip('all', 'All')}${chip('paid', 'Paid')}${chip('free', 'Free')}</div>
       ${table(head, [line('<b>Overall</b>', o)])}
     </section>

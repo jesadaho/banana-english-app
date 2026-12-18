@@ -87,8 +87,9 @@ class _Pop {
   final Rect avatar;
   final String? from;
 
-  /// Emoji box: most of the avatar (seat 51 → ~41, listener 30 → ~26).
-  double get size => math.max(24, avatar.shortestSide * 0.8);
+  /// Shown larger than the avatar so a listener's 30px circle still reads
+  /// (seat 51 → ~72, listener stays at 64).
+  double get size => math.max(64, avatar.shortestSide * 1.4);
 
   /// Where it settles: the avatar's top-right edge, like a badge.
   Offset get corner {

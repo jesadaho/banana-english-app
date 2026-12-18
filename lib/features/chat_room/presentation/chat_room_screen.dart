@@ -16,6 +16,7 @@ import '../../../core/debug/onboarding_debug.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/services/mic_permission_dialog.dart';
+import '../../../core/theme/app_breakpoints.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/banana_bounce_loading.dart';
@@ -199,6 +200,11 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
     final isPlacement = isScenario &&
         scenarioIdFromChatKey(widget.topicId) ==
             OnboardingV2Routes.placementScenarioId;
+    final useIPadLayout = (isPlacement || isSimulation || isLesson) &&
+        !kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.iOS &&
+        AppBreakpoints.isTablet(context) &&
+        MediaQuery.orientationOf(context) == Orientation.portrait;
     final showTeacherAvatar = isFreeTalk || isIntro || isLesson || isScenario;
     final teacherHeroBackgroundAsset = _teacherHeroBackgroundAsset(
       isFreeTalk: isFreeTalk,
@@ -714,20 +720,32 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
                     child: LayoutBuilder(
                       builder: (context, constraints) {
                         const minTranscriptHeight = 270.0;
-                        // Teacher B hero — 10% shorter than prior 82 / 247 caps.
                         const minSceneHeight = 74.0;
-                        const maxSceneHeight = 222.0;
+                        const phoneSceneHeight = 222.0;
+                        const tabletSceneHeight = 300.0;
+                        const tabletPlacementPictureHeight = 380.0;
+                        const tabletContentWidth = 720.0;
 
+                        final hasPlacementPicture = isPlacement &&
+                            (chatState.turnVisual?.imageUrl?.trim().isNotEmpty ??
+                                false);
+                        final maxSceneHeight =
+                            switch ((useIPadLayout, hasPlacementPicture)) {
+                          (true, true) => tabletPlacementPictureHeight,
+                          (true, false) => tabletSceneHeight,
+                          _ => phoneSceneHeight,
+                        };
+                        final inset = useIPadLayout
+                            ? ((constraints.maxWidth - tabletContentWidth) / 2)
+                                .clamp(AppSpacing.sm, double.infinity)
+                            : 0.0;
                         final leftover =
                             (constraints.maxHeight - minTranscriptHeight)
                                 .clamp(minSceneHeight, double.infinity);
                         final sceneHeight =
                             leftover.clamp(minSceneHeight, maxSceneHeight);
-                        // Level Test: sit the teacher + picture in the middle
-                        // of the leftover space above the transcript.
-                        final sceneTop = isPlacement
-                            ? ((leftover - sceneHeight) / 2)
-                                .clamp(0.0, double.infinity)
+                        final sceneTop = isPlacement && !useIPadLayout
+                            ? (leftover - sceneHeight) / 2
                             : 0.0;
 
                         return Stack(
@@ -735,10 +753,14 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
                           children: [
                             Positioned(
                               top: sceneTop,
-                              left: 0,
-                              right: 0,
+                              left: inset,
+                              right: inset,
                               height: sceneHeight,
                               child: ChatSceneSection(
+                                placementTeacherMaxHeight:
+                                    useIPadLayout && isPlacement
+                                        ? tabletSceneHeight
+                                        : null,
                                 bannerAsset: _sceneBannerAsset(
                                   isIntro: isIntro,
                                   isSimulation: isSimulation,
@@ -826,8 +848,8 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
                               ),
                             ),
                             Positioned(
-                              left: AppSpacing.md,
-                              right: AppSpacing.md,
+                              left: inset + AppSpacing.md,
+                              right: inset + AppSpacing.md,
                               bottom: 0,
                               top: sceneTop + sceneHeight - AppSpacing.sm,
                               child: ChatTranscriptPanel(

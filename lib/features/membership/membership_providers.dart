@@ -4,6 +4,7 @@ import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/analytics/meta_ads.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/services/purchase_service.dart';
 import '../../domain/entities/entities.dart';
@@ -11,6 +12,7 @@ import '../subscription/subscription_access.dart';
 import 'domain/presale_config.dart';
 import 'domain/presale_offer_schedule.dart';
 import 'domain/pro_launch_offer_config.dart';
+import 'domain/yearly_offer_deadline.dart';
 
 final presaleConfigProvider = Provider<PresaleConfig>((ref) {
   return ref.watch(featureFlagsProvider).valueOrNull?.presale ??
@@ -20,6 +22,14 @@ final presaleConfigProvider = Provider<PresaleConfig>((ref) {
 final proLaunchOfferConfigProvider = Provider<ProLaunchOfferConfig>((ref) {
   return ref.watch(featureFlagsProvider).valueOrNull?.proLaunchOffer ??
       ProLaunchOfferConfig.defaults;
+});
+
+/// Instant the yearly-price countdown disappears. Null hides it.
+/// While Remote Config is still loading, the default deadline stays visible.
+final yearlyOfferEndsAtProvider = Provider<DateTime?>((ref) {
+  final flags = ref.watch(featureFlagsProvider);
+  if (!flags.hasValue) return yearlyOfferEndsAtDefault;
+  return parseYearlyOfferEndsAt(flags.requireValue.yearlyOfferEndsAt);
 });
 
 final subscriptionSaleEnabledProvider = Provider<bool>((ref) {
@@ -130,6 +140,14 @@ class MembershipActions {
       'tier': status.tier.name,
       'platform': kIsWeb ? 'web' : Platform.operatingSystem,
     }));
+    final storeProduct = product.package.storeProduct;
+    final paid = storeProduct.introductoryPrice?.price ?? storeProduct.price;
+    final currency = storeProduct.currencyCode.trim();
+    unawaited(MetaAds.logSubscribe(
+      price: paid,
+      currency: currency.isEmpty ? 'THB' : currency,
+      orderId: product.productId,
+    ));
     return status;
   }
 
