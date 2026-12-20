@@ -629,7 +629,10 @@ class GroqSttService {
       );
       if (cleaned.isEmpty ||
           looksLikePromptLeakage(cleaned) ||
-          looksLikeSilenceHallucination(cleaned)) {
+          looksLikeSilenceHallucination(
+            cleaned,
+            likelyPhrase: likelyPhrase,
+          )) {
         throw _fail(
           _noSpeechMessage,
           errorType: 'no_speech',
@@ -779,7 +782,8 @@ class GroqSttService {
         data: form,
       );
       final text = (response.data?['text'] as String?)?.trim() ?? '';
-      if (text.isEmpty || looksLikeSilenceHallucination(text)) {
+      if (text.isEmpty ||
+          looksLikeSilenceHallucination(text, trustShortReplies: true)) {
         throw _fail(
           text.isEmpty
               ? 'GCP STT empty transcript ($filename ${audioBytes.length}b)'
@@ -970,15 +974,36 @@ class GroqSttService {
     );
   }
 
+  /// Peak level at which a short polite reply counts as real speech.
+  static const _shortReplySpeechPeakDb = -26.0;
+
+  /// Polite short replies Whisper also invents on silence. Kept when the
+  /// lesson expects them, the take was loud, or GCP heard them.
+  static const _politeShortReplies = {
+    'thank you',
+    'thanks',
+    'thank you very much',
+    'thank you so much',
+    'bye',
+    'bye bye',
+    'goodbye',
+  };
+
+  /// Real answers that Whisper also invents on silence ("Thank you" in a
+  /// lesson, "Music" for 🎧 in Emoji Speak). Kept when the lesson expects
+  /// them, the take was loud, or GCP heard them.
+  static const _answerableFillers = {
+    'music',
+    'subtitles',
+    ..._politeShortReplies,
+  };
+
   static final _silenceFillers = {
     '',
     'you',
-    'thank you',
-    'thanks',
+    ..._answerableFillers,
     'thank you for watching',
     'thanks for watching',
-    'bye',
-    'bye bye',
     'so',
     'oh',
     'uh',
@@ -994,16 +1019,35 @@ class GroqSttService {
     'i don t know what to say',
     'i dont know what to say',
     'subtitle',
-    'subtitles',
-    'music',
   };
 
   /// True when Whisper invented a stock filler on quiet / noisy audio.
   /// Seen in Foundation Conversation as a fake learner bubble, e.g.
   /// "I'm not sure what I'm saying".
-  static bool looksLikeSilenceHallucination(String text) {
+  ///
+  /// "Thank you" / "Bye" are real answers too: they are kept when
+  /// they equal [likelyPhrase] or one whole [expectedWords] item, when [peakDb] says the
+  /// take was loud enough to be speech, or when [trustShortReplies] (GCP,
+  /// which does not invent them on silence).
+  static bool looksLikeSilenceHallucination(
+    String text, {
+    String? likelyPhrase,
+    Iterable<String> expectedWords = const [],
+    double? peakDb,
+    bool trustShortReplies = false,
+  }) {
     final plain = _plainWords(text).join(' ');
     if (plain.isEmpty) return false;
+    if (_answerableFillers.contains(plain)) {
+      if (trustShortReplies) return false;
+      if (peakDb != null && peakDb >= _shortReplySpeechPeakDb) return false;
+      // Whole phrase or one whole expected item only: hearing just "so"
+      // must not pass because the target is "Thank you so much".
+      final expected = [likelyPhrase ?? '', ...expectedWords]
+          .map((e) => _plainWords(e).join(' '))
+          .where((e) => e.isNotEmpty);
+      return !expected.contains(plain);
+    }
     if (_silenceFillers.contains(plain)) return true;
     // Slightly longer variants that still start with the known filler.
     return plain.startsWith('i m not sure what i m saying') ||

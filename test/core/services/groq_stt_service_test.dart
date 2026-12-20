@@ -170,5 +170,126 @@ void main() {
       );
       expect(GroqSttService.looksLikeSilenceHallucination('Hello'), isFalse);
     });
+
+    test('Thank you on a quiet take with no expected phrase is dropped', () {
+      expect(
+        GroqSttService.looksLikeSilenceHallucination('Thank you.', peakDb: -40),
+        isTrue,
+      );
+      expect(GroqSttService.looksLikeSilenceHallucination('Bye.'), isTrue);
+    });
+
+    test('Thank you is kept when the lesson expects it', () {
+      expect(
+        GroqSttService.looksLikeSilenceHallucination(
+          'Thank you.',
+          likelyPhrase: 'Thank you!',
+          peakDb: -40,
+        ),
+        isFalse,
+      );
+      expect(
+        GroqSttService.looksLikeSilenceHallucination(
+          'Thanks',
+          expectedWords: const ['thanks', 'welcome'],
+        ),
+        isFalse,
+      );
+      expect(
+        GroqSttService.looksLikeSilenceHallucination(
+          'Bye bye',
+          expectedWords: const ['bye bye', 'see you'],
+        ),
+        isFalse,
+      );
+    });
+
+    test('Emoji Speak Music is kept when it is the answer', () {
+      expect(
+        GroqSttService.looksLikeSilenceHallucination(
+          'Music.',
+          likelyPhrase: 'Music',
+          peakDb: -40,
+        ),
+        isFalse,
+      );
+      expect(
+        GroqSttService.looksLikeSilenceHallucination('Music', peakDb: -40),
+        isTrue,
+      );
+    });
+
+    test('Subtitles is kept when the vocab drill expects it', () {
+      expect(
+        GroqSttService.looksLikeSilenceHallucination(
+          'Subtitles.',
+          likelyPhrase: 'Subtitles',
+          peakDb: -40,
+        ),
+        isFalse,
+      );
+      expect(
+        GroqSttService.looksLikeSilenceHallucination('Subtitles', peakDb: -12),
+        isFalse,
+      );
+      expect(
+        GroqSttService.looksLikeSilenceHallucination('Subtitles', peakDb: -40),
+        isTrue,
+      );
+    });
+
+    test('a word inside the expected sentence is not enough', () {
+      for (final heard in ['so', 'oh', 'bye']) {
+        expect(
+          GroqSttService.looksLikeSilenceHallucination(
+            heard,
+            likelyPhrase: heard == 'bye'
+                ? 'Okay, bye bye, see you!'
+                : 'Thank you so much, oh wow',
+            peakDb: -40,
+          ),
+          isTrue,
+          reason: heard,
+        );
+      }
+      expect(
+        GroqSttService.looksLikeSilenceHallucination(
+          'Thank you',
+          likelyPhrase: 'Thank you so much',
+          peakDb: -40,
+        ),
+        isTrue,
+      );
+    });
+
+    test('Thank you is kept when the take was loud speech', () {
+      expect(
+        GroqSttService.looksLikeSilenceHallucination('Thank you.', peakDb: -12),
+        isFalse,
+      );
+    });
+
+    test('GCP Thank you is trusted; Thanks for watching never is', () {
+      expect(
+        GroqSttService.looksLikeSilenceHallucination(
+          'Thank you',
+          trustShortReplies: true,
+        ),
+        isFalse,
+      );
+      expect(
+        GroqSttService.looksLikeSilenceHallucination(
+          'Thanks for watching!',
+          likelyPhrase: 'Thanks for watching',
+          peakDb: -5,
+          trustShortReplies: true,
+        ),
+        isTrue,
+      );
+      expect(
+        GroqSttService.looksLikeSilenceHallucination('you', peakDb: -5),
+        isTrue,
+      );
+    });
   });
 }
