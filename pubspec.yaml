@@ -102,6 +102,7 @@ flutter:
     - assets/images/mission_result/
     - assets/images/streak/
     - assets/images/streak/speaking_tree/
+    - assets/images/streak/v4/
     - assets/images/rate_app/
     - assets/images/learn/
     - assets/images/learn/lessons/
@@ -148,3 +149,6 @@ flutter:
     - family: NotoEmoji
       fonts:
         - asset: assets/fonts/NotoEmoji.ttf
+    - family: LilitaOne
+      fonts:
+        - asset: assets/fonts/LilitaOne-Regular.ttf

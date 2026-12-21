@@ -1,14 +1,16 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../../../core/config/content_locale.dart';
-import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
-import '../../domain/speaking_tree_stage.dart';
 import '../../domain/streak_day_copy.dart';
+import 'streak_v4_scene.dart';
 
-const _frameAlignment = Alignment(0, 0.12);
+const streakShareBrandAsset = '$streakV4AssetRoot/brand-banana.webp';
 
-/// Still 9:16 card used for Stories / LINE / native share.
+/// Still 9:16 card used for Stories / LINE / native share. Same scene as the
+/// Streak page, with the count on top and a small Banana English badge.
 class StreakShareCard extends StatelessWidget {
   const StreakShareCard({
     super.key,
@@ -19,146 +21,155 @@ class StreakShareCard extends StatelessWidget {
   final int streakDays;
   final ContentLocale locale;
 
+  /// Every image the card paints, for precaching before capture.
+  static List<String> assetsFor(int streakDays) {
+    final look = streakV4LookFor(streakDays);
+    return [
+      '$streakV4AssetRoot/land.webp',
+      '$streakV4AssetRoot/base.webp',
+      look.treeAsset,
+      streakShareBrandAsset,
+      if (look.capybara) streakV4CapyAsset,
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
-    final stage = speakingTreeStageFor(streakDays);
+    final look = streakV4LookFor(streakDays);
     final copy = streakDayCopyFor(streakDays);
-    final isEn = ContentLocaleResolver.isEnglish(locale);
-    final daysLabel = ContentLocaleResolver.streakDaysLabel(locale);
-    final labelStyle = isEn ? AppTheme.latin : AppTheme.thai;
-    final size = MediaQuery.sizeOf(context);
-    final lift = size.height * stage.treeLiftFactor;
+    final en = ContentLocaleResolver.isEnglish(locale);
+    final textStyle = en ? AppTheme.latin : AppTheme.thai;
+    final ink = look.night ? const Color(0xFFFFF6D4) : const Color(0xFF33251E);
 
-    return ColoredBox(
-      color: const Color(0xFFF7E9C8),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          Image.asset(
-            stage.sceneAsset(streakDays),
-            fit: BoxFit.cover,
-            alignment: _frameAlignment,
-          ),
-          Transform.translate(
-            offset: Offset(0, -lift),
-            child: Image.asset(
-              stage.treeAsset,
-              fit: BoxFit.cover,
-              alignment: _frameAlignment,
+    return LayoutBuilder(
+      builder: (context, c) {
+        final w = c.maxWidth;
+        final h = c.maxHeight;
+        final treeW = w * look.treeWidth;
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            StreakV4Backdrop(look: look),
+            Positioned(
+              left: (w - treeW) / 2,
+              width: treeW,
+              bottom: h * StreakV4Layout.treeBottom,
+              child: Image.asset(look.treeAsset, fit: BoxFit.contain),
             ),
-          ),
-          if (stage.characterAsset != null)
-            _ShareCharacter(
-              asset: stage.characterAsset!,
-              stageDay: stage.milestoneDay,
-              liftFactor: stage.treeLiftFactor,
-            ),
-          const DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Color(0x33000000),
-                  Color(0x00000000),
-                  Color(0x660E1A22),
-                ],
-                stops: [0, 0.45, 1],
+            if (look.capybara)
+              Positioned(
+                left: w * .64,
+                width: w * .27,
+                bottom: h * StreakV4Layout.capyBottom,
+                child: Image.asset(streakV4CapyAsset, fit: BoxFit.contain),
               ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(28, 56, 28, 36),
-            child: Column(
-              children: [
-                Text(
-                  '$streakDays',
-                  style: AppTheme.latin(
-                    fontSize: 92,
-                    height: 0.9,
-                    fontWeight: FontWeight.w900,
-                    color: Colors.white,
-                  ).copyWith(
-                    shadows: const [
-                      Shadow(blurRadius: 18, color: Color(0x55000000)),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  daysLabel,
-                  style: labelStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                  ).copyWith(
-                    shadows: const [
-                      Shadow(blurRadius: 12, color: Color(0x66000000)),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 22,
-                    vertical: 12,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.94),
-                    borderRadius: BorderRadius.circular(22),
-                  ),
-                  child: Text(
-                    copy.titleFor(english: isEn),
-                    textAlign: TextAlign.center,
-                    style: labelStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.charcoal,
+            Positioned(
+              left: 0,
+              right: 0,
+              top: h * .07,
+              child: Column(
+                children: [
+                  Text(
+                    '$streakDays',
+                    style: TextStyle(
+                      fontFamily: 'LilitaOne',
+                      fontSize: w * .26,
+                      height: .99,
+                      color: ink,
                     ),
                   ),
-                ),
-                const Spacer(),
-                Text(
-                  'Banana English',
-                  style: AppTheme.latin(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
-                  ).copyWith(
-                    shadows: const [
-                      Shadow(blurRadius: 10, color: Color(0x66000000)),
+                  Text(
+                    ContentLocaleResolver.streakDaysLabel(locale),
+                    style: textStyle(
+                      fontSize: w * .055,
+                      fontWeight: FontWeight.w700,
+                      color: ink,
+                    ),
+                  ),
+                  SizedBox(height: w * .035),
+                  Container(
+                    constraints: BoxConstraints(maxWidth: w * .86),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: w * .05,
+                      vertical: w * .022,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xF7FFFDF9),
+                      borderRadius: BorderRadius.circular(w * .05),
+                    ),
+                    child: Text(
+                      copy.titleFor(english: en),
+                      textAlign: TextAlign.center,
+                      style: textStyle(
+                        fontSize: math.min(18, w * .046),
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF33251E),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            // Small brand badge at the bottom.
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: h * .045,
+              child: Center(
+                child: Container(
+                  padding: EdgeInsets.fromLTRB(
+                    w * .025,
+                    w * .018,
+                    w * .04,
+                    w * .018,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xF2FFFDF9),
+                    borderRadius: BorderRadius.circular(99),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x1A432716),
+                        blurRadius: 10,
+                        offset: Offset(0, 3),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Image.asset(streakShareBrandAsset, height: w * .065),
+                      SizedBox(width: w * .02),
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Banana English',
+                            style: AppTheme.latin(
+                              fontSize: w * .036,
+                              fontWeight: FontWeight.w800,
+                              color: const Color(0xFF33251E),
+                              height: 1.1,
+                            ),
+                          ),
+                          Text(
+                            ContentLocaleResolver.streakShareTagline(locale),
+                            style: textStyle(
+                              fontSize: w * .026,
+                              color: const Color(0xFF7A6A5C),
+                              height: 1.2,
+                            ),
+                          ),
+                        ],
+                      ),
                     ],
                   ),
                 ),
-              ],
+              ),
             ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ShareCharacter extends StatelessWidget {
-  const _ShareCharacter({
-    required this.asset,
-    required this.stageDay,
-    required this.liftFactor,
-  });
-
-  final String asset;
-  final int stageDay;
-  final double liftFactor;
-
-  @override
-  Widget build(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-    final baseBottom = stageDay == 14 ? 0.38 : 0.25;
-    return Positioned(
-      left: stageDay == 14 ? size.width * 0.58 : size.width * 0.61,
-      bottom: size.height * (baseBottom + liftFactor),
-      width: stageDay == 14 ? size.width * 0.18 : size.width * 0.28,
-      child: Image.asset(asset, fit: BoxFit.contain),
+          ],
+        );
+      },
     );
   }
 }

@@ -126,6 +126,19 @@ class ContentLocaleResolver {
   static String streakContinueLabel(ContentLocale locale) =>
       isEnglish(locale) ? 'Continue  →' : 'ไปต่อ  →';
 
+  static String streakDaysToNextStage(
+    int days,
+    String nextTitle,
+    ContentLocale locale,
+  ) =>
+      isEnglish(locale)
+          ? '$days more day${days == 1 ? '' : 's'} to $nextTitle'
+          : 'อีก $days วันถึง$nextTitle';
+
+  static String streakShareTagline(ContentLocale locale) => isEnglish(locale)
+      ? 'Practice speaking English every day'
+      : 'ฝึกพูดภาษาอังกฤษทุกวัน';
+
   static String streakHomeLabel(ContentLocale locale) =>
       isEnglish(locale) ? 'Home' : 'หน้าหลัก';
 

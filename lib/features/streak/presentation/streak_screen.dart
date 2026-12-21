@@ -41,7 +41,8 @@ class _StreakScreenState extends ConsumerState<StreakScreen> {
   bool _streakIncreasedLogged = false;
   bool _didFinish = false;
 
-  static const _bgmVolume = 0.85;
+  // Quiet bed under the per-beat sounds; plays once (no loop).
+  static const _bgmVolume = 0.35;
 
   bool get _isDailySpeakSession => widget.sessionId.startsWith('daily_speak_');
   bool get _isPreview => widget.previewStreakDays != null;
@@ -361,50 +362,19 @@ class _StreakContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final streakDays = rewards.streakDays;
     final bonus = rewards.streakBonus;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        SpeakingTreeView(
-          streakDays: streakDays,
-          locale: locale,
-          onHome: onViewStats,
-          onContinue: onContinue,
-        ),
-        if (bonus != null && bonus.seedsEarned > 0)
-          SafeArea(
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: const Color(0xE6FFFFFF),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
-                    ),
-                    child: Text(
-                      ContentLocaleResolver.streakMilestoneBonus(
-                        bonus.days,
-                        bonus.seedsEarned,
-                        locale,
-                      ),
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w800,
-                          ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ],
+    return SpeakingTreeView(
+      streakDays: rewards.streakDays,
+      locale: locale,
+      onHome: onViewStats,
+      onContinue: onContinue,
+      bonusLabel: bonus != null && bonus.seedsEarned > 0
+          ? ContentLocaleResolver.streakMilestoneBonus(
+              bonus.days,
+              bonus.seedsEarned,
+              locale,
+            )
+          : null,
     );
   }
 }

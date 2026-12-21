@@ -10,7 +10,6 @@ import 'package:share_plus/share_plus.dart';
 import '../../../../core/config/content_locale.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
-import '../../domain/speaking_tree_stage.dart';
 import 'streak_image_saver.dart';
 import 'streak_share_card.dart';
 
@@ -158,12 +157,9 @@ Future<Uint8List> captureStreakSharePng({
   required int streakDays,
   required ContentLocale locale,
 }) async {
-  final stage = speakingTreeStageFor(streakDays);
   await Future.wait([
-    precacheImage(AssetImage(stage.sceneAsset(streakDays)), context),
-    precacheImage(AssetImage(stage.treeAsset), context),
-    if (stage.characterAsset != null)
-      precacheImage(AssetImage(stage.characterAsset!), context),
+    for (final asset in StreakShareCard.assetsFor(streakDays))
+      precacheImage(AssetImage(asset), context),
   ]);
   if (!context.mounted) {
     throw StateError('Share context unmounted');
