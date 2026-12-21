@@ -218,6 +218,90 @@ void drawTube(
   }
 }
 
+// ---------- limbs: one tube along shoulder-elbow-wrist with a soft elbow ----------
+class _Chain {
+  _Chain(this.p, this.s);
+  final List<List<double>> p;
+  final List<double> s;
+
+  /// Point and direction at k (0..1 along the length).
+  List<double> at(double k) {
+    var i = 1;
+    while (i < s.length - 1 && s[i] < k) {
+      i++;
+    }
+    final span = s[i] - s[i - 1];
+    final u = filmClamp((k - s[i - 1]) / (span == 0 ? 1 : span));
+    final a = p[i - 1], b = p[i];
+    return [
+      filmLerp(a[0], b[0], u),
+      filmLerp(a[1], b[1], u),
+      math.atan2(b[1] - a[1], b[0] - a[0]),
+    ];
+  }
+}
+
+_Chain _chain(List<double> a, List<double> b, List<double> c, [double r = .4]) {
+  final p = <List<double>>[a];
+  final ca = [filmLerp(b[0], a[0], r), filmLerp(b[1], a[1], r)];
+  final cc = [filmLerp(b[0], c[0], r), filmLerp(b[1], c[1], r)];
+  for (var i = 1; i < 6; i++) {
+    p.add([filmLerp(a[0], ca[0], i / 6), filmLerp(a[1], ca[1], i / 6)]);
+  }
+  for (var i = 0; i <= 10; i++) {
+    final u = i / 10, v = 1 - u;
+    p.add([
+      v * v * ca[0] + 2 * u * v * b[0] + u * u * cc[0],
+      v * v * ca[1] + 2 * u * v * b[1] + u * u * cc[1],
+    ]);
+  }
+  for (var i = 1; i <= 6; i++) {
+    p.add([filmLerp(cc[0], c[0], i / 6), filmLerp(cc[1], c[1], i / 6)]);
+  }
+  var len = 0.0;
+  final s = <double>[0];
+  for (var i = 1; i < p.length; i++) {
+    len += math.sqrt(math.pow(p[i][0] - p[i - 1][0], 2) +
+        math.pow(p[i][1] - p[i - 1][1], 2));
+    s.add(len);
+  }
+  return _Chain(p, [for (final v in s) len == 0 ? 0 : v / len]);
+}
+
+void _chainTube(FilmGfx g, _Chain ch, double Function(double k) w, Color color,
+    {double k0 = 0, double k1 = 1, bool capStart = true, bool capEnd = false}) {
+  const n = 26;
+  final l = <List<double>>[], r = <List<double>>[];
+  for (var i = 0; i <= n; i++) {
+    final k = filmLerp(k0, k1, i / n), h = w(k) / 2, q = ch.at(k);
+    l.add([q[0] - math.sin(q[2]) * h, q[1] + math.cos(q[2]) * h]);
+    r.add([q[0] + math.sin(q[2]) * h, q[1] - math.cos(q[2]) * h]);
+  }
+  // One outline for tube and round ends, so the ink never rings the joints.
+  var shape = Path()..moveTo(l[0][0], l[0][1]);
+  for (final v in l.skip(1)) {
+    shape.lineTo(v[0], v[1]);
+  }
+  for (final v in r.reversed) {
+    shape.lineTo(v[0], v[1]);
+  }
+  shape.close();
+  // Sampled quads can fold on a tight bend; union with itself cleans that up.
+  shape = Path.combine(PathOperation.union, shape, Path());
+  for (final (on, k) in [(capStart, k0), (capEnd, k1)]) {
+    if (!on) continue;
+    final q = ch.at(k);
+    shape = Path.combine(
+        PathOperation.union,
+        shape,
+        Path()
+          ..addOval(
+              Rect.fromCircle(center: Offset(q[0], q[1]), radius: w(k) / 2)));
+  }
+  g.fillStyle = color;
+  g.fill(shape);
+}
+
 void _armDraw(
   FilmGfx g,
   CastArm arm,
@@ -229,10 +313,12 @@ void _armDraw(
   double wrist = 34,
   double handR = 22,
 }) {
-  ink(g, () {
-    drawTube(g, arm.sh, arm.el, upper, (upper + wrist) / 2, skin);
-    drawTube(g, arm.el, arm.wr, (upper + wrist) / 2, wrist, skin);
-  });
+  final ch = _chain(arm.sh, arm.el, arm.wr);
+  final start = sleeve != null ? math.min(sleeveLen, 1.0) * .6 : 0.0;
+  ink(
+      g,
+      () => _chainTube(g, ch, (k) => filmLerp(upper, wrist, k), skin,
+          k0: start, capStart: sleeve == null, capEnd: true));
   if (hand == 'open') {
     openHand(g, arm, skin, handR);
   } else {
@@ -246,16 +332,11 @@ void _armDraw(
   }
   if (sleeve != null) {
     final along = sleeveLen <= 1 ? sleeveLen : 1.0;
-    final end = along <= .5
-        ? [
-            filmLerp(arm.sh[0], arm.el[0], along * 2),
-            filmLerp(arm.sh[1], arm.el[1], along * 2),
-          ]
-        : [
-            filmLerp(arm.el[0], arm.wr[0], (along - .5) * 2),
-            filmLerp(arm.el[1], arm.wr[1], (along - .5) * 2),
-          ];
-    ink(g, () => drawTube(g, arm.sh, end, upper + 12, wrist + 10, sleeve));
+    ink(
+        g,
+        () => _chainTube(
+            g, ch, (k) => filmLerp(upper + 8, upper + 16, k / along), sleeve,
+            k1: along));
   }
 }
 
@@ -281,19 +362,31 @@ void _head(FilmGfx g, double t, CastPose o, CastJoints j, String name) {
       name);
   if (name == 'may') paintMayFlower(g);
   if (name == 'minnie') {
-    g.fillStyle = const Color(0xFFFFCB2E);
-    g.beginPath();
-    for (var i = 0; i < 10; i++) {
-      final a = -math.pi / 2 - .2 + i * math.pi / 5;
-      final r = i.isOdd ? 2.2 : 4.5;
-      final x = -4.25 + math.cos(a) * r, y = -90.36 + math.sin(a) * r;
-      if (i == 0) {
-        g.moveTo(x, y);
-      } else {
-        g.lineTo(x, y);
+    void star(double x, double y, double r) {
+      g.beginPath();
+      for (var i = 0; i < 10; i++) {
+        final a = -math.pi / 2 - .2 + i * math.pi / 5;
+        final q = i.isOdd ? r * .5 : r;
+        if (i == 0) {
+          g.moveTo(x + math.cos(a) * q, y + math.sin(a) * q);
+        } else {
+          g.lineTo(x + math.cos(a) * q, y + math.sin(a) * q);
+        }
       }
+      g.closePath();
     }
-    g.closePath();
+
+    g.lineJoin = 'round';
+    ink(g, () {
+      star(-4.25, -90.36, 4.5);
+      g.fillStyle = const Color(0xFFFFCB2E);
+      g.strokeStyle = const Color(0xFFFFCB2E);
+      g.lineWidth = 1.3;
+      g.fill();
+      g.stroke();
+    }, 3);
+    star(-4.6, -90.86, 2.6);
+    g.fillStyle = const Color(0xFFFFE27A);
     g.fill();
   }
   g.restore();
@@ -380,7 +473,7 @@ void _friend(
 
 void _copy(FilmGfx g, double t, CastPose o, _Cast c, CastJoints j,
     {required bool daisy}) {
-  drawCopyBody(g, j, j.body, daisy: daisy);
+  drawCopyBody(g, j, j.body, daisy: daisy, jig: o.jig);
   final shirt = daisy ? const Color(0xFF86B548) : const Color(0xFF93BD52);
   final k = o.sign;
   // With a sign, both hands grip its edges, so the arms go on after the head.
@@ -419,6 +512,7 @@ void _copy(FilmGfx g, double t, CastPose o, _Cast c, CastJoints j,
   }
 
   if (k <= 0) drawArms();
+  if (daisy) drawCopyCollar(g, j.body, o.jig);
   final hp = j.body(222, 268);
   g.save();
   g.translate(hp[0], hp[1] + o.nod);
@@ -457,6 +551,53 @@ void _copy(FilmGfx g, double t, CastPose o, _Cast c, CastJoints j,
             [272, 56],
           ],
           '#BD7C40'));
+  // shade down the right cheek, a shine on the crown, and pink cheeks (as in the demo)
+  final skull = peoplePath(const [
+    [222, 50],
+    [172, 56],
+    [132, 82],
+    [112, 128],
+    [98, 184],
+    [100, 232],
+    [130, 264],
+    [176, 278],
+    [222, 281],
+    [268, 278],
+    [314, 264],
+    [344, 232],
+    [346, 184],
+    [332, 128],
+    [312, 82],
+    [272, 56],
+  ]);
+  g.save();
+  g.clip(skull);
+  g.fillStyle = const Color(0xFFA8692F);
+  g.fill(peoplePath(const [
+    [322, 120],
+    [326, 190],
+    [312, 240],
+    [250, 272],
+    [150, 268],
+    [90, 240],
+    [90, 300],
+    [360, 300],
+    [370, 120],
+  ]));
+  g.beginPath();
+  g.moveTo(150, 84);
+  g.quadraticCurveTo(176, 66, 214, 62);
+  g.lineWidth = 7;
+  g.lineCap = 'round';
+  g.strokeStyle = const Color(0xFFD59A5C);
+  g.stroke();
+  g.restore();
+  for (final x in const [128.0, 316.0]) {
+    g.fillStyle = const Color.fromRGBO(240, 120, 80, .38);
+    g.beginPath();
+    g.ellipse(x, 190, 21, 12, 0, 0, filmTau);
+    g.fill();
+  }
   splineFill(
       g,
       const [
@@ -487,6 +628,13 @@ void _copy(FilmGfx g, double t, CastPose o, _Cast c, CastJoints j,
             [254, 152],
           ],
           '#6B4633'));
+  g.beginPath();
+  g.moveTo(196, 160);
+  g.quadraticCurveTo(212, 154, 232, 155);
+  g.lineWidth = 5;
+  g.lineCap = 'round';
+  g.strokeStyle = const Color(0xFF93674F);
+  g.stroke();
   g.fillStyle = const Color(0xFF3D261B);
   g.beginPath();
   g.ellipse(206, 173, 6.5, 8.5, .3, 0, filmTau);
@@ -536,12 +684,24 @@ void _copy(FilmGfx g, double t, CastPose o, _Cast c, CastJoints j,
       [222 + side * 38, 146.0],
       [222 + side * 20, 134.0],
     ];
-    final lens = Path()
-      ..moveTo((q[0][0] + q[6][0]) / 2, (q[0][1] + q[6][1]) / 2);
+    // Each corner rounded with radius ~11, like the demo's canvas arcTo.
+    final lens = Path();
     for (var i = 0; i < 7; i++) {
-      final a = q[i];
-      final b = q[(i + 1) % 7];
-      lens.quadraticBezierTo(a[0], a[1], (a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+      final p = q[(i + 6) % 7], c = q[i], n = q[(i + 1) % 7];
+      List<double> toward(List<double> o) {
+        final dx = o[0] - c[0], dy = o[1] - c[1];
+        final len = math.sqrt(dx * dx + dy * dy);
+        final d = math.min(11.0, len / 2);
+        return [c[0] + dx / len * d, c[1] + dy / len * d];
+      }
+
+      final a = toward(p), b = toward(n);
+      if (i == 0) {
+        lens.moveTo(a[0], a[1]);
+      } else {
+        lens.lineTo(a[0], a[1]);
+      }
+      lens.quadraticBezierTo(c[0], c[1], b[0], b[1]);
     }
     return lens..close();
   }
@@ -640,7 +800,12 @@ void _copySign(FilmGfx g, List<double> at, double tilt, double k, String text) {
   g.fillStyle = const Color(0xFFF6DDB8);
   g.fill();
   g.fillStyle = const Color(0xFFC08A3E);
-  for (final p in const [[-88.0, -49.0], [88.0, -49.0], [-88.0, 43.0], [88.0, 43.0]]) {
+  for (final p in const [
+    [-88.0, -49.0],
+    [88.0, -49.0],
+    [-88.0, 43.0],
+    [88.0, 43.0]
+  ]) {
     g.beginPath();
     g.ellipse(p[0], p[1], 4, 4, 0, 0, filmTau);
     g.fill();
@@ -682,8 +847,9 @@ void paintPuppet(
 }
 
 /// Where a hand is on screen (for things held up in it), like the demo's handAt.
-List<double> castHandAt(String name, CastPose pose, double x, double gy,
-    double k, String key, [double d = 58]) {
+List<double> castHandAt(
+    String name, CastPose pose, double x, double gy, double k, String key,
+    [double d = 58]) {
   final c = _cast[name]!;
   final a = _solve(c, pose).arms[key]!;
   return [

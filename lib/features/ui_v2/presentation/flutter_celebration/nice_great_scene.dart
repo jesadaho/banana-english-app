@@ -6,7 +6,15 @@ import 'cast_rig.dart';
 import 'celebrate_teacher.dart';
 import 'film_gfx.dart';
 
-const celebrateCast = ['minnie', 'bogie', 'nina', 'john', 'may', 'max', 'torto'];
+const celebrateCast = [
+  'minnie',
+  'bogie',
+  'nina',
+  'john',
+  'may',
+  'max',
+  'torto'
+];
 
 class NiceGreatScene {
   NiceGreatScene({required this.great, required this.turn});
@@ -23,7 +31,11 @@ class NiceGreatScene {
   void paint(FilmGfx g, double time, double width, double height) {
     final hit = great ? .45 : .7;
     const stop = .09;
-    final story = time < hit ? time : time < hit + stop ? hit : time - stop;
+    final story = time < hit
+        ? time
+        : time < hit + stop
+            ? hit
+            : time - stop;
     final gy = height * .63;
     final u = time - hit;
     final shake = u > 0 && u < .3 ? (1 - u / .3) * 22 : 0.0;
@@ -59,7 +71,8 @@ class NiceGreatScene {
           : who == 'R'
               ? friends[1]
               : friends[0];
-      _actor(g, story, name, pose, width * (spot[1] as double), spot[2] as double, gy, height);
+      _actor(g, story, name, pose, width * (spot[1] as double),
+          spot[2] as double, gy, height);
     }
     if (!great) {
       _burst(g, width * .6, height * .26, u);
@@ -71,14 +84,16 @@ class NiceGreatScene {
       _stars(g, width / 2, gy - 900, time - 1.05, 9);
     }
     g.restore();
-    _word(g, time, great ? 'Great!' : 'Nice!', great ? 1.48 : hit, fit, shake, gy, width);
+    _word(g, time, great ? 'Great!' : 'Nice!', great ? 1.48 : hit, fit, shake,
+        gy, width);
     if (u > 0 && u < .16) {
       g.fillStyle = Color.fromRGBO(255, 255, 255, .55 * (1 - u / .16));
       g.fillRect(0, 0, width, height);
     }
   }
 
-  void _stage(FilmGfx g, double t, double time, double w, double h, double gy, double u, double hit, double rays) {
+  void _stage(FilmGfx g, double t, double time, double w, double h, double gy,
+      double u, double hit, double rays) {
     final cx = w / 2, cy = gy - 560, r = math.sqrt(w * w + h * h);
     final bg = g.createRadialGradient(cx, cy, 30, cx, cy, r * .75);
     if (great) {
@@ -118,14 +133,16 @@ class NiceGreatScene {
     g.fillRect(cx - 520, cy - 520, 1040, 1040);
   }
 
-  void _actor(FilmGfx g, double t, String name, _Pose p, double x0, double k, double gy, double h) {
+  void _actor(FilmGfx g, double t, String name, _Pose p, double x0, double k,
+      double gy, double h) {
     final x = x0 + p.x;
     if (p.x.abs() > 1500 || p.y > 1500) return;
     final air = filmClamp(-p.y / 400);
     final sh = 1 - air;
     g.fillStyle = Color.fromRGBO(80, 40, 10, (great ? .22 : .16) * sh);
     g.beginPath();
-    g.ellipse(x, gy + 6, 190 * k * (.55 + .45 * sh), 26 * k * (.55 + .45 * sh), 0, 0, filmTau);
+    g.ellipse(x, gy + 6, 190 * k * (.55 + .45 * sh), 26 * k * (.55 + .45 * sh),
+        0, 0, filmTau);
     g.fill();
     g.save();
     g.translate(x, gy);
@@ -163,7 +180,11 @@ class NiceGreatScene {
           armR: p.armR,
           eyes: p.eyes,
           mouth: p.mouth,
-          smile: p.mouth > .4 ? 'grin' : p.eyes == 'wide' ? 'o' : 'smile',
+          smile: p.mouth > .4
+              ? 'grin'
+              : p.eyes == 'wide'
+                  ? 'o'
+                  : 'smile',
           brows: p.eyes == 'wide' ? 1.6 : 1.1,
           blush: .35,
           noShadow: true,
@@ -213,7 +234,9 @@ class NiceGreatScene {
       final v = 900 + 600 * filmRnd(i, 2);
       final px = x + math.cos(a) * v * u;
       final py = y + math.sin(a) * v * u + 1600 * u * u;
-      final sc = (26 + 26 * filmRnd(i, 3)) * (1 - filmClamp((u - .7) / .4)) * _outB(u / .15, 2);
+      final sc = (26 + 26 * filmRnd(i, 3)) *
+          (1 - filmClamp((u - .7) / .4)) *
+          _outB(u / .15, 2);
       if (sc <= 0) continue;
       g.save();
       g.translate(px, py);
@@ -237,7 +260,14 @@ class NiceGreatScene {
 
   void _cannons(FilmGfx g, double t, double w, double h) {
     if (!great) return;
-    const conf = ['#FFD94E', '#FFFFFF', '#F98B61', '#A9DACE', '#F59B8C', '#FFE9B0'];
+    const conf = [
+      '#FFD94E',
+      '#FFFFFF',
+      '#F98B61',
+      '#A9DACE',
+      '#F59B8C',
+      '#FFE9B0'
+    ];
     for (var i = 0; i < 110; i++) {
       final left = i.isEven;
       final a = (left ? -1.2 : -1.94) + (filmRnd(i) - .5) * .5;
@@ -247,7 +277,8 @@ class NiceGreatScene {
       if (u < 0 || u > 3.2) continue;
       final drag = 1 - math.exp(-1.6 * u);
       final x = (left ? -20 : w + 20) + math.cos(a) * v * drag / 1.6;
-      final y = h * .7 + math.sin(a) * v * drag / 1.6 + 520 * u * u * .9 + 120 * u;
+      final y =
+          h * .7 + math.sin(a) * v * drag / 1.6 + 520 * u * u * .9 + 120 * u;
       if (y > h + 80) continue;
       g.save();
       g.translate(x, y);
@@ -270,21 +301,24 @@ class NiceGreatScene {
       for (var i = 0; i < 4; i++) {
         g.beginPath();
         final dustR = (46 - i * 8) * (1 + k * .6);
-        g.ellipse(x + s * (120 + 260 * k + i * 50), y - 20 - i * 14 - 40 * k, dustR, dustR, 0, 0, filmTau);
+        g.ellipse(x + s * (120 + 260 * k + i * 50), y - 20 - i * 14 - 40 * k,
+            dustR, dustR, 0, 0, filmTau);
         g.fill();
       }
     }
     g.restore();
   }
 
-  void _word(FilmGfx g, double t, String text, double at, double fit, double shake, double gy, double w) {
+  void _word(FilmGfx g, double t, String text, double at, double fit,
+      double shake, double gy, double w) {
     final u = t - at;
     if (u < 0) return;
     final k = _outB(u / .26, 2.2);
     final sc = filmLerp(2.4, 1, k) * (1 + .015 * math.sin(u * 3));
     g.save();
     g.globalAlpha = filmClamp(u / .08);
-    g.translate(w / 2 + (filmRnd((t * 60).floorToDouble(), 4) - .5) * shake, gy - 1300 * fit - 40);
+    g.translate(w / 2 + (filmRnd((t * 60).floorToDouble(), 4) - .5) * shake,
+        gy - 1300 * fit - 40);
     g.rotate(-.06 + .02 * math.sin(u * 2.2));
     g.scaleBy(sc, sc);
     g.lineWidth = 22;
@@ -345,7 +379,8 @@ _Pose _normalPose(double t, String who) {
   final lean = b ? 1.0 : -1.0;
   if (t > .36 && t < .62) {
     final k = _sm((t - .36) / .22);
-    final arm = k < .5 ? _mix(_down, _fold, k * 2) : _mix(_fold, _wind, k * 2 - 1);
+    final arm =
+        k < .5 ? _mix(_down, _fold, k * 2) : _mix(_fold, _wind, k * 2 - 1);
     if (b) {
       p.armR = arm;
     } else {
@@ -392,7 +427,11 @@ _Pose _normalPose(double t, String who) {
 
 _Pose _greatPose(double t, String who) {
   final p = _Pose();
-  final side = who == 'L' ? -1.0 : who == 'R' ? 1.0 : 0.0;
+  final side = who == 'L'
+      ? -1.0
+      : who == 'R'
+          ? 1.0
+          : 0.0;
   if (who == 'B') {
     if (t < .45) {
       final e = t / .45;
@@ -415,7 +454,11 @@ _Pose _greatPose(double t, String who) {
     p.bend = -side * .12 * (1 - _sm(e));
     if (t < .5) p.x = side * 2000;
   }
-  final lag = who == 'B' ? 0.0 : who == 'L' ? .05 : .09;
+  final lag = who == 'B'
+      ? 0.0
+      : who == 'L'
+          ? .05
+          : .09;
   final u = t - lag;
   if (u > .82 && u < 1) {
     final k = _sm((u - .82) / .18);
@@ -430,10 +473,13 @@ _Pose _greatPose(double t, String who) {
     p.eyes = 'happy';
     p.mouth = .65;
   } else if (u >= 1.48) {
-    final land = u < 1.68 ? math.sin(math.pi * filmClamp((u - 1.48) / .2)) : 0.0;
+    final land =
+        u < 1.68 ? math.sin(math.pi * filmClamp((u - 1.48) / .2)) : 0.0;
     p.crouch = 26 * land;
     final k = _outB((u - 1.48) / .25, 2.4);
-    final jazz = u < 2.1 ? .08 * math.sin(u * 40) * (1 - filmClamp((u - 1.8) / .3)) : 0.0;
+    final jazz = u < 2.1
+        ? .08 * math.sin(u * 40) * (1 - filmClamp((u - 1.8) / .3))
+        : 0.0;
     final out = <double>[_tada[0] + jazz, _tada[1], 0.0];
     final inn = <double>[_present[0] - jazz, _present[1], 0.0];
     if (who == 'L') {

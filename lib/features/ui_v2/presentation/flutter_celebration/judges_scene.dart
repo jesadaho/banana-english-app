@@ -187,6 +187,9 @@ void _capy(FilmGfx g, double t) {
   final smug = t > _capyRaise + .1 && t < _cheer;
   final pose = CastPose(
     noShadow: true,
+    jig: .05 * math.sin(t * 2.4) +
+        (cheer >= 0 ? .16 * (math.sin(cheer * 9)).abs() : 0) +
+        (t > 1 && t < 2.5 ? .03 * math.sin(t * 40) : 0),
     sign: sign,
     signText: '10',
     mouth: cheer >= 0

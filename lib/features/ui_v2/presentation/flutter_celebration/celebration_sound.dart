@@ -35,7 +35,8 @@ Uint8List celebrationChime({required bool great}) {
   }
 
   final bytes = BytesBuilder();
-  void u32(int v) => bytes.add([v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >> 24) & 255]);
+  void u32(int v) =>
+      bytes.add([v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >> 24) & 255]);
   void u16(int v) => bytes.add([v & 255, (v >> 8) & 255]);
   final data = pcm.buffer.asUint8List();
   bytes.add('RIFF'.codeUnits);
@@ -54,7 +55,8 @@ Uint8List celebrationChime({required bool great}) {
   return bytes.toBytes();
 }
 
-Future<void> playCelebrationSound(AudioPlayer player, {required String level}) async {
+Future<void> playCelebrationSound(AudioPlayer player,
+    {required String level}) async {
   try {
     if (level == 'perfect') {
       await player.play(AssetSource('ui_v2_web/studio/lesson-ending/mix.wav'));
@@ -63,7 +65,8 @@ Future<void> playCelebrationSound(AudioPlayer player, {required String level}) a
     } else if (level == 'milestone') {
       await player.play(AssetSource('ui_v2_web/studio/end-moon/mix.wav'));
     } else {
-      await player.play(BytesSource(celebrationChime(great: level == 'great'), mimeType: 'audio/wav'));
+      await player.play(BytesSource(celebrationChime(great: level == 'great'),
+          mimeType: 'audio/wav'));
     }
   } catch (_) {}
 }

@@ -110,7 +110,8 @@ class _UiV2GameResultBodyState extends State<UiV2GameResultBody>
   }
 
   Rect? _shareOrigin() {
-    final box = _shareButtonKey.currentContext?.findRenderObject() as RenderBox?;
+    final box =
+        _shareButtonKey.currentContext?.findRenderObject() as RenderBox?;
     if (box == null || !box.hasSize) return null;
     return box.localToGlobal(Offset.zero) & box.size;
   }
@@ -174,134 +175,149 @@ class _UiV2GameResultBodyState extends State<UiV2GameResultBody>
             child: Column(
               children: [
                 Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.only(top: 20, bottom: 8),
-                    child: Column(
-                      children: [
-                        if (widget.copy.rare)
-                          UiV2Enter(
-                            delay: const Duration(milliseconds: 60),
-                            fromScale: 0.7,
-                            child: _RareChip(
-                              label: en ? '✦ GOLD SIGN · RARE' : '✦ ป้ายทอง · RARE',
-                              textStyle: textStyle,
-                            ),
-                          ),
-                        if (widget.copy.rare) const SizedBox(height: 8),
-                        UiV2Enter(
-                          delay: Duration.zero,
-                          dy: 10,
-                          fromScale: 0.85,
-                          child: _ArtWithRays(
-                            sign: widget.copy.sign,
-                            gold: widget.copy.rare,
-                            rays: _hot,
-                            rare: widget.copy.rare,
-                            spin: _spin,
-                            animate: !still,
-                          ),
-                        ),
-                        UiV2Enter(
-                          delay: const Duration(milliseconds: 120),
-                          child: Text.rich(
-                            TextSpan(
-                              children: [
-                                TextSpan(text: widget.gameName.toUpperCase()),
-                                if (_perfect)
-                                  const TextSpan(
-                                    text: ' · PERFECT',
-                                    style: TextStyle(color: Color(0xFFD48A00)),
-                                  ),
-                              ],
-                            ),
-                            style: AppTheme.latin(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: _hot
-                                  ? const Color(0xFFB07A12)
-                                  : const Color(0xFF3E86B5),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        UiV2Enter(
-                          delay: const Duration(milliseconds: 170),
-                          fromScale: 0.9,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 24),
-                            child: Text(
-                              widget.copy.headline,
-                              key: const ValueKey('ui_v2_game_headline'),
-                              textAlign: TextAlign.center,
-                              style: textStyle(
-                                fontSize: 25,
-                                fontWeight: FontWeight.w700,
-                                color: UiV2Colors.ink,
-                                height: 1.25,
-                              ),
-                            ),
-                          ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(18, 20, 18, 0),
-                          child: Column(
-                            children: [
+                  // Centred in the space above the button on tall phones;
+                  // scrolls when the screen is too short.
+                  child: LayoutBuilder(
+                    builder: (context, box) => SingleChildScrollView(
+                      padding: const EdgeInsets.only(top: 20, bottom: 8),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                            minHeight: math.max(0, box.maxHeight - 28)),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            if (widget.copy.rare)
                               UiV2Enter(
-                                delay: const Duration(milliseconds: 250),
-                                child: _ScoreCard(
-                                  label: en ? 'Correct' : 'ตอบถูก',
-                                  correct: widget.correct,
-                                  total: total,
-                                  instant: still,
+                                delay: const Duration(milliseconds: 60),
+                                fromScale: 0.7,
+                                child: _RareChip(
+                                  label: en
+                                      ? '✦ GOLD SIGN · RARE'
+                                      : '✦ ป้ายทอง · RARE',
                                   textStyle: textStyle,
                                 ),
                               ),
-                              const SizedBox(height: 12),
-                              UiV2Enter(
-                                delay: const Duration(milliseconds: 330),
-                                child: Row(
+                            if (widget.copy.rare) const SizedBox(height: 8),
+                            UiV2Enter(
+                              delay: Duration.zero,
+                              dy: 10,
+                              fromScale: 0.85,
+                              child: _ArtWithRays(
+                                sign: widget.copy.sign,
+                                gold: widget.copy.rare,
+                                rays: _hot,
+                                rare: widget.copy.rare,
+                                spin: _spin,
+                                animate: !still,
+                              ),
+                            ),
+                            UiV2Enter(
+                              delay: const Duration(milliseconds: 120),
+                              child: Text.rich(
+                                TextSpan(
                                   children: [
-                                    Expanded(
-                                      child: _StatTile(
-                                        value: '$pct%',
-                                        label: ContentLocaleResolver
-                                            .uiV2Accuracy(widget.locale),
-                                        textStyle: textStyle,
+                                    TextSpan(
+                                        text: widget.gameName.toUpperCase()),
+                                    if (_perfect)
+                                      const TextSpan(
+                                        text: ' · PERFECT',
+                                        style:
+                                            TextStyle(color: Color(0xFFD48A00)),
                                       ),
+                                  ],
+                                ),
+                                style: AppTheme.latin(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: _hot
+                                      ? const Color(0xFFB07A12)
+                                      : const Color(0xFF3E86B5),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            UiV2Enter(
+                              delay: const Duration(milliseconds: 170),
+                              fromScale: 0.9,
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 24),
+                                child: Text(
+                                  widget.copy.headline,
+                                  key: const ValueKey('ui_v2_game_headline'),
+                                  textAlign: TextAlign.center,
+                                  style: textStyle(
+                                    fontSize: 25,
+                                    fontWeight: FontWeight.w700,
+                                    color: UiV2Colors.ink,
+                                    height: 1.25,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(18, 20, 18, 0),
+                              child: Column(
+                                children: [
+                                  UiV2Enter(
+                                    delay: const Duration(milliseconds: 250),
+                                    child: _ScoreCard(
+                                      label: en ? 'Correct' : 'ตอบถูก',
+                                      correct: widget.correct,
+                                      total: total,
+                                      instant: still,
+                                      textStyle: textStyle,
                                     ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: _StatTile(
-                                        value: widget.elapsedSec == null
-                                            ? '—'
-                                            : formatUiV2Elapsed(
-                                                widget.elapsedSec!),
-                                        label: en ? 'Time used' : 'เวลาที่ใช้',
+                                  ),
+                                  const SizedBox(height: 12),
+                                  UiV2Enter(
+                                    delay: const Duration(milliseconds: 330),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: _StatTile(
+                                            value: '$pct%',
+                                            label: ContentLocaleResolver
+                                                .uiV2Accuracy(widget.locale),
+                                            textStyle: textStyle,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: _StatTile(
+                                            value: widget.elapsedSec == null
+                                                ? '—'
+                                                : formatUiV2Elapsed(
+                                                    widget.elapsedSec!),
+                                            label:
+                                                en ? 'Time used' : 'เวลาที่ใช้',
+                                            textStyle: textStyle,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  if (widget.misses.isNotEmpty) ...[
+                                    const SizedBox(height: 16),
+                                    UiV2Enter(
+                                      delay: const Duration(milliseconds: 400),
+                                      child: _PracticePill(
+                                        key: UiV2GameResultBody.practiceKey,
+                                        label: en
+                                            ? 'Practise ${widget.misses.length} more ${widget.unit}'
+                                            : 'ฝึกอีก ${widget.misses.length} ${widget.unit}',
+                                        more: en ? 'See' : 'ดู',
                                         textStyle: textStyle,
+                                        onTap: _openPractice,
                                       ),
                                     ),
                                   ],
-                                ),
+                                ],
                               ),
-                              if (widget.misses.isNotEmpty) ...[
-                                const SizedBox(height: 16),
-                                UiV2Enter(
-                                  delay: const Duration(milliseconds: 400),
-                                  child: _PracticePill(
-                                    key: UiV2GameResultBody.practiceKey,
-                                    label: en
-                                        ? 'Practise ${widget.misses.length} more ${widget.unit}'
-                                        : 'ฝึกอีก ${widget.misses.length} ${widget.unit}',
-                                    more: en ? 'See' : 'ดู',
-                                    textStyle: textStyle,
-                                    onTap: _openPractice,
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
@@ -473,7 +489,9 @@ Future<void> showUiV2GamePracticeSheet({
               ),
               const SizedBox(height: 2),
               Text(
-                en ? 'Tap 🔊 to listen, then say it' : 'แตะ 🔊 ฟังแล้วลองพูดตาม',
+                en
+                    ? 'Tap 🔊 to listen, then say it'
+                    : 'แตะ 🔊 ฟังแล้วลองพูดตาม',
                 style: textStyle(fontSize: 14, color: UiV2Colors.muted),
               ),
               const SizedBox(height: 14),
@@ -588,7 +606,7 @@ class _ArtWithRays extends StatelessWidget {
   final Animation<double> spin;
   final bool animate;
 
-  static const _artHeight = 214.0;
+  static const _artHeight = 180.0;
 
   @override
   Widget build(BuildContext context) {
@@ -971,12 +989,11 @@ class _ShareButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final button = Material(
       key: anchorKey,
-      color: hot ? UiV2Colors.yellow : Colors.white.withValues(alpha: 0.92),
+      // Always white; a perfect run still draws the eye with the wiggle.
+      color: Colors.white,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: hot ? const Color(0xFFE5AA10) : const Color(0xFFE9DED0),
-        ),
+        side: const BorderSide(color: Color(0xFFE9DED0)),
       ),
       shadowColor: Colors.transparent,
       child: InkWell(
@@ -998,9 +1015,9 @@ class _ShareButton extends StatelessWidget {
     final framed = DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(14),
-        boxShadow: hot
-            ? const [BoxShadow(color: Color(0xFFE5AA10), offset: Offset(0, 3))]
-            : null,
+        boxShadow: const [
+          BoxShadow(color: Color(0xFFE9DED0), offset: Offset(0, 3)),
+        ],
       ),
       child: button,
     );

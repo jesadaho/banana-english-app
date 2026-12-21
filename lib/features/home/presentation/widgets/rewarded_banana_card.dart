@@ -13,10 +13,16 @@ import '../../../../core/theme/app_theme.dart';
 
 /// Watch a rewarded ad for 1 banana. Shown only for ads arm B with watches left.
 /// [soft] is the warm-tinted variant used inside the banana sheets.
+/// [look] picks the banana wallet's button styles instead of the card.
 class RewardedBananaCard extends ConsumerStatefulWidget {
-  const RewardedBananaCard({super.key, this.soft = false});
+  const RewardedBananaCard({
+    super.key,
+    this.soft = false,
+    this.look = RewardedBananaLook.card,
+  });
 
   final bool soft;
+  final RewardedBananaLook look;
 
   @override
   ConsumerState<RewardedBananaCard> createState() => _RewardedBananaCardState();
@@ -80,6 +86,20 @@ class _RewardedBananaCardState extends ConsumerState<RewardedBananaCard> {
     final left = remaining > 2
         ? (english ? 'No daily limit' : 'ดูได้ไม่จำกัด')
         : (english ? '$remaining left today' : 'เหลือ $remaining ครั้งวันนี้');
+    if (widget.look != RewardedBananaLook.card) {
+      return _WalletAdButton(
+        primary: widget.look == RewardedBananaLook.walletPrimary,
+        label: widget.look == RewardedBananaLook.walletPrimary
+            ? (english ? 'Watch an ad' : 'ดูโฆษณา รับ')
+            : (english ? 'Or watch an ad' : 'หรือดูโฆษณา รับ'),
+        left: remaining > 2
+            ? null
+            : (english ? '$remaining left' : 'เหลือ $remaining ครั้ง'),
+        busy: _busy,
+        style: style,
+        onTap: () => unawaited(_watch()),
+      );
+    }
     final radius = BorderRadius.circular(18);
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.sm),
@@ -187,3 +207,127 @@ class _RewardedBananaCardState extends ConsumerState<RewardedBananaCard> {
 }
 
 const _ink = Color(0xFF2E211B);
+
+enum RewardedBananaLook { card, walletPrimary, walletSecondary }
+
+/// Banana wallet ad button: big yellow when bananas are left, a soft
+/// yellow second choice under the Pro card when they run out.
+class _WalletAdButton extends StatelessWidget {
+  const _WalletAdButton({
+    required this.primary,
+    required this.label,
+    required this.left,
+    required this.busy,
+    required this.style,
+    required this.onTap,
+  });
+
+  final bool primary;
+  final String label;
+  final String? left;
+  final bool busy;
+  final TextStyle Function({
+    required double size,
+    FontWeight weight,
+    Color color,
+  }) style;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(primary ? 16 : 14);
+    final edge = primary ? const Color(0xFFD9A21B) : const Color(0xFFF3D98A);
+    return Container(
+      key: const ValueKey('rewarded_banana_card'),
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        boxShadow: primary
+            ? [BoxShadow(color: edge, offset: const Offset(0, 4))]
+            : null,
+      ),
+      child: Material(
+        color: primary ? const Color(0xFFF6C945) : const Color(0xFFFFF6DC),
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: primary ? BorderSide.none : BorderSide(color: edge, width: 1.5),
+        ),
+        child: InkWell(
+          onTap: busy ? null : onTap,
+          borderRadius: radius,
+          child: SizedBox(
+            height: primary ? 54 : 50,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (busy)
+                  const SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.4,
+                      color: _ink,
+                    ),
+                  )
+                else ...[
+                  Image.asset(
+                    'assets/images/ui_v2/ad_banana.webp',
+                    width: 26,
+                    height: 26,
+                    errorBuilder: (_, __, ___) =>
+                        Text('📺', style: AppTheme.emoji(18)),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    label,
+                    style:
+                        style(size: primary ? 16 : 15, weight: FontWeight.w700),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(8, 2, 6, 2),
+                    decoration: BoxDecoration(
+                      color: primary ? Colors.white : const Color(0xFFF6C945),
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '+1',
+                          style: AppTheme.latin(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                            color: _ink,
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                        Image.asset(
+                          'assets/images/home/banana_icon.webp',
+                          width: 16,
+                          height: 16,
+                          errorBuilder: (_, __, ___) =>
+                              Text('🍌', style: AppTheme.emoji(13)),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (left != null) ...[
+                    const SizedBox(width: 8),
+                    Text(
+                      left!,
+                      style: style(
+                        size: 12,
+                        weight: FontWeight.w500,
+                        color: const Color(0xFF8A6A2A),
+                      ),
+                    ),
+                  ],
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
