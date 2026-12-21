@@ -6,6 +6,13 @@ class RuntimeKeys {
     this.groqApiKey,
     this.groqKeyId,
     this.sttFallback,
+    this.sttProvider,
+    this.deepinfraApiKey,
+    this.deepinfraModel,
+    this.openrouterApiKey,
+    this.openrouterModel,
+    this.togetherApiKey,
+    this.togetherModel,
     this.defaultTtsMode,
     this.geminiTtsKey,
     this.geminiTtsModel,
@@ -26,6 +33,27 @@ class RuntimeKeys {
 
   /// When Groq cannot be issued (`gcp`), the app should use Banana STT proxy.
   final String? sttFallback;
+
+  /// `together`, `deepinfra`, or `openrouter` when this build should call that host directly.
+  final String? sttProvider;
+
+  /// DeepInfra key for this launch. Also sent as the OpenRouter fallback.
+  final String? deepinfraApiKey;
+
+  /// DeepInfra Whisper model id, e.g. `openai/whisper-large-v3-turbo`.
+  final String? deepinfraModel;
+
+  /// OpenRouter key for this launch. The app pins Groq on each request.
+  final String? openrouterApiKey;
+
+  /// OpenRouter Whisper model id, e.g. `openai/whisper-large-v3-turbo`.
+  final String? openrouterModel;
+
+  /// Together key for this launch. The app calls Together before OpenRouter.
+  final String? togetherApiKey;
+
+  /// Together Whisper model id, e.g. `openai/whisper-large-v3`.
+  final String? togetherModel;
   final String? defaultTtsMode;
 
   /// Gemini API key kept encrypted in memory for client-direct TTS.
@@ -56,6 +84,9 @@ class RuntimeKeys {
 
   bool get isSttConfigured =>
       (groqApiKey != null && groqApiKey!.trim().isNotEmpty) ||
+      (deepinfraApiKey != null && deepinfraApiKey!.trim().isNotEmpty) ||
+      (openrouterApiKey != null && openrouterApiKey!.trim().isNotEmpty) ||
+      (togetherApiKey != null && togetherApiKey!.trim().isNotEmpty) ||
       sttFallback == 'gcp';
 
   bool get isGeminiTtsConfigured =>

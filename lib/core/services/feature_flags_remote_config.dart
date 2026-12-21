@@ -83,7 +83,7 @@ class FeatureFlags {
     this.yearRecapHidesAt = yearRecapHidesAtDefaultIso,
     this.subscriptionSaleEnabled = false,
     this.liveTalkEnabled = false,
-    this.officialSpeakTrials = 1,
+    this.officialSpeakTrials = 0,
     this.gamesGridColumns = 3,
     this.clipsEnabled = false,
     this.clipsLockEnabled = false,
@@ -156,9 +156,9 @@ class FeatureFlags {
   /// Free Official-Host speaks for a free user. `0` means Pro only.
   final int officialSpeakTrials;
 
-  /// Negative or huge values fall back to one trial. `0` is intentional.
+  /// Negative or huge values fall back to Pro only. `0` is intentional.
   static int parseOfficialSpeakTrials(int raw) {
-    if (raw < 0 || raw > 20) return 1;
+    if (raw < 0 || raw > 20) return 0;
     return raw;
   }
 
@@ -253,7 +253,7 @@ class FeatureFlagsRemoteConfig {
           yearRecapHidesAtDefaultIso,
       FeatureFlagsRemoteConfigKeys.keySubscriptionSaleEnabled: false,
       FeatureFlagsRemoteConfigKeys.keyLiveTalkEnabled: false,
-      FeatureFlagsRemoteConfigKeys.keyLiveTalkOfficialSpeakTrials: 1,
+      FeatureFlagsRemoteConfigKeys.keyLiveTalkOfficialSpeakTrials: 0,
       FeatureFlagsRemoteConfigKeys.keyGamesGridColumns: 3,
       FeatureFlagsRemoteConfigKeys.keyClipsEnabled: false,
       FeatureFlagsRemoteConfigKeys.keyClipsLockEnabled: false,

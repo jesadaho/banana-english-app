@@ -339,6 +339,11 @@ class _StreakScreenState extends ConsumerState<StreakScreen> {
       goLearnBasics(context);
       return;
     }
+    // v2 rewards page: its own top-level route, no Train tab flash.
+    if (returnRoute == '/lesson-rewards') {
+      context.go(returnRoute);
+      return;
+    }
     if (returnRoute == '/learn/everyday-english') {
       goLearnEverydayEnglish(context);
       return;

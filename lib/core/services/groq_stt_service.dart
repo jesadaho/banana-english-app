@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -10,32 +11,39 @@ import '../config/runtime_keys.dart';
 import 'audio_recording_service.dart';
 
 /// Hybrid STT: records locally, transcribes via Groq Whisper API.
+/// One Groq failure goes straight to GCP. The take is not sent to Groq again.
 class GroqSttService {
   GroqSttService(
     this._recordingService, {
     required RuntimeKeys Function() keys,
-    required Future<RuntimeKeys> Function() refreshKeys,
-    required void Function(RuntimeKeys) persistKeys,
     required Dio bananaDio,
     required AnalyticsService analytics,
     required bool Function() forceGcpStt,
   })  : _keys = keys,
-        _refreshKeys = refreshKeys,
-        _persistKeys = persistKeys,
         _bananaDio = bananaDio,
         _analytics = analytics,
         _forceGcpStt = forceGcpStt;
 
   final AudioRecordingService _recordingService;
   final RuntimeKeys Function() _keys;
-  final Future<RuntimeKeys> Function() _refreshKeys;
-  final void Function(RuntimeKeys) _persistKeys;
   final Dio _bananaDio;
   final AnalyticsService _analytics;
   final bool Function() _forceGcpStt;
+  String? _gcpAccessToken;
+  DateTime? _gcpTokenExpiry;
+  String? _gcpProjectId;
+
+  /// `groq`, `together`, `deepinfra`, `openrouter`, or `gcp` for the last successful transcript.
+  String? lastProvider;
 
   static const _groqBaseUrl = 'https://api.groq.com/openai/v1';
   static const _whisperModel = 'whisper-large-v3-turbo';
+  static const _deepinfraBaseUrl = 'https://api.deepinfra.com/v1';
+  static const _deepinfraModel = 'openai/whisper-large-v3-turbo';
+  static const _openrouterBaseUrl = 'https://openrouter.ai/api/v1';
+  static const _openrouterModel = 'openai/whisper-large-v3-turbo';
+  static const _togetherBaseUrl = 'https://api.together.ai/v1';
+  static const _togetherModel = 'openai/whisper-large-v3';
 
   /// Base context that steers Whisper toward Thai-accented English.
   /// Avoid "Expect …" openers — Whisper often leaks them when audio is unclear.
@@ -375,6 +383,116 @@ class GroqSttService {
     return buf.toString();
   }
 
+  /// DeepInfra drops short words when the Groq accent prompt is attached.
+  /// The first request carries only the target. A blank or off-target short
+  /// result is retried with no prompt.
+  static String buildDeepinfraPrompt({
+    Iterable<String> expectedWords = const [],
+    String? likelyPhrase,
+  }) {
+    final target = _deepinfraHintTarget(
+      likelyPhrase: likelyPhrase,
+      expectedWords: expectedWords,
+    );
+    if (target == null) return '';
+    if (isShortPhraseTarget(target)) {
+      final bare = target.replaceAll(RegExp(r'[.!?]+$'), '').trim();
+      if (bare.isEmpty) return '';
+      return '$bare. $bare. $bare.';
+    }
+    return target;
+  }
+
+  /// Target hint wins over a caller prompt such as the Thai accent paragraph.
+  /// Spelling and Thai-mix turns pass no target, so their own prompt stays.
+  static String deepinfraRequestPrompt({
+    String? prompt,
+    Iterable<String> expectedWords = const [],
+    String? likelyPhrase,
+  }) {
+    final hinted = buildDeepinfraPrompt(
+      expectedWords: expectedWords,
+      likelyPhrase: likelyPhrase,
+    );
+    if (hinted.isNotEmpty) return hinted;
+    return prompt?.trim() ?? '';
+  }
+
+  static String? _deepinfraHintTarget({
+    required String? likelyPhrase,
+    required Iterable<String> expectedWords,
+  }) {
+    final phrase = likelyPhrase?.trim() ?? '';
+    if (phrase.isNotEmpty) {
+      if (isShortPhraseTarget(phrase)) return phrase;
+      // Groq emoji hints such as "Teacher. Teacher is a job."
+      final head = phrase.split(RegExp(r'[.!?]')).first.trim();
+      if (isSingleWordTarget(head)) return head;
+      return phrase;
+    }
+    final words = <String>[];
+    for (final raw in expectedWords) {
+      final word = raw.trim();
+      if (word.isEmpty) continue;
+      if (!words.any((seen) => seen.toLowerCase() == word.toLowerCase())) {
+        words.add(word);
+      }
+    }
+    if (words.length == 1 && isShortPhraseTarget(words.first)) {
+      return words.first;
+    }
+    return null;
+  }
+
+  /// True when a hinted short word came back as something else, such as
+  /// rice heard as RIC. A second pass with no prompt can recover Rice.
+  /// OpenRouter JSON body that pins Whisper to Groq. Multipart uploads do not
+  /// carry provider routing, and an unpinned call can land on DeepInfra.
+  static Map<String, dynamic> openRouterTranscriptionBody({
+    required String audioBase64,
+    required String format,
+    required String model,
+    String? language,
+    String? prompt,
+    String responseFormat = 'verbose_json',
+  }) {
+    return {
+      'model': model,
+      'input_audio': {'data': audioBase64, 'format': format},
+      if (language != null && language.isNotEmpty) 'language': language,
+      'temperature': 0,
+      if (prompt != null && prompt.trim().isNotEmpty) 'prompt': prompt.trim(),
+      'response_format': responseFormat,
+      if (responseFormat == 'verbose_json')
+        'timestamp_granularities': ['word'],
+      'provider': {
+        'only': ['groq'],
+        'allow_fallbacks': false,
+      },
+    };
+  }
+
+  static String audioFormatFromFilename(String filename) {
+    final dot = filename.lastIndexOf('.');
+    if (dot < 0 || dot == filename.length - 1) return 'wav';
+    final ext = filename.substring(dot + 1).toLowerCase();
+    const allowed = {'wav', 'mp3', 'flac', 'm4a', 'ogg', 'webm', 'aac'};
+    return allowed.contains(ext) ? ext : 'wav';
+  }
+
+  static bool deepinfraHintMissedShortTarget({
+    required String cleaned,
+    String? likelyPhrase,
+    Iterable<String> expectedWords = const [],
+  }) {
+    final target = _deepinfraHintTarget(
+      likelyPhrase: likelyPhrase,
+      expectedWords: expectedWords,
+    );
+    if (target == null || !isShortPhraseTarget(target)) return false;
+    return _plainWords(cleaned).join(' ') != _plainWords(target).join(' ');
+  }
+
   /// [shareAudioSession]: see [AudioRecordingService.start] (Live Talk).
   Future<void> startListening({bool shareAudioSession = false}) {
     return _recordingService.start(shareAudioSession: shareAudioSession);
@@ -493,6 +611,115 @@ class GroqSttService {
       );
     }
 
+    if (!forceGcp && _hasTogether(keys)) {
+      final effectivePrompt = deepinfraRequestPrompt(
+        prompt: prompt,
+        expectedWords: expectedWords,
+        likelyPhrase: likelyPhrase,
+      );
+      try {
+        return await _transcribeVerboseWithGroq(
+          audioBytes,
+          filename: filename,
+          prompt: effectivePrompt,
+          likelyPhrase: likelyPhrase,
+          expectedWords: expectedWords,
+          language: language,
+          source: sttSource,
+          peakDb: peakDb,
+          provider: 'together',
+        );
+      } on SttException catch (error) {
+        // Silence stays silence. Any other Together failure tries OpenRouter
+        // when that key was issued with the Together config.
+        if (error.kind == 'no_speech') rethrow;
+        if (!_hasOpenRouter(keys)) {
+          final fallback = await _fallbackToGcp(
+            audioBytes,
+            filename: filename,
+            language: language,
+            source: sttSource,
+            likelyPhrase: likelyPhrase,
+            expectedWords: expectedWords,
+          );
+          if (fallback != null) return fallback;
+          rethrow;
+        }
+      }
+    }
+
+    if (!forceGcp && _hasOpenRouter(keys)) {
+      final effectivePrompt = deepinfraRequestPrompt(
+        prompt: prompt,
+        expectedWords: expectedWords,
+        likelyPhrase: likelyPhrase,
+      );
+      try {
+        return await _transcribeVerboseWithGroq(
+          audioBytes,
+          filename: filename,
+          prompt: effectivePrompt,
+          likelyPhrase: likelyPhrase,
+          expectedWords: expectedWords,
+          language: language,
+          source: sttSource,
+          peakDb: peakDb,
+          provider: 'openrouter',
+        );
+      } on SttException catch (error) {
+        // Silence stays silence. Together falls back only to OpenRouter.
+        // An OpenRouter-primary build still tries DeepInfra when that key
+        // was issued with the OpenRouter config.
+        if (error.kind == 'no_speech') rethrow;
+        if (keys.sttProvider == 'together' || !_hasDeepinfra(keys)) {
+          final fallback = await _fallbackToGcp(
+            audioBytes,
+            filename: filename,
+            language: language,
+            source: sttSource,
+            likelyPhrase: likelyPhrase,
+            expectedWords: expectedWords,
+          );
+          if (fallback != null) return fallback;
+          rethrow;
+        }
+      }
+    }
+
+    if (!forceGcp && _hasDeepinfra(keys)) {
+      final effectivePrompt = deepinfraRequestPrompt(
+        prompt: prompt,
+        expectedWords: expectedWords,
+        likelyPhrase: likelyPhrase,
+      );
+      try {
+        return await _transcribeVerboseWithGroq(
+          audioBytes,
+          filename: filename,
+          prompt: effectivePrompt,
+          likelyPhrase: likelyPhrase,
+          expectedWords: expectedWords,
+          language: language,
+          source: sttSource,
+          peakDb: peakDb,
+          provider: 'deepinfra',
+        );
+      } on SttException catch (error) {
+        if (error.kind != 'no_speech') {
+          final fallback = await _fallbackToGcp(
+            audioBytes,
+            filename: filename,
+            language: language,
+            source: sttSource,
+            likelyPhrase: likelyPhrase,
+            expectedWords: expectedWords,
+          );
+          if (fallback != null) return fallback;
+        }
+        rethrow;
+      }
+    }
+
     if (forceGcp || keys.sttFallback == 'gcp' || !_hasGroqKey(keys)) {
       return _transcribeWithGcp(
         audioBytes,
@@ -501,6 +728,8 @@ class GroqSttService {
         source: sttSource,
         didFallback: !forceGcp,
         forcedDebug: forceGcp,
+        likelyPhrase: likelyPhrase,
+        expectedWords: expectedWords,
       );
     }
 
@@ -517,24 +746,25 @@ class GroqSttService {
         filename: filename,
         prompt: effectivePrompt,
         likelyPhrase: likelyPhrase,
+        expectedWords: expectedWords,
         language: language,
         source: sttSource,
+        peakDb: peakDb,
       );
     } on SttException catch (error) {
-      final classified = error.kind;
-      if (classified == 'rate_limited' ||
-          classified == 'http_5xx' ||
-          classified == 'timeout') {
-        await _reportGroqHealth(keys.groqKeyId, error.statusCode);
-        final retried = await _retryGroqOrGcp(
+      // Silence is not a Groq outage. Every other Groq failure goes to GCP
+      // once, without fetching a new key or trying Groq again.
+      if (error.kind != 'no_speech') {
+        unawaited(_reportGroqHealth(keys.groqKeyId, error.statusCode));
+        final fallback = await _fallbackToGcp(
           audioBytes,
           filename: filename,
-          prompt: effectivePrompt,
-          likelyPhrase: likelyPhrase,
           language: language,
           source: sttSource,
+          likelyPhrase: likelyPhrase,
+          expectedWords: expectedWords,
         );
-        if (retried != null) return retried;
+        if (fallback != null) return fallback;
       }
       rethrow;
     }
@@ -545,23 +775,47 @@ class GroqSttService {
     required String filename,
     required String prompt,
     String? likelyPhrase,
+    Iterable<String> expectedWords = const [],
     String? language = 'en',
     String responseFormat = 'verbose_json',
     String source = 'app',
+    double? peakDb,
+    String provider = 'groq',
   }) async {
-    final apiKey = _keys().groqApiKey?.trim();
+    final together = provider == 'together';
+    final openrouter = provider == 'openrouter';
+    final deepinfra = provider == 'deepinfra';
+    final hintedDirect = together || deepinfra || openrouter;
+    final configuredModel = together
+        ? _keys().togetherModel?.trim()
+        : openrouter
+            ? _keys().openrouterModel?.trim()
+            : _keys().deepinfraModel?.trim();
+    final apiKey = together
+        ? _keys().togetherApiKey?.trim()
+        : openrouter
+            ? _keys().openrouterApiKey?.trim()
+            : deepinfra
+                ? _keys().deepinfraApiKey?.trim()
+                : _keys().groqApiKey?.trim();
     if (apiKey == null || apiKey.isEmpty) {
       throw _fail(
         _notReadyMessage,
         errorType: 'auth',
-        provider: 'groq',
+        provider: provider,
         source: source,
       );
     }
 
     final dio = Dio(
       BaseOptions(
-        baseUrl: _groqBaseUrl,
+        baseUrl: together
+            ? _togetherBaseUrl
+            : openrouter
+                ? _openrouterBaseUrl
+                : deepinfra
+                    ? _deepinfraBaseUrl
+                    : _groqBaseUrl,
         connectTimeout:
             const Duration(milliseconds: ApiConfig.connectTimeoutMs),
         receiveTimeout:
@@ -572,71 +826,147 @@ class GroqSttService {
       ),
     );
 
+    final directModel = (configuredModel != null && configuredModel.isNotEmpty)
+        ? configuredModel
+        : (together
+            ? _togetherModel
+            : openrouter
+                ? _openrouterModel
+                : _deepinfraModel);
+
     FormData form({String? withPrompt, String format = 'verbose_json'}) =>
         FormData.fromMap({
           'file': MultipartFile.fromBytes(
             audioBytes,
             filename: filename,
           ),
-          'model': _whisperModel,
+          'model': (deepinfra || together) ? directModel : _whisperModel,
           if (language != null && language.isNotEmpty) 'language': language,
           if (withPrompt != null && withPrompt.isNotEmpty) 'prompt': withPrompt,
           'response_format': format,
           if (format == 'verbose_json') 'timestamp_granularities[]': 'word',
         });
 
-    // On silent audio Whisper echoes the prompt; without one it returns
-    // nothing (or a stock filler like "Thank you").
-    Future<Map<String, dynamic>?> promptless() => dio
-        .post<Map<String, dynamic>>(
+    Future<Map<String, dynamic>?> postTranscription({
+      String? withPrompt,
+      String format = 'verbose_json',
+    }) async {
+      if (openrouter) {
+        final response = await dio.post<Map<String, dynamic>>(
           '/audio/transcriptions',
-          data: form(format: 'verbose_json'),
-        )
-        .then<Map<String, dynamic>?>((r) => r.data)
-        .catchError((Object _) => null);
-
-    try {
+          data: openRouterTranscriptionBody(
+            audioBase64: base64Encode(audioBytes),
+            format: audioFormatFromFilename(filename),
+            model: directModel,
+            language: language,
+            prompt: withPrompt,
+            responseFormat: format,
+          ),
+        );
+        return response.data;
+      }
       final response = await dio.post<Map<String, dynamic>>(
         '/audio/transcriptions',
-        data: form(withPrompt: prompt, format: responseFormat),
+        data: form(withPrompt: withPrompt, format: format),
+      );
+      return response.data;
+    }
+
+    // On silent audio Whisper echoes the prompt; without one it returns
+    // nothing (or a stock filler like "Thank you").
+    Future<Map<String, dynamic>?> promptless() =>
+        postTranscription(format: 'verbose_json')
+            .catchError((Object _) => null);
+
+    try {
+      final responseData = await postTranscription(
+        withPrompt: prompt,
+        format: responseFormat,
       );
 
-      final text = response.data?['text'] as String?;
+      var payload = responseData ?? <String, dynamic>{};
+      var text = payload['text'] as String?;
+      // DeepInfra can return a blank transcript for a real short word when
+      // the bias prompt is attached. Ask again with no prompt before calling
+      // the take silence.
+      if ((text == null || !containsSpokenTokens(text)) &&
+          hintedDirect &&
+          prompt.trim().isNotEmpty) {
+        final plain = await promptless();
+        if (plain != null) {
+          payload = plain;
+          text = plain['text'] as String?;
+        }
+      }
       if (text == null || text.trim().isEmpty) {
         throw _fail(
           _noSpeechMessage,
           errorType: 'no_speech',
-          provider: 'groq',
+          provider: provider,
           source: source,
           reason: 'empty_text',
         );
       }
-      if (_looksLikeNoSpeech(response.data ?? {})) {
+      if (_looksLikeNoSpeech(payload)) {
         throw _fail(
           _noSpeechMessage,
           errorType: 'no_speech',
-          provider: 'groq',
+          provider: provider,
           source: source,
           reason: 'whisper_no_speech',
         );
       }
-      final trimmed = text.trim();
-      final words = _parseVerboseWords(response.data ?? {});
-      final cleaned = cleanTranscript(
+      var trimmed = text.trim();
+      var words = _parseVerboseWords(payload);
+      var cleaned = cleanTranscript(
         trimmed,
         words: words,
         likelyPhrase: likelyPhrase,
       );
+      var recoveredWithoutPrompt = false;
+      // A repeated hint can turn rice into RIC. Ask once more with no prompt
+      // and keep that pass when it hears the target.
+      if (hintedDirect &&
+          prompt.trim().isNotEmpty &&
+          deepinfraHintMissedShortTarget(
+            cleaned: cleaned,
+            likelyPhrase: likelyPhrase,
+            expectedWords: expectedWords,
+          )) {
+        final plain = await promptless();
+        final plainText = (plain?['text'] as String?)?.trim() ?? '';
+        if (plain != null && containsSpokenTokens(plainText)) {
+          final plainCleaned = cleanTranscript(
+            plainText,
+            words: _parseVerboseWords(plain),
+            likelyPhrase: likelyPhrase,
+          );
+          if (!deepinfraHintMissedShortTarget(
+            cleaned: plainCleaned,
+            likelyPhrase: likelyPhrase,
+            expectedWords: expectedWords,
+          )) {
+            payload = plain;
+            text = plainText;
+            trimmed = plainText;
+            words = _parseVerboseWords(plain);
+            cleaned = plainCleaned;
+            recoveredWithoutPrompt = true;
+          }
+        }
+      }
       if (cleaned.isEmpty ||
           looksLikePromptLeakage(cleaned) ||
           looksLikeSilenceHallucination(
             cleaned,
             likelyPhrase: likelyPhrase,
+            expectedWords: expectedWords,
+            peakDb: peakDb,
           )) {
         throw _fail(
           _noSpeechMessage,
           errorType: 'no_speech',
-          provider: 'groq',
+          provider: provider,
           source: source,
           reason: cleaned.isEmpty
               ? 'cleaned_empty'
@@ -645,13 +975,21 @@ class GroqSttService {
                   : 'hallucination',
         );
       }
-      if (prompt.trim().isNotEmpty && _isDrawnFromPrompt(cleaned, prompt)) {
+      if (!recoveredWithoutPrompt &&
+          prompt.trim().isNotEmpty &&
+          _isDrawnFromPrompt(cleaned, prompt)) {
         final plain = await promptless();
-        if (plain != null && _promptlessHeardNothing(plain, cleaned)) {
+        if (plain != null &&
+            _promptlessHeardNothing(plain, cleaned) &&
+            !keepsSpokenTargetDespitePromptlessMiss(
+              cleaned: cleaned,
+              likelyPhrase: likelyPhrase,
+              peakDb: peakDb,
+            )) {
           throw _fail(
             _noSpeechMessage,
             errorType: 'no_speech',
-            provider: 'groq',
+            provider: provider,
             source: source,
             reason: 'prompt_echo',
           );
@@ -660,10 +998,11 @@ class GroqSttService {
 
       final cleanedWords =
           words.isNotEmpty ? _trimLeadingHallucinatedWords(words) : words;
+      lastProvider = provider;
       return SttVerboseResult(text: cleaned, words: cleanedWords);
     } on DioException catch (e) {
-      debugPrint('Groq Whisper error: ${e.message}');
-      throw _exceptionFromDio(e, provider: 'groq', source: source);
+      debugPrint('$provider Whisper error: ${e.message}');
+      throw _exceptionFromDio(e, provider: provider, source: source);
     } on SttException {
       rethrow;
     } catch (e) {
@@ -672,6 +1011,8 @@ class GroqSttService {
   }
 
   static const _silencePeakDb = -45.0;
+  /// Below this, a take can still be room noise that Whisper turns into the prompt.
+  static const _spokenTargetPeakDb = -26.0;
   static const _minSpeechDuration = Duration(milliseconds: 400);
   static const _noAmplitudeSkipDuration = Duration(milliseconds: 800);
   static const _flatAmbientPeakDb = -26.0;
@@ -715,30 +1056,29 @@ class GroqSttService {
   bool _hasGroqKey(RuntimeKeys keys) =>
       keys.groqApiKey != null && keys.groqApiKey!.trim().isNotEmpty;
 
-  Future<SttVerboseResult?> _retryGroqOrGcp(
+  bool _hasDeepinfra(RuntimeKeys keys) =>
+      (keys.sttProvider == 'deepinfra' || keys.sttProvider == 'openrouter') &&
+      keys.deepinfraApiKey != null &&
+      keys.deepinfraApiKey!.trim().isNotEmpty;
+
+  bool _hasTogether(RuntimeKeys keys) =>
+      keys.sttProvider == 'together' &&
+      keys.togetherApiKey != null &&
+      keys.togetherApiKey!.trim().isNotEmpty;
+
+  bool _hasOpenRouter(RuntimeKeys keys) =>
+      (keys.sttProvider == 'openrouter' || keys.sttProvider == 'together') &&
+      keys.openrouterApiKey != null &&
+      keys.openrouterApiKey!.trim().isNotEmpty;
+
+  Future<SttVerboseResult?> _fallbackToGcp(
     Uint8List audioBytes, {
     required String filename,
-    required String prompt,
-    String? likelyPhrase,
     String? language,
     required String source,
+    String? likelyPhrase,
+    Iterable<String> expectedWords = const [],
   }) async {
-    try {
-      final next = await _refreshKeys();
-      _persistKeys(next);
-      if (_hasGroqKey(next)) {
-        return await _transcribeVerboseWithGroq(
-          audioBytes,
-          filename: filename,
-          prompt: prompt,
-          likelyPhrase: likelyPhrase,
-          language: language,
-          source: source,
-        );
-      }
-    } catch (e) {
-      debugPrint('Groq STT key refresh failed: $e');
-    }
     // Recordings are WAV now; the server also decodes older M4A via Speech v2.
     try {
       return await _transcribeWithGcp(
@@ -748,6 +1088,8 @@ class GroqSttService {
         source: source,
         didFallback: true,
         forcedDebug: false,
+        likelyPhrase: likelyPhrase,
+        expectedWords: expectedWords,
       );
     } on SttException catch (e) {
       // GCP heard silence: say so, not "busy" from the Groq error.
@@ -767,21 +1109,33 @@ class GroqSttService {
     required String source,
     required bool didFallback,
     required bool forcedDebug,
+    String? likelyPhrase,
+    Iterable<String> expectedWords = const [],
   }) async {
     try {
+      final phrase = likelyPhrase?.trim() ?? '';
+      final hints = <String>[
+        for (final word in expectedWords)
+          if (word.trim().isNotEmpty) word.trim(),
+      ];
       debugPrint(
         'GCP STT upload $filename ${audioBytes.length}b lang=$language '
-        'fallback=$didFallback forced=$forcedDebug',
+        'fallback=$didFallback forced=$forcedDebug '
+        'phrase=${phrase.isEmpty ? '-' : phrase}',
       );
-      final form = FormData.fromMap({
-        'file': MultipartFile.fromBytes(audioBytes, filename: filename),
-        if (language != null && language.isNotEmpty) 'language': language,
-      });
-      final response = await _bananaDio.post<Map<String, dynamic>>(
-        '/api/v2/stt/transcribe',
-        data: form,
-      );
-      final text = (response.data?['text'] as String?)?.trim() ?? '';
+      final text = await _recognizeGcpDirect(
+            audioBytes,
+            language: language,
+            likelyPhrase: phrase,
+            expectedWords: hints,
+          ) ??
+          await _recognizeGcpViaServer(
+            audioBytes,
+            filename: filename,
+            language: language,
+            likelyPhrase: phrase,
+            expectedWords: hints,
+          );
       if (text.isEmpty ||
           looksLikeSilenceHallucination(text, trustShortReplies: true)) {
         throw _fail(
@@ -806,11 +1160,12 @@ class GroqSttService {
           }).catchError((_) {}),
         );
       }
+      lastProvider = 'gcp';
       return SttVerboseResult(text: text);
     } on SttException {
       rethrow;
     } on DioException catch (e) {
-      debugPrint('GCP STT Dio error: ${e.response?.statusCode} ${e.response?.data}');
+      debugPrint('GCP STT Dio error: ${e.response?.statusCode}');
       throw _exceptionFromDio(
         e,
         provider: 'gcp',
@@ -830,6 +1185,181 @@ class GroqSttService {
         forcedDebug: forcedDebug,
       );
     }
+  }
+
+  /// Calls Google Speech directly so the take does not wait on our API.
+  /// Returns null when the direct path is unavailable, so the server proxy
+  /// can still transcribe.
+  Future<String?> _recognizeGcpDirect(
+    Uint8List audioBytes, {
+    String? language,
+    required String likelyPhrase,
+    required List<String> expectedWords,
+  }) async {
+    try {
+      final auth = await _gcpSpeechAuth();
+      if (auth == null) return null;
+      final phrases = _gcpPhraseHints(likelyPhrase, expectedWords);
+      try {
+        final heard = await _postGcpSpeech(
+          audioBytes,
+          auth: auth,
+          language: language,
+          phrases: phrases,
+        );
+        if (heard.isNotEmpty || phrases.isEmpty) return heard;
+      } on DioException catch (e) {
+        if (phrases.isEmpty) rethrow;
+        debugPrint('GCP STT direct phrase hint failed: ${e.response?.statusCode}');
+      }
+      return await _postGcpSpeech(
+        audioBytes,
+        auth: auth,
+        language: language,
+        phrases: const [],
+      );
+    } on SttException {
+      rethrow;
+    } catch (e) {
+      debugPrint('GCP STT direct unavailable: $e');
+      return null;
+    }
+  }
+
+  Future<String> _recognizeGcpViaServer(
+    Uint8List audioBytes, {
+    required String filename,
+    String? language,
+    required String likelyPhrase,
+    required List<String> expectedWords,
+  }) async {
+    final form = FormData.fromMap({
+      'file': MultipartFile.fromBytes(audioBytes, filename: filename),
+      if (language != null && language.isNotEmpty) 'language': language,
+      if (likelyPhrase.isNotEmpty) 'likelyPhrase': likelyPhrase,
+      if (expectedWords.isNotEmpty) 'phrases': jsonEncode(expectedWords),
+    });
+    final response = await _bananaDio.post<Map<String, dynamic>>(
+      '/api/v2/stt/transcribe',
+      data: form,
+    );
+    return (response.data?['text'] as String?)?.trim() ?? '';
+  }
+
+  Future<({String token, String projectId})?> _gcpSpeechAuth() async {
+    final cached = _gcpAccessToken;
+    final expiry = _gcpTokenExpiry;
+    final project = _gcpProjectId;
+    if (cached != null &&
+        project != null &&
+        expiry != null &&
+        expiry.isAfter(DateTime.now().add(const Duration(minutes: 1)))) {
+      return (token: cached, projectId: project);
+    }
+
+    final response =
+        await _bananaDio.get<Map<String, dynamic>>('/api/v2/tts/cloud-token');
+    final token = response.data?['accessToken'] as String?;
+    final projectId = (response.data?['projectId'] as String?)?.trim() ??
+        _keys().cloudTtsProjectId?.trim();
+    if (token == null ||
+        token.isEmpty ||
+        projectId == null ||
+        projectId.isEmpty) {
+      return null;
+    }
+    final expiresRaw = response.data?['expiresAt'] as String?;
+    _gcpAccessToken = token;
+    _gcpProjectId = projectId;
+    _gcpTokenExpiry = expiresRaw != null
+        ? DateTime.tryParse(expiresRaw) ??
+            DateTime.now().add(const Duration(minutes: 45))
+        : DateTime.now().add(const Duration(minutes: 45));
+    return (token: token, projectId: projectId);
+  }
+
+  Future<String> _postGcpSpeech(
+    Uint8List audioBytes, {
+    required ({String token, String projectId}) auth,
+    String? language,
+    required List<Map<String, Object>> phrases,
+  }) async {
+    final config = <String, Object>{
+      'autoDecodingConfig': <String, Object>{},
+      'languageCodes': [
+        language?.trim().toLowerCase() == 'th' ? 'th-TH' : 'en-US',
+      ],
+      // `long` hears "tea" as "T." even with a phrase hint. `short` returns
+      // the hinted word, but hears nothing when no hint is sent.
+      'model': phrases.isEmpty ? 'long' : 'short',
+      'features': {'enableAutomaticPunctuation': true},
+    };
+    if (phrases.isNotEmpty) {
+      config['adaptation'] = {
+        'phraseSets': [
+          {
+            'inlinePhraseSet': {'phrases': phrases},
+          },
+        ],
+      };
+    }
+    final dio = Dio(
+      BaseOptions(
+        connectTimeout:
+            const Duration(milliseconds: ApiConfig.connectTimeoutMs),
+        receiveTimeout:
+            const Duration(milliseconds: ApiConfig.whisperTimeoutMs),
+      ),
+    );
+    final response = await dio.post<Map<String, dynamic>>(
+      'https://speech.googleapis.com/v2/projects/${auth.projectId}'
+      '/locations/global/recognizers/_:recognize',
+      data: {
+        'config': config,
+        'content': base64Encode(audioBytes),
+      },
+      options: Options(
+        headers: {
+          'Authorization': 'Bearer ${auth.token}',
+          'Content-Type': 'application/json',
+          'x-goog-user-project': auth.projectId,
+        },
+      ),
+    );
+    final results = response.data?['results'];
+    if (results is! List) return '';
+    return results
+        .map((item) {
+          if (item is! Map) return '';
+          final alternatives = item['alternatives'];
+          if (alternatives is! List || alternatives.isEmpty) return '';
+          final first = alternatives.first;
+          if (first is! Map) return '';
+          return (first['transcript'] as String?)?.trim() ?? '';
+        })
+        .where((part) => part.isNotEmpty)
+        .join(' ')
+        .trim();
+  }
+
+  static List<Map<String, Object>> _gcpPhraseHints(
+    String likelyPhrase,
+    List<String> expectedWords,
+  ) {
+    final hints = <Map<String, Object>>[];
+    final seen = <String>{};
+    void add(String raw, int boost) {
+      final value = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+      if (value.isEmpty || value.length > 80 || hints.length >= 16) return;
+      if (!seen.add(value.toLowerCase())) return;
+      hints.add({'value': value, 'boost': boost});
+    }
+
+    add(likelyPhrase, 15);
+    for (final word in expectedWords) {
+      add(word, 8);
+    }
+    return hints;
   }
 
   Future<void> _reportGroqHealth(String? keyId, int? statusCode) async {
@@ -974,9 +1504,6 @@ class GroqSttService {
     );
   }
 
-  /// Peak level at which a short polite reply counts as real speech.
-  static const _shortReplySpeechPeakDb = -26.0;
-
   /// Polite short replies Whisper also invents on silence. Kept when the
   /// lesson expects them, the take was loud, or GCP heard them.
   static const _politeShortReplies = {
@@ -1040,7 +1567,7 @@ class GroqSttService {
     if (plain.isEmpty) return false;
     if (_answerableFillers.contains(plain)) {
       if (trustShortReplies) return false;
-      if (peakDb != null && peakDb >= _shortReplySpeechPeakDb) return false;
+      if (peakDb != null && peakDb >= _spokenTargetPeakDb) return false;
       // Whole phrase or one whole expected item only: hearing just "so"
       // must not pass because the target is "Thank you so much".
       final expected = [likelyPhrase ?? '', ...expectedWords]
@@ -1067,6 +1594,24 @@ class GroqSttService {
       .split(RegExp(r'\s+'))
       .where((w) => w.isNotEmpty)
       .toList();
+
+  /// A short target such as "tea" is also in the Whisper prompt, so a real
+  /// answer looks like an echo. Keep it when the take was loud enough to be
+  /// speech and the heard words are exactly that target. Quiet takes still
+  /// go through the promptless silence check.
+  static bool keepsSpokenTargetDespitePromptlessMiss({
+    required String cleaned,
+    required String? likelyPhrase,
+    required double? peakDb,
+  }) {
+    final phrase = likelyPhrase?.trim() ?? '';
+    if (phrase.isEmpty || peakDb == null || peakDb < _spokenTargetPeakDb) {
+      return false;
+    }
+    final heard = _plainWords(cleaned).join(' ');
+    final target = _plainWords(phrase).join(' ');
+    return heard.isNotEmpty && heard == target;
+  }
 
   /// Every word of [transcript] also appears in [prompt] (possible echo).
   static bool _isDrawnFromPrompt(String transcript, String prompt) {

@@ -21,6 +21,7 @@ import '../../../core/services/named_sentence_speech.dart';
 import '../../../core/services/audio_recording_service.dart';
 import '../../../core/services/gemini_tts_voices.dart';
 import '../../../core/services/groq_stt_service.dart';
+import '../../../core/stt_word_log.dart';
 import '../../../core/services/mic_session_flow.dart';
 import '../../../core/services/playback_clip.dart';
 import '../../../core/services/tts_style_prompt.dart';
@@ -552,6 +553,7 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
   Timer? _introTurn2TimeoutTimer;
   Timer? _introCompleteTimer;
   Timer? _simulationCompleteFallbackTimer;
+  bool _closingPlaybackStarted = false;
   Timer? _turnThinkingTimeoutTimer;
   static const _turnThinkingTimeout = Duration(seconds: 48);
   ProviderSubscription<MouthSyncController>? _mouthSyncKeepAlive;
@@ -565,6 +567,7 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
   IntroTurn3Case? _lastIntroTurn3Case;
   AudioPlaybackPhase? _lastPlaybackPhase;
   final SpeakingMetricsCollector _speakingMetrics = SpeakingMetricsCollector();
+  final List<String> _lessonAssessmentTiers = [];
   MicSessionFlow? _micSession;
 
   /// Free Talk launch meta for analytics (survives pending options clear).
@@ -1020,6 +1023,17 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
   LessonSessionTracker get _lessonTracker =>
       _ref.read(lessonSessionTrackerProvider);
 
+  int get lessonSpokenTurnCount => _tracker.turnCount;
+
+  int get lessonElapsedSec {
+    final lessonSec = _lessonTracker.elapsedSec;
+    if (lessonSec > 0) return lessonSec;
+    return _tracker.elapsedSec;
+  }
+
+  List<String> get lessonAssessmentTiers =>
+      List<String>.unmodifiable(_lessonAssessmentTiers);
+
   int _completionPercent(ChatRoomState roomState) {
     final checkpoints = roomState.checkpointStates;
     if (checkpoints.isEmpty) return 0;
@@ -1125,6 +1139,7 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
   }) {
     _tracker.reset();
     _speakingMetrics.reset();
+    _lessonAssessmentTiers.clear();
     _tracker.recordConversationStarted();
     unawaited(_analytics.log(AnalyticsEvents.conversationStarted));
 
@@ -1650,13 +1665,20 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
 
     try {
       _debugInit('api', 'POST /sessions training lessonId=$lessonId');
+      // Prime the mic while the lesson loads. The first teacher line waits
+      // until this finishes, so warmup cannot steal the opening audio.
+      final micWarm = _ref.read(audioRecordingServiceProvider).warmUp();
       // A1 Foundation always Thai teaching (Teacher B + bank); ignore Settings.
       final teachingLanguage = isFoundationPathContentId(lessonId)
           ? LessonTeachingLanguage.thai.apiValue
           : _ref.read(lessonTeachingLanguageProvider).apiValue;
+      final talkingTeacher = teachingLanguage == LessonTeachingLanguage.english.apiValue
+          ? _ref.read(englishTalkingTeacherProvider).storageValue
+          : null;
       final result = await _sessionRepo.startTraining(
         lessonId,
         teachingLanguage: teachingLanguage,
+        talkingTeacher: talkingTeacher,
       );
       _ref.invalidate(userProfileProvider);
       final opening = result.opening;
@@ -1664,6 +1686,9 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
         'opening',
         'session=${result.session.id} turn=${opening.currentTurn}',
       );
+      await micWarm;
+      if (_disposed) return;
+      _debugInit('mic', 'warm');
 
       state = state.copyWith(
         session: result.session,
@@ -1817,6 +1842,18 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
         );
       }
       _lastPlaybackPhase = phase;
+
+      // Closing speech can finish without the play callback. Once that
+      // clip has actually started, idle means the summary can open.
+      if (state.isClosingTurn && !state.simulationSessionComplete) {
+        if (phase == AudioPlaybackPhase.loadingTts ||
+            phase == AudioPlaybackPhase.speaking) {
+          _closingPlaybackStarted = true;
+        } else if (phase == AudioPlaybackPhase.idle &&
+            _closingPlaybackStarted) {
+          _completeSimulationSession();
+        }
+      }
 
       // Don't let a late TTS phase steal the mic after barge-in.
       final bargeIn = state.characterState == ChatCharacterState.preparingMic ||
@@ -2127,43 +2164,68 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
     TurnExchangeResponse response, {
     VoidCallback? onComplete,
   }) {
+    var finished = false;
+    void finish() {
+      if (finished || _disposed) return;
+      finished = true;
+      onComplete?.call();
+    }
+
     final scene = response.scene;
     if (scene != null && scene.lines.isNotEmpty) {
-      unawaited(_playLessonScene(scene, onComplete: () {
-        state = state.copyWith(characterState: ChatCharacterState.idle);
-        onComplete?.call();
-      }));
+      unawaited(() async {
+        try {
+          await _playLessonScene(scene, onComplete: () {
+            state = state.copyWith(characterState: ChatCharacterState.idle);
+            finish();
+          });
+        } catch (e) {
+          debugPrint('Lesson scene playback failed: $e');
+        } finally {
+          finish();
+        }
+      }());
       return;
     }
 
-    _playbackService.playTurn(
-      textEn: response.speechText,
-      textTh: response.textTh,
-      audioUrl: response.audioUrl,
-      praiseAudioUrl: response.praiseAudioUrl,
-      audioBase64: response.audioBase64,
-      ttsModeOverride: _sessionTtsOverride,
-      ttsVoiceOverride: _ttsVoiceOverride,
-      ttsPromptOverride: _promptForTurn(response.ttsInstruction),
-      expandDigits: !response.hasBackendTtsCopy,
-      preferThaiDeviceVoice: (_isLesson || _isSimulation) &&
-          !_isEnglishTeaching &&
-          _playbackTtsMode == TtsMode.device,
-      onPhaseChanged: _onPlaybackPhaseChanged,
-      onTtsError: _onTtsError,
-      onComplete: () {
-        if (!state.emojiSpeakSetConsumed &&
-            state.pendingEmojiSpeakSetStart &&
-            state.emojiSpeakSet != null &&
-            state.emojiSpeakSet!.isNotEmpty &&
-            !state.emojiSpeakLocalActive) {
-          _startLocalEmojiSpeakSet();
-        } else {
-          state = state.copyWith(characterState: ChatCharacterState.idle);
-        }
-        onComplete?.call();
-      },
-    );
+    unawaited(() async {
+      try {
+        await _playbackService.playTurn(
+          textEn: response.speechText,
+          textTh: response.textTh,
+          audioUrl: response.audioUrl,
+          praiseAudioUrl: response.praiseAudioUrl,
+          audioBase64: response.audioBase64,
+          ttsModeOverride: _sessionTtsOverride,
+          ttsVoiceOverride: _ttsVoiceOverride,
+          ttsPromptOverride: _promptForTurn(response.ttsInstruction),
+          expandDigits: !response.hasBackendTtsCopy,
+          preferThaiDeviceVoice: (_isLesson || _isSimulation) &&
+              !_isEnglishTeaching &&
+              _playbackTtsMode == TtsMode.device,
+          onPhaseChanged: _onPlaybackPhaseChanged,
+          onTtsError: _onTtsError,
+          onComplete: () {
+            if (!state.emojiSpeakSetConsumed &&
+                state.pendingEmojiSpeakSetStart &&
+                state.emojiSpeakSet != null &&
+                state.emojiSpeakSet!.isNotEmpty &&
+                !state.emojiSpeakLocalActive) {
+              _startLocalEmojiSpeakSet();
+            } else {
+              state = state.copyWith(characterState: ChatCharacterState.idle);
+            }
+            finish();
+          },
+        );
+      } catch (e) {
+        debugPrint('Turn playback failed: $e');
+      } finally {
+        // playTurn resolves when the clip ends or its safety timeout fires,
+        // even if the player never sends onPlayerComplete.
+        finish();
+      }
+    }());
   }
 
   Future<void> _playLessonScene(
@@ -2469,6 +2531,17 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
           if (state.emojiSpeak != null &&
               state.expectsUserSpeech &&
               _isLesson) {
+            if (e.kind == 'no_speech') {
+              reportSttWordAttempt(
+                _ref.read,
+                activity: 'lesson_emoji_speak',
+                contentId: _lessonId,
+                expected: state.emojiSpeak!.answer,
+                heard: '',
+                matched: false,
+                reason: 'no_speech',
+              );
+            }
             final handled = await _tryHandleEmojiSpeakLocally(e.message);
             if (handled) return;
           }
@@ -2587,6 +2660,20 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
       }
 
       if (_isStructuredExchange) {
+        final emojiAnswer = state.emojiSpeak?.answer.trim() ?? '';
+        if (!usedHint &&
+            emojiAnswer.isNotEmpty &&
+            state.expectsUserSpeech &&
+            _isLesson) {
+          reportSttWordAttempt(
+            _ref.read,
+            activity: 'lesson_emoji_speak',
+            contentId: _lessonId,
+            expected: emojiAnswer,
+            heard: transcript,
+            matched: matchesEmojiSpeakAnswer(transcript, emojiAnswer),
+          );
+        }
         final handledLocally = await _tryHandleEmojiSpeakLocally(transcript);
         if (handledLocally) return;
         await _sendLessonOrSimulationTurn(transcript);
@@ -2695,6 +2782,7 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
           transcript != _tapToContinueText &&
           transcript != _lessonSkipText &&
           transcript != _emojiSpeakCompleteText) {
+        _lessonAssessmentTiers.add(response.assessmentTier!);
         reportAnswerMode(
           _ref.read,
           kind: AnswerKind.lesson,
@@ -2866,6 +2954,7 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
 
       if (response.isTaskComplete) {
         _simulationTaskComplete = true;
+        _closingPlaybackStarted = false;
         state = state.copyWith(isClosingTurn: true);
         _scheduleSimulationCompleteFallback();
         _speakSimulationTurn(response, onComplete: _completeSimulationSession);

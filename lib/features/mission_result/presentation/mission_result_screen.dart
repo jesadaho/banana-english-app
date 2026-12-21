@@ -157,22 +157,30 @@ class _MissionResultScreenState extends ConsumerState<MissionResultScreen> {
     if (!mounted) return;
 
     final simId = missionResult.simulationId ??
-        simulationIdFromChatKey(missionResult.topicId);
-    final returnRoute = _isFreeTalk(missionResult)
-        ? '/learn/free-talk'
-        : (_isFoundationPathMission(missionResult) ||
-                _isScenario(missionResult))
-            ? (learnPathRouteAfter(
-                  simId ?? missionResult.topicId,
-                ) ??
-                '/train')
-            : '/missions';
+        scenarioIdFromChatKey(missionResult.topicId) ??
+        simulationIdFromChatKey(missionResult.topicId) ??
+        missionResult.topicId;
+    final openA2 = opensAdventureA2AfterScenario(simId) &&
+        ref.read(learnMapCourseIdForTabProvider('everyday_english')) != null;
+    if (openA2) selectAdventureA2Map(ref);
+    final returnRoute = openA2
+        ? '/train'
+        : _isFreeTalk(missionResult)
+            ? '/learn/free-talk'
+            : (_isFoundationPathMission(missionResult) ||
+                    _isScenario(missionResult))
+                ? (learnPathRouteAfter(simId) ?? '/train')
+                : '/missions';
 
     if (shouldShowStreakScreen(missionResult.rewards)) {
       ref.read(pendingStreakRewardsProvider.notifier).state =
           missionResult.rewards;
       ref.read(pendingStreakReturnRouteProvider.notifier).state = returnRoute;
       context.go('/streak/${widget.sessionId}');
+      return;
+    }
+    if (openA2) {
+      openAdventureA2Map(ref, context);
       return;
     }
     goLearnPathRoute(context, returnRoute);

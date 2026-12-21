@@ -29,3 +29,10 @@
 -dontwarn com.google.android.play.core.tasks.OnFailureListener
 -dontwarn com.google.android.play.core.tasks.OnSuccessListener
 -dontwarn com.google.android.play.core.tasks.Task
+
+# google_mobile_ads pulls WorkManager 2.7.0 / Room 2.2.5, whose consumer rule
+# keeps RoomDatabase subclasses but not their no-arg constructor. R8 full mode
+# (AGP 8+) then strips WorkDatabase_Impl.<init>, Room's reflective
+# Class.newInstance() fails, and the app crashes at startup in
+# androidx.startup.InitializationProvider (seen in 1.0.364).
+-keep class * extends androidx.room.RoomDatabase { <init>(); }

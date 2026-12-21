@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#FFD94E}canvas{display:block;width:100%;height:100%}</style></head>
+<body><canvas id="c" role="img"></canvas>
+<script src="cast-params.js"></script>
+<script type="module">
+// Lesson-end celebration v2. No dancing.
+// Level 1 "High-five": Teacher B whips in, a friend pops up, they high-five (hit-stop, flash, burst, stars), then a happy hop.
+// Level 2 "Ta-da": Teacher B drops in from the sky, two friends slide in, everyone jumps as confetti cannons fire, and they land in a ta-da pose.
+// Bold clean stage, big characters, motion built on anticipation / impact / follow-through. All drawn and synthesized here.
+import { puppet, REST } from '../kit/family/rig.js';
+import { teacherFull } from '../kit/bee/teacher-b2.js';
+import { setSoft, inkScale } from '../kit/family/ink.js';
+setSoft(true); inkScale(1);
+const LIL = new FontFace('Lilita', 'url(../../lesson-v4/LilitaOne-Regular.ttf)'); LIL.load().then(f => document.fonts.add(f)).catch(() => {});
+
+const Q = new URLSearchParams(location.search || location.hash.replace(/^#/, '')), GREAT = (window.UI_V2_LEVEL || Q.get('level')) === 'great';
+const CAST = ['minnie', 'bogie', 'nina', 'john', 'may', 'max', 'torto'];
+const NAME = { minnie: 'Minnie', bogie: 'Bogie', nina: 'Nina', john: 'John', may: 'May', max: 'Max', torto: 'Torto' };
+const turn = +(window.UI_V2_TURN ?? Q.get('turn') ?? (+(localStorage.getItem('v4celTurn') || 0))); localStorage.setItem('v4celTurn', turn + 1);
+const friends = GREAT ? [CAST[turn % 7], CAST[(turn + 3) % 7]] : [CAST[turn % 7]];
+const c = document.getElementById('c'), g = c.getContext('2d');
+c.setAttribute('aria-label', GREAT ? `ครูบีกระโดดลงมา ${NAME[friends[0]]} กับ ${NAME[friends[1]]} สไลด์เข้ามา กระโดดพร้อมกันแล้วทำท่าทาดา` : `ครูบีกับ ${NAME[friends[0]]} ไฮไฟว์กัน`);
+
+const W = 1080; let H = 1920; const size = () => { H = Math.round(W * innerHeight / innerWidth); c.width = W; c.height = H; }; size(); addEventListener('resize', size);
+const GY = () => H * .63, TAU = Math.PI * 2, S = Math.sin, C = Math.cos;
+const cl = x => Math.max(0, Math.min(1, x)), sm = x => (x = cl(x), x * x * (3 - 2 * x)), outC = x => 1 - Math.pow(1 - cl(x), 3), inQ = x => cl(x) ** 2;
+const outB = (x, s = 1.7) => { x = cl(x) - 1; return 1 + (s + 1) * x * x * x + s * x * x; };
+const lerp = (a, b, k) => a + (b - a) * k, mixA = (a, b, k) => a.map((v, j) => lerp(v, b[j], k));
+const rnd = (i, k = 1) => { const x = S(i * 127.1 + k * 311.7) * 43758.5453; return x - Math.floor(x); };
+
+// ---- timing: one impact, with a short hit-stop ---------------------------------------------------
+const HIT = GREAT ? .45 : .7, STOP = .09;
+const story = t => t < HIT ? t : t < HIT + STOP ? HIT : t - STOP;
+
+// ---- poses ------------------------------------------------------------------------------------------
+const FOLD = [.55, -2.3, 0], DOWN = [.24, -.12, 0], V = [2.6, .2, 0], WIND = [2.95, .1, 0], FIVE = [2.72, 0, 0], TADA = [2.15, .1, 0], PRESENT = [1.35, .35, 0], BACKA = [.1, -.4, 0];
+const pose = (o = {}) => ({ x: 0, y: 0, sx: 1, sy: 1, bend: 0, crouch: 0, armL: DOWN, armR: DOWN, eyes: 'open', mouth: .25, speed: 0, ...o });
+
+function normalPose(t, who) { // 'B' on the left, 'F' (friend) on the right
+  const B = who === 'B', p = pose();
+  if (B) { const e = t / .32; p.x = lerp(-760, 0, outB(e, 1.2)); p.speed = e < 1 ? 1 - cl(e) : 0; p.bend = .1 * (1 - sm(e)); }
+  else { const e = (t - .1) / .32; p.y = lerp(1100, 0, outB(e, 1.5)); p.sy = 1 + .1 * S(Math.PI * cl(e)); p.sx = 1 - .06 * S(Math.PI * cl(e)); if (t < .1) p.y = 2000; }
+  const arm = B ? 'armR' : 'armL', free = B ? 'armL' : 'armR', lean = B ? 1 : -1;
+  if (t > .36 && t < .62) { const k = sm((t - .36) / .22); p[arm] = k < .5 ? mixA(DOWN, FOLD, k * 2) : mixA(FOLD, WIND, k * 2 - 1); p.bend = -.07 * lean * k; p.crouch = 22 * k; p.eyes = 'wide'; p.mouth = .15; }
+  else if (t >= .62 && t < HIT) { const k = outC((t - .62) / (HIT - .62)); p[arm] = mixA(WIND, FIVE, k); p.bend = lerp(-.07, .09, k) * lean; p.crouch = 22 * (1 - k); }
+  else if (t >= HIT) { const u = t - HIT, k = sm(u / .25), hop = u < .55 ? S(Math.PI * cl((u - .12) / .43)) : 0;
+    p[arm] = mixA(FIVE, V, k); p[free] = mixA(DOWN, V, sm((u - .08) / .25)); p.bend = .09 * lean * (1 - k); p.y = -150 * hop; p.sy = 1 + .05 * hop; p.sx = 1 - .03 * hop;
+    p.eyes = 'happy'; p.mouth = .6;
+    if (u > .7) { const v = u - .7, w = S(v * 2.2); p.armL = [2.6 + .05 * w, .2, 0]; p.armR = [2.6 - .05 * w, .2, 0]; p.y = -8 * Math.abs(S(v * 2.2)); p.mouth = .45; p.eyes = (v % 3) < 1.6 ? 'happy' : 'open'; } }
+  return p;
+}
+function greatPose(t, who) { // 'B' centre, 'L' / 'R' friends
+  const p = pose(), side = who === 'L' ? -1 : who === 'R' ? 1 : 0;
+  if (who === 'B') { if (t < HIT) { const e = t / HIT; p.y = lerp(-1900, 0, inQ(e)); p.sy = 1 + .12 * e; p.sx = 1 - .07 * e; p.armL = p.armR = V; p.eyes = 'wide'; p.mouth = .5; }
+    else if (t < HIT + .25) { const d = S(Math.PI * (t - HIT) / .25); p.sy = 1 - .16 * d; p.sx = 1 + .1 * d; p.crouch = 30 * d; p.armL = p.armR = mixA(V, DOWN, d); } }
+  else { const e = (t - .5) / .3; p.x = side * lerp(900, 0, outB(e, 1.1)); p.speed = e > 0 && e < 1 ? 1 - e : 0; p.bend = -side * .12 * (1 - sm(e)); if (t < .5) p.x = side * 2000; }
+  const lag = who === 'B' ? 0 : who === 'L' ? .05 : .09, u = t - lag;
+  if (u > .82 && u < 1.0) { const k = sm((u - .82) / .18); p.crouch = 34 * k; p.armL = p.armR = mixA(DOWN, BACKA, k); p.sy = 1 - .06 * k; p.eyes = 'open'; }
+  else if (u >= 1.0 && u < 1.48) { const k = (u - 1.0) / .48, arc = S(Math.PI * k); p.y = -240 * arc; p.armL = p.armR = V; p.sy = 1 + .07 * arc; p.sx = 1 - .04 * arc; p.eyes = 'happy'; p.mouth = .65; }
+  else if (u >= 1.48) { const land = u < 1.68 ? S(Math.PI * cl((u - 1.48) / .2)) : 0; p.crouch = 26 * land; p.sy = 1 - .08 * land;
+    const k = outB((u - 1.48) / .25, 2.4), jazz = u < 2.1 ? .08 * S(u * 40) * (1 - cl((u - 1.8) / .3)) : 0; // ta-da: arms flung out, a quick jazz-hand flutter, then hold
+    const out = [TADA[0] + jazz, TADA[1], 0], inn = [PRESENT[0] - jazz, PRESENT[1], 0]; // outer arm flung up, inner arm presents toward the middle
+    if (who === 'L') { p.armL = mixA(V, out, k); p.armR = mixA(V, inn, k); } else if (who === 'R') { p.armR = mixA(V, out, k); p.armL = mixA(V, inn, k); } else { p.armL = mixA(V, [2.55 + jazz, .25, 0], k); p.armR = mixA(V, [2.55 - jazz, .25, 0], k); } p.mouth = .6;
+    const v = u - 2.1; if (v > 0) { p.sy *= 1 + .008 * S(v * 2.4); p.eyes = (v % 3.2) < 1.8 ? 'happy' : 'open'; p.mouth = .5; } else p.eyes = 'happy'; }
+  return p;
+}
+
+// ---- stage --------------------------------------------------------------------------------------------
+const PAL = GREAT ? { c0: '#E3F4FF', c1: '#66C1F7', c2: '#1594EC', ray: 'rgba(255,255,255,.16)', ray2: 'rgba(255,217,78,.22)' }
+                  : { c0: '#FFF8D6', c1: '#FFE066', c2: '#FFC233', ray: 'rgba(255,255,255,.34)', ray2: 'rgba(255,255,255,.12)' };
+function stage(t, raysIn) {
+  const cx = W / 2, cy = GY() - 560, R = Math.hypot(W, H);
+  const bg = g.createRadialGradient(cx, cy, 30, cx, cy, R * .75); bg.addColorStop(0, PAL.c0); bg.addColorStop(.35, PAL.c1); bg.addColorStop(1, PAL.c2); g.fillStyle = bg; g.fillRect(-60, -60, W + 120, H + 120);
+  if (raysIn > 0) { g.save(); g.translate(cx, cy); g.rotate(t * .14); g.scale(raysIn, raysIn);
+    for (let i = 0; i < 18; i++) { g.rotate(TAU / 18); g.fillStyle = i % 2 ? PAL.ray : PAL.ray2; g.beginPath(); g.moveTo(0, 0); g.lineTo(-115, -R); g.lineTo(115, -R); g.closePath(); g.fill(); }
+    g.restore(); }
+  const halo = g.createRadialGradient(cx, cy, 20, cx, cy, 520); halo.addColorStop(0, 'rgba(255,255,255,.7)'); halo.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = halo; g.fillRect(cx - 520, cy - 520, 1040, 1040);
+}
+function speedLines(x, y, dir, a) { if (a <= 0) return; g.save(); g.globalAlpha = a; g.fillStyle = '#FFFFFF';
+  for (let i = 0; i < 7; i++) { const yy = y - 820 + i * 120 + rnd(i) * 40, len = 260 + rnd(i, 2) * 380, x0 = x - dir * (260 + rnd(i, 3) * 120); g.beginPath(); g.roundRect(dir > 0 ? x0 - len : x0, yy, len, 14 + rnd(i, 4) * 10, 8); g.fill(); } g.restore(); }
+let T = 0;
+function actor(name, p, X, k) {
+  const gy = GY(), x = X + p.x; if (Math.abs(p.x) > 1500 || p.y > 1500) return;
+  const air = cl(-p.y / 400), sh = 1 - air; g.fillStyle = `rgba(80,40,10,${(GREAT ? .22 : .16) * sh})`; g.beginPath(); g.ellipse(x, gy + 6, 190 * k * (.55 + .45 * sh), 26 * k * (.55 + .45 * sh), 0, 0, TAU); g.fill();
+  speedLines(x, gy, p.x > 0 ? -1 : 1, p.speed * 1.2);
+  g.save(); g.translate(x, gy); g.scale(p.sx, p.sy); g.translate(-x, -gy);
+  const o = { ...REST, crouch: p.crouch, bend: p.bend, armL: p.armL, armR: p.armR, handL: 'open', handR: 'open', noShadow: 1, look: [0, -.05] };
+  if (name === 'B') teacherFull(g, T, { ...o, mood: 'x', eyes: p.eyes, mouth: p.mouth }, x, gy + p.y, k);
+  else puppet(g, name, T, { ...o, smile: p.mouth > .4 ? 'grin' : p.eyes === 'wide' ? 'o' : 'smile', eyes: p.eyes, mouth: p.mouth, brows: p.eyes === 'wide' ? 1.6 : 1.1, blush: .35 }, x, gy + p.y, k);
+  g.restore();
+}
+
+// ---- effects --------------------------------------------------------------------------------------------
+function burst(x, y, u) { // impact: white flash star + shock ring
+  if (u < 0 || u > .5) return; const k = outC(u / .14), f = 1 - cl((u - .1) / .25);
+  g.save(); g.translate(x, y); g.rotate(.2); g.globalAlpha = f;
+  g.beginPath(); for (let i = 0; i < 24; i++) { const r = (i % 2 ? 90 : 230 + 60 * rnd(i)) * k; const a = i / 24 * TAU; g.lineTo(C(a) * r, S(a) * r); } g.closePath();
+  g.fillStyle = '#FFFFFF'; g.fill(); g.lineWidth = 14; g.strokeStyle = GREAT ? '#FFD94E' : '#FFB020'; g.stroke(); g.restore();
+  const r = 60 + 900 * outC(u / .5); g.save(); g.globalAlpha = 1 - u / .5; g.lineWidth = 34 * (1 - u / .5); g.strokeStyle = '#FFFFFF'; g.beginPath(); g.arc(x, y, r, 0, TAU); g.stroke(); g.restore();
+}
+function star5(x, y, r, rot, col) { g.save(); g.translate(x, y); g.rotate(rot); g.beginPath(); for (let i = 0; i < 10; i++) { const R = i % 2 ? r * .45 : r, a = i / 10 * TAU - Math.PI / 2; g.lineTo(C(a) * R, S(a) * R); } g.closePath(); g.fillStyle = col; g.fill(); g.lineWidth = r * .14; g.strokeStyle = 'rgba(255,255,255,.9)'; g.stroke(); g.restore(); }
+const STAR_COL = ['#FFFFFF', '#FFD94E', '#1594EC', '#F98B61', '#FFFFFF'];
+function popStars(x, y, u, n = 11) { if (u < 0) return; for (let i = 0; i < n; i++) { const a = -Math.PI / 2 + (i / (n - 1) - .5) * 2.8 + .2 * rnd(i), v = 900 + 600 * rnd(i, 2);
+  const px = x + C(a) * v * u, py = y + S(a) * v * u + 1600 * u * u, sc = (26 + 26 * rnd(i, 3)) * (1 - cl((u - .7) / .4)) * outB(u / .15, 2); if (sc > 0) star5(px, py, sc, u * 6 * (rnd(i, 5) - .5), STAR_COL[i % 5]); } }
+const CONF = ['#FFD94E', '#FFFFFF', '#F98B61', '#A9DACE', '#F59B8C', '#FFE9B0'];
+const PIECES = Array.from({ length: GREAT ? 110 : 0 }, (_, i) => { const L = i % 2 === 0, a = (L ? -1.2 : -1.94) + (rnd(i) - .5) * .5, v = 2700 + 1200 * rnd(i, 2);
+  return { L, vx: C(a) * v, vy: S(a) * v, w: 20 + 14 * rnd(i, 3), h: 34 + 20 * rnd(i, 4), c: CONF[i % 6], spin: 6 + 8 * rnd(i, 5), ph: TAU * rnd(i, 6), at: 1.0 + .12 * rnd(i, 7), curl: rnd(i, 8) < .2 }; });
+function cannons(t) { for (const p of PIECES) { const u = t - p.at; if (u < 0 || u > 3.2) continue; const drag = 1 - Math.exp(-1.6 * u);
+  const x = (p.L ? -20 : W + 20) + p.vx * drag / 1.6, y = H * .7 + p.vy * drag / 1.6 + 520 * u * u * .9 + 120 * u, wob = C(u * p.spin + p.ph);
+  if (y > H + 80) continue; g.save(); g.translate(x + 26 * S(u * 3 + p.ph), y); g.rotate(p.ph + u * p.spin * .4); g.scale(wob, 1); g.fillStyle = p.c;
+  if (p.curl) { g.lineWidth = 9; g.strokeStyle = p.c; g.beginPath(); g.arc(0, 0, 22, 0, 4.2); g.stroke(); } else { g.beginPath(); g.roundRect(-p.w / 2, -p.h / 2, p.w, p.h, 5); g.fill(); } g.restore(); } }
+function dust(x, y, u) { if (u < 0 || u > .6) return; const k = outC(u / .6); g.save(); g.globalAlpha = .7 * (1 - k); g.fillStyle = '#FFFFFF'; for (const s of [-1, 1]) for (let i = 0; i < 4; i++) { g.beginPath(); g.arc(x + s * (120 + 260 * k + i * 50), y - 20 - i * 14 - 40 * k, (46 - i * 8) * (1 + k * .6), 0, TAU); g.fill(); } g.restore(); }
+
+// ---- the word: stamps in on the big beat, above everyone's heads --------------------------------------
+function word(t, text, at, fit, shake) { const u = t - at; if (u < 0) return;
+  const k = outB(u / .26, 2.2), sc = lerp(2.4, 1, k) * (1 + .015 * S(u * 3)), a = cl(u / .08), y = GY() - 1300 * fit - 40, x = W / 2;
+  g.save(); g.globalAlpha = a; g.translate(x + (rnd(Math.floor(t * 60), 4) - .5) * shake, y); g.rotate(-.06 + .02 * S(u * 2.2)); g.scale(sc, sc);
+  g.font = '400 200px Lilita, Mitr, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  g.fillStyle = '#2E211B'; g.fillText(text, 0, 14); // thick bottom, like our main button
+  g.lineWidth = 22; g.strokeStyle = '#2E211B'; g.strokeText(text, 0, 0);
+  g.fillStyle = '#FFFFFF'; g.fillText(text, 0, 0);
+  g.save(); g.beginPath(); g.rect(-600, -100, 1200, 44); g.clip(); g.fillStyle = GREAT ? '#E3F4FF' : '#FFF4C2'; g.fillText(text, 0, 0); g.restore(); // soft top highlight
+  g.restore(); }
+
+// ---- sound: synthesized here ----------------------------------------------------------------------------
+function sound() { try { const A = new AudioContext(), T0 = A.currentTime + .03;
+  // louder and fuller: everything goes through a compressor into a strong master
+  const comp = A.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 4; comp.attack.value = .003; comp.release.value = .2;
+  const out = A.createGain(); out.gain.value = 1.0; out.connect(comp); comp.connect(A.destination);
+  const tone = (f, at, d, type = 'triangle', v = .5, f2) => { const o = A.createOscillator(), e = A.createGain(); o.type = type; o.frequency.setValueAtTime(f, T0 + at); if (f2) o.frequency.exponentialRampToValueAtTime(f2, T0 + at + d); e.gain.setValueAtTime(0, T0 + at); e.gain.linearRampToValueAtTime(v, T0 + at + .01); e.gain.exponentialRampToValueAtTime(.001, T0 + at + d); o.connect(e); e.connect(out); o.start(T0 + at); o.stop(T0 + at + d + .05); };
+  const noise = (at, d, v, hp = 800, lp = 9000, sweep) => { const n = A.createBuffer(1, Math.max(1, A.sampleRate * d), A.sampleRate), ch = n.getChannelData(0); for (let i = 0; i < ch.length; i++) ch[i] = Math.random() * 2 - 1;
+    const s = A.createBufferSource(), h = A.createBiquadFilter(), l = A.createBiquadFilter(), e = A.createGain(); s.buffer = n; h.type = 'highpass'; h.frequency.value = hp; l.type = 'lowpass'; l.frequency.setValueAtTime(lp, T0 + at); if (sweep) l.frequency.exponentialRampToValueAtTime(sweep, T0 + at + d);
+    e.gain.setValueAtTime(v, T0 + at); e.gain.exponentialRampToValueAtTime(.001, T0 + at + d); s.connect(h); h.connect(l); l.connect(e); e.connect(out); s.start(T0 + at); };
+  const whoosh = at => { noise(at, .35, .7, 300, 900, 6000); noise(at + .05, .3, .4, 1500, 3000, 9000); };
+  const clap = at => { for (const d of [0, .012, .026]) noise(at + d, .09, 1.2, 900, 3200); noise(at, .25, .45, 600, 2200); tone(170, at, .22, 'sine', 1, 55); };
+  const boom = at => { tone(95, at, .5, 'sine', 1.2, 32); noise(at, .35, .9, 40, 900); };
+  const pop = at => { noise(at, .12, 1.1, 300, 7000); tone(140, at, .18, 'sine', .9, 50); noise(at + .05, 1.4, .18, 3000, 12000); }; // cannon + the confetti rustle after it
+  const sparkle = (at, n = 9) => { for (let i = 0; i < n; i++) tone(1800 + 1600 * rnd(i, 21), at + i * .055 + .02 * rnd(i, 22), .35, 'sine', .22); };
+  const fanfare = (at, big) => { const N = [523.25, 659.25, 783.99, 1046.5]; N.forEach((f, i) => { tone(f, at + i * .075, .4, 'triangle', .6); tone(f / 2, at + i * .075, .3, 'square', .08); });
+    const c = at + N.length * .075 + .02, L = big ? 1.4 : 1.0; for (const f of [523.25, 659.25, 783.99, 1046.5]) { tone(f, c, L, 'triangle', .38); tone(f * 1.003, c, L, 'sawtooth', .05); }
+    tone(130.8, c, L, 'sine', .9); tone(65.4, c, L, 'triangle', .5); if (big) for (const f of [1318.5, 1568]) tone(f, c + .02, L, 'square', .07); sparkle(c + .05, big ? 14 : 9); };
+  if (!GREAT) { whoosh(0); tone(300, .1, .3, 'sine', .5, 700); clap(HIT); fanfare(HIT + STOP + .05, false); }
+  else { tone(1600, 0, HIT, 'sine', .4, 250); boom(HIT); whoosh(.48); whoosh(.53); tone(220, .82, .18, 'sine', .4, 160); pop(1.0); pop(1.04); fanfare(1.08, true); }
+  const go = () => A.resume(); go(); addEventListener('pointerdown', go, { once: true }); } catch {} }
+
+// ---- loop -------------------------------------------------------------------------------------------------
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches, AT = Q.get('at'); // ?at=1.2 freezes one moment (for checking)
+const TITLE_AT = GREAT ? 1.75 : 1.35, READY_AT = GREAT ? 2.4 : 2.0; let titled = false, ready = false;
+const SPOT = GREAT ? [['L', .2, 1.0], ['R', .8, 1.0], ['B', .5, 1.22]] : [['F', .69, 1.22], ['B', .33, 1.42]];
+const start = performance.now(); if (AT === null) sound();
+function frame(now) {
+  const t = AT !== null ? +AT : reduce ? 3.2 : (now - start) / 1000, s = story(t); T = s;
+  const u = t - HIT, shake = u > 0 && u < .3 ? (1 - u / .3) * 22 : 0;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.save(); g.translate((rnd(Math.floor(t * 60)) - .5) * shake, (rnd(Math.floor(t * 60), 9) - .5) * shake);
+  const fit = Math.min(.9, H / 2100); // in a frame wider than a phone, scale the cast down so heads stay in
+  const zoom = fit * (1 + .05 * Math.max(0, 1 - Math.abs(u - .05) / .3)); g.translate(W / 2, GY()); g.scale(zoom, zoom); g.translate(-W / 2, -GY());
+  const raysIn = GREAT ? outB((s - 1.0) / .4, 1.4) * .6 + outB(u / .35, 1.4) * .4 : outB(u / .35, 1.6);
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0); stage(s, raysIn); g.restore();
+  for (const [who, px, k] of SPOT) { const p = GREAT ? greatPose(s, who) : normalPose(s, who); actor(who === 'B' ? 'B' : who === 'R' ? friends[1] : friends[0], p, W * px, k); }
+  if (!GREAT) { const hx = W * .6, hy = H * .26; burst(hx, hy, u); popStars(hx, hy, u - .02); }
+  else { dust(W / 2, GY(), u); burst(W / 2, GY() - 120, u - .01); cannons(t); popStars(W / 2, GY() - 900, t - 1.05, 9); }
+  g.restore();
+  word(t, GREAT ? 'Great!' : 'Nice!', GREAT ? 1.48 : HIT, Math.min(.9, H / 2100), shake);
+  if (u > 0 && u < .16) { g.fillStyle = `rgba(255,255,255,${.55 * (1 - u / .16)})`; g.fillRect(0, 0, W, H); }
+  if (!titled && t >= TITLE_AT) { titled = true; parent.postMessage({ type: 'v4-celebration-title' }, location.origin); }
+  if (!ready && t >= READY_AT) { ready = true; parent.postMessage({ type: 'v4-celebration-ready' }, location.origin); }
+  if (!reduce && AT === null) requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script></body></html>

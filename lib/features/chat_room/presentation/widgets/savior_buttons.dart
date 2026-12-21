@@ -15,6 +15,7 @@ class MicButton extends StatefulWidget {
     required this.onLongPressEnd,
     this.size = 88,
     this.color,
+    this.inkBorder = false,
   });
 
   final ChatCharacterState state;
@@ -24,6 +25,9 @@ class MicButton extends StatefulWidget {
 
   /// Idle mic fill color. Defaults to banana yellow.
   final Color? color;
+
+  /// UI v2: dark outline and a short ink shadow, matching the studio mic.
+  final bool inkBorder;
 
   @override
   State<MicButton> createState() => _MicButtonState();
@@ -183,20 +187,27 @@ class _MicButtonState extends State<MicButton>
                   color: fillColor,
                   shape: BoxShape.circle,
                   boxShadow: [
-                    BoxShadow(
-                      color: fillColor.withValues(alpha: 0.45),
-                      blurRadius: isListening
-                          ? 22
-                          : isPreparing
-                              ? 14
-                              : 10,
-                      spreadRadius: isListening
-                          ? 4
-                          : isPreparing
-                              ? 2
-                              : 1,
-                      offset: const Offset(0, 4),
-                    ),
+                    // v2: solid darker edge of the fill, no dark outline.
+                    if (widget.inkBorder)
+                      BoxShadow(
+                        color: Color.lerp(fillColor, Colors.black, 0.22)!,
+                        offset: const Offset(0, 4),
+                      )
+                    else
+                      BoxShadow(
+                        color: fillColor.withValues(alpha: 0.45),
+                        blurRadius: isListening
+                            ? 22
+                            : isPreparing
+                                ? 14
+                                : 10,
+                        spreadRadius: isListening
+                            ? 4
+                            : isPreparing
+                                ? 2
+                                : 1,
+                        offset: const Offset(0, 4),
+                      ),
                   ],
                 ),
                 child: Icon(
@@ -309,6 +320,7 @@ class SaviorButtonsRow extends StatelessWidget {
     this.micNotice,
     this.onSkip,
     this.onTapMode,
+    this.v2 = false,
   });
 
   /// "ไม่สะดวกพูด" (Tap Mode). Takes the left slot (over "คิดคำไม่ออก")
@@ -359,6 +371,9 @@ class SaviorButtonsRow extends StatelessWidget {
 
   /// Repeat-after-me lesson turn — Skip replaces the subtitle toggle.
   final VoidCallback? onSkip;
+
+  /// UI v2 lesson room: ink mic and quieter side controls.
+  final bool v2;
 
   bool get _closingMode => isClosingTurn && onEndLesson != null;
 
@@ -464,27 +479,29 @@ class SaviorButtonsRow extends StatelessWidget {
                                 micState == ChatCharacterState.preparingSpeech,
                           )
                         : _showLeftSideButton
-                        ? SideControlButton(
-                            emoji: '💡',
-                            icon: Icons.lightbulb_outline_rounded,
-                            label: 'คิดคำไม่ออก',
-                            onTap: showRevealAnswerButton
-                                ? (revealedAnswerLabel != null
-                                    ? null
-                                    : onRevealAnswer)
-                                : onHintsTap,
-                            enabled: showRevealAnswerButton
-                                ? revealedAnswerLabel == null &&
-                                    micState != ChatCharacterState.thinking
-                                : true,
-                          )
-                        : const SizedBox.shrink(),
+                            ? SideControlButton(
+                                emoji: '💡',
+                                icon: Icons.lightbulb_outline_rounded,
+                                label: 'คิดคำไม่ออก',
+                                onTap: showRevealAnswerButton
+                                    ? (revealedAnswerLabel != null
+                                        ? null
+                                        : onRevealAnswer)
+                                    : onHintsTap,
+                                enabled: showRevealAnswerButton
+                                    ? revealedAnswerLabel == null &&
+                                        micState != ChatCharacterState.thinking
+                                    : true,
+                              )
+                            : const SizedBox.shrink(),
                   ),
                   const SizedBox(width: AppSpacing.md),
                   MicButton(
                     state: micState,
                     onLongPressStart: onMicStart,
                     onLongPressEnd: onMicEnd,
+                    size: v2 ? 76 : 88,
+                    inkBorder: v2,
                   ),
                   const SizedBox(width: AppSpacing.md),
                   Expanded(

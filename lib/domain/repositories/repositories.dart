@@ -31,6 +31,7 @@ abstract class SessionRepository {
   Future<StartTrainingResult> startTraining(
     String lessonId, {
     String? teachingLanguage,
+    String? talkingTeacher,
   });
 
   Future<StartInteractiveScenarioResult> startInteractiveScenario(
@@ -106,6 +107,9 @@ abstract class UserRepository {
   });
 
   Future<UserProfile> completeOnboarding({String? displayName});
+
+  /// Credit 1 banana after a finished rewarded ad. Arm B, 2 per local day.
+  Future<UserProfile> claimRewardedAd();
 
   Future<UserProfile> saveEnglishLevelSurvey(String level);
 
@@ -262,7 +266,8 @@ abstract class MiniGameRepository {
   });
 
   /// Record streak for finishing a mini-game session (Say It, Explain It, etc.).
-  Future<void> recordStreakActivity();
+  /// Returns the streak after this session, or null if the API sent none.
+  Future<StreakActivity?> recordStreakActivity();
 
   /// Spend bananas to start an Emoji Speak pack.
   Future<void> startEmojiSpeakPack(String poolId, {bool fromHub = false});

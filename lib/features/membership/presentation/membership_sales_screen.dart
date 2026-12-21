@@ -14,6 +14,7 @@ import '../domain/membership_catalog.dart';
 import '../membership_providers.dart';
 import 'membership_copy.dart';
 import 'membership_purchase_feedback.dart';
+import 'purchase_sign_in_page.dart';
 import 'membership_theme.dart';
 import 'widgets/membership_comparison_table.dart';
 import 'widgets/membership_sales_hero.dart';
@@ -171,6 +172,8 @@ class _MembershipSalesScreenState extends ConsumerState<MembershipSalesScreen> {
       showMembershipStoreUnavailable(context);
       return;
     }
+    final proceed = await confirmPurchaseSignIn(context, ref);
+    if (!proceed || !mounted) return;
     setState(() => _busy = true);
     try {
       final status = await ref

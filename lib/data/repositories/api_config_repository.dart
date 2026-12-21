@@ -16,6 +16,13 @@ class ApiConfigRepository {
         groqApiKey: data['groqApiKey'] as String?,
         groqKeyId: data['groqKeyId'] as String?,
         sttFallback: data['sttFallback'] as String?,
+        sttProvider: data['sttProvider'] as String?,
+        deepinfraApiKey: data['deepinfraApiKey'] as String?,
+        deepinfraModel: data['deepinfraModel'] as String?,
+        openrouterApiKey: data['openrouterApiKey'] as String?,
+        openrouterModel: data['openrouterModel'] as String?,
+        togetherApiKey: data['togetherApiKey'] as String?,
+        togetherModel: data['togetherModel'] as String?,
         defaultTtsMode: data['defaultTtsMode'] as String?,
         geminiTtsKey: _secretOrNull(data['geminiApiKey'] as String?),
         geminiTtsModel: data['geminiTtsModel'] as String?,
@@ -34,6 +41,13 @@ class ApiConfigRepository {
         groqApiKey: data['groqApiKey'] as String?,
         groqKeyId: data['groqKeyId'] as String?,
         sttFallback: data['sttFallback'] as String?,
+        sttProvider: data['sttProvider'] as String?,
+        deepinfraApiKey: data['deepinfraApiKey'] as String?,
+        deepinfraModel: data['deepinfraModel'] as String?,
+        openrouterApiKey: data['openrouterApiKey'] as String?,
+        openrouterModel: data['openrouterModel'] as String?,
+        togetherApiKey: data['togetherApiKey'] as String?,
+        togetherModel: data['togetherModel'] as String?,
       );
     }
   }

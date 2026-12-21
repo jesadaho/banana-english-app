@@ -19,8 +19,11 @@ import '../learn_lesson_start.dart';
 import '../learn_navigation.dart';
 import 'widgets/chapter_emoji_badge.dart';
 import '../../home/presentation/widgets/out_of_bananas_sheet.dart';
+import '../../home/presentation/widgets/rewarded_banana_card.dart';
 import '../../referral/presentation/invite_friends_card.dart';
 import '../../subscription/subscription_access.dart';
+import '../../ui_v2/domain/ui_version.dart';
+import '../../ui_v2/presentation/ui_v2_lesson_intro.dart';
 
 class LearnLessonIntroScreen extends ConsumerWidget {
   const LearnLessonIntroScreen({
@@ -77,6 +80,13 @@ class LearnLessonIntroScreen extends ConsumerWidget {
       );
     }
 
+    final path = ref.watch(foundationV2PathProvider).valueOrNull;
+    final useV2 = uiV2LessonApplies(
+      version: ref.watch(uiVersionProvider),
+      lessonId: lessonId,
+      path: path,
+    );
+
     return PopScope(
       // iOS swipe-back only works when the route may pop.
       // Use the local navigator, not GoRouter.canPop — after result → Next,
@@ -90,15 +100,27 @@ class LearnLessonIntroScreen extends ConsumerWidget {
         _onBack(context, ref);
       },
       child: Scaffold(
-        backgroundColor: AppColors.creamBackground,
-        body: SafeArea(
-          child: _LessonCoverContent(
-            briefing: briefing,
-            lessonId: lessonId,
-            pronunciationStyle: pronunciationStyle,
-            onBack: () => _onBack(context, ref),
-          ),
-        ),
+        backgroundColor:
+            useV2 ? const Color(0xFFFFFCF8) : AppColors.creamBackground,
+        body: useV2
+            ? UiV2LessonIntroBody(
+                lessonId: lessonId,
+                briefing: briefing,
+                onBack: () => _onBack(context, ref),
+                onStart: () => _handleLessonStart(
+                  context: context,
+                  ref: ref,
+                  lessonId: lessonId,
+                ),
+              )
+            : SafeArea(
+                child: _LessonCoverContent(
+                  briefing: briefing,
+                  lessonId: lessonId,
+                  pronunciationStyle: pronunciationStyle,
+                  onBack: () => _onBack(context, ref),
+                ),
+              ),
       ),
     );
   }
@@ -217,7 +239,8 @@ class _LessonCoverContent extends ConsumerWidget {
       progress: progress,
       quote: quote,
     );
-    final canStart = hasContent && watchCanAffordBananas(ref, profile.bananaBalance, bananaCost);
+    final canStart = hasContent &&
+        watchCanAffordBananas(ref, profile.bananaBalance, bananaCost);
     final startLabel = !hasContent
         ? ContentLocaleResolver.learnComingSoonLabel(locale)
         : !watchCanAffordBananas(ref, profile.bananaBalance, bananaCost)
@@ -554,7 +577,10 @@ class _LessonCoverContent extends ConsumerWidget {
           ),
           child: Column(
             children: [
-              if (hasContent && !watchCanAffordBananas(ref, profile.bananaBalance, bananaCost)) ...[
+              if (hasContent &&
+                  !watchCanAffordBananas(
+                      ref, profile.bananaBalance, bananaCost)) ...[
+                const RewardedBananaCard(),
                 const InviteFriendsCard(),
                 const SizedBox(height: AppSpacing.sm),
               ],

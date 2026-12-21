@@ -1,11 +1,15 @@
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'data/foundation_path_providers.dart';
 import 'domain/learn_chapters.dart';
 import 'domain/basics_course.dart';
 import 'domain/everyday_english_course.dart';
 import 'domain/foundation_path.dart';
+import 'domain/foundation_path_version.dart';
+import 'domain/selected_learn_course_tab.dart';
 
 /// Back to Path without remounting the tab shell.
 ///
@@ -31,6 +35,22 @@ void goLearnBasics(BuildContext context) {
 
 void goLearnEverydayEnglish(BuildContext context) {
   goLearnChapter(context, LearnChapters.everydayEnglish);
+}
+
+/// Foundation ends at Teacher John's Final Interview. The next course is A2.
+bool opensAdventureA2AfterScenario(String? scenarioId) =>
+    scenarioId == 'final_interview_john';
+
+/// Select the Adventure A2 map and open its first section.
+void selectAdventureA2Map(WidgetRef ref) {
+  ref.read(learnPathZoneRequestProvider(adventureA2CourseId).notifier).state = 1;
+  ref.read(selectedLearnCourseTabProvider.notifier).select('everyday_english');
+}
+
+/// Leave the current Learn overlay and land on the Adventure A2 map.
+void openAdventureA2Map(WidgetRef ref, BuildContext context) {
+  selectAdventureA2Map(ref);
+  returnToTrainTab(context);
 }
 
 void goLearnPronunciation(BuildContext context) {

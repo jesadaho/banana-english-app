@@ -44,6 +44,12 @@ class ApiUserRepository implements UserRepository {
   }
 
   @override
+  Future<UserProfile> claimRewardedAd() async {
+    final response = await _dio.post<Map<String, dynamic>>('/users/me/rewarded-ad');
+    return UserProfile.fromJson(response.data!);
+  }
+
+  @override
   Future<UserProfile> completeOnboarding({String? displayName}) async {
     final response = await _dio.post<Map<String, dynamic>>(
       '/users/me/complete-onboarding',

@@ -4,6 +4,7 @@ import '../config/content_locale.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
 import '../theme/app_theme.dart';
+import '../../features/home/presentation/widgets/rewarded_banana_card.dart';
 import '../../features/referral/presentation/invite_friends_card.dart';
 import 'shared_widgets.dart';
 
@@ -156,6 +157,7 @@ class MinigamePlayConfirmSheet extends StatelessWidget {
             const SizedBox(height: AppSpacing.sm),
           ],
           if (insufficientBananas) ...[
+            const RewardedBananaCard(),
             const InviteFriendsCard(),
             const SizedBox(height: AppSpacing.sm),
           ],

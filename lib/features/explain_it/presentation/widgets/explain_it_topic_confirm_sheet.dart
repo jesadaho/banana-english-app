@@ -16,6 +16,7 @@ import '../../data/explain_it_providers.dart';
 import '../../domain/explain_it_pools.dart';
 import '../../domain/explain_it_progress.dart';
 import '../../domain/explain_it_topics.dart';
+import '../../../home/presentation/widgets/rewarded_banana_card.dart';
 import '../../../referral/presentation/invite_friends_card.dart';
 import '../../../subscription/subscription_access.dart';
 
@@ -197,6 +198,7 @@ class _ExplainItTopicConfirmSheetState
           ),
           const SizedBox(height: AppSpacing.lg),
           if (insufficient) ...[
+            const RewardedBananaCard(),
             const InviteFriendsCard(),
             const SizedBox(height: AppSpacing.sm),
           ],

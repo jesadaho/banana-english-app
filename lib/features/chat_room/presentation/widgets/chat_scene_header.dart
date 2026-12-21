@@ -16,6 +16,9 @@ class ChatSceneHeader extends StatelessWidget {
     this.onEndSession,
     this.endSessionLabel = 'จบการสนทนา',
     this.isEndingSession = false,
+    this.v2 = false,
+    this.speedLabel,
+    this.onSpeedTap,
   });
 
   final String missionTitle;
@@ -27,6 +30,9 @@ class ChatSceneHeader extends StatelessWidget {
   final VoidCallback? onEndSession;
   final String endSessionLabel;
   final bool isEndingSession;
+  final bool v2;
+  final String? speedLabel;
+  final VoidCallback? onSpeedTap;
 
   String _formatTime(Duration duration) {
     final minutes = duration.inMinutes.remainder(60).toString().padLeft(2, '0');
@@ -36,6 +42,70 @@ class ChatSceneHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (v2) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(22, 16, 22, 12),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                missionTitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTheme.thai(
+                  fontSize: 19,
+                  fontWeight: FontWeight.w700,
+                  color: const Color(0xFF2E211B),
+                ),
+              ),
+            ),
+            if (speedLabel != null && onSpeedTap != null) ...[
+              Material(
+                color: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: const BorderSide(color: Color(0xFFEADFD3), width: 1.5),
+                ),
+                child: InkWell(
+                  onTap: onSpeedTap,
+                  borderRadius: BorderRadius.circular(12),
+                  child: Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    child: Text(
+                      speedLabel!,
+                      style: AppTheme.latin(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF2E211B),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+            ],
+            TextButton(
+              onPressed: isEndingSession ? null : onEndSession,
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                minimumSize: const Size(0, 36),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: Text(
+                endSessionLabel,
+                style: AppTheme.thai(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: const Color(0xFF8B857D),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.md,
@@ -58,6 +128,38 @@ class ChatSceneHeader extends StatelessWidget {
               ),
             ),
           ),
+          if (speedLabel != null && onSpeedTap != null) ...[
+            Semantics(
+              button: true,
+              label: 'Voice speed $speedLabel',
+              child: Material(
+                color: AppColors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  side: const BorderSide(color: AppColors.cardBorder),
+                ),
+                child: InkWell(
+                  onTap: onSpeedTap,
+                  borderRadius: BorderRadius.circular(16),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.sm,
+                      vertical: 8,
+                    ),
+                    child: Text(
+                      speedLabel!,
+                      style: AppTheme.latin(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.charcoal,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: AppSpacing.xs),
+          ],
           if (onMissionTap != null)
             IconButton(
               tooltip: 'ดูภารกิจ',

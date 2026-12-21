@@ -12,6 +12,7 @@ import '../../../core/minigame_miss_queue.dart';
 import '../../../core/config/content_locale.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/spoken_count.dart';
+import '../../../core/stt_word_log.dart';
 import '../../../core/services/groq_stt_service.dart';
 import '../../../core/services/mic_session_flow.dart';
 import '../../../core/services/mini_game_mic.dart';
@@ -107,6 +108,7 @@ class _NewWordsScreenState extends ConsumerState<NewWordsScreen>
   int? _selectedChoiceIndex;
   final Set<String> _requeuedKeys = {};
   final List<EmojiSpeakRoundResult> _rounds = [];
+  final Stopwatch _playClock = Stopwatch()..start();
   bool _loaded = false;
   MicSessionFlow? _micSession;
 
@@ -333,6 +335,7 @@ class _NewWordsScreenState extends ConsumerState<NewWordsScreen>
         rounds: List<EmojiSpeakRoundResult>.from(_rounds),
         skipRewards: !markComplete || NewWordsPools.isDemoPool(widget.poolId),
         replayRoute: '/learn/new-words/${widget.poolId}/intro',
+        elapsedSec: _playClock.elapsed.inSeconds,
       );
       if (markComplete &&
           resultArgs.isPerfect &&
@@ -451,6 +454,14 @@ class _NewWordsScreenState extends ConsumerState<NewWordsScreen>
         correct: passed,
         contentId: widget.poolId,
       );
+      reportSttWordAttempt(
+        ref.read,
+        activity: 'new_words',
+        contentId: widget.poolId,
+        expected: _current.answer,
+        heard: transcript,
+        matched: passed,
+      );
 
       if (passed) {
         _recordRound(EmojiSpeakRoundOutcome.success);
@@ -469,6 +480,17 @@ class _NewWordsScreenState extends ConsumerState<NewWordsScreen>
       _handleMiss(transcript: transcript);
     } on SttException catch (e) {
       if (!mounted) return;
+      if (e.kind == 'no_speech') {
+        reportSttWordAttempt(
+          ref.read,
+          activity: 'new_words',
+          contentId: widget.poolId,
+          expected: _current.answer,
+          heard: '',
+          matched: false,
+          reason: 'no_speech',
+        );
+      }
       _handleSttError(message: e.message);
     } catch (_) {
       if (!mounted) return;

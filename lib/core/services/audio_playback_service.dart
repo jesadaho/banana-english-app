@@ -922,11 +922,20 @@ class AudioPlaybackService {
 
     try {
       await _applyPlaybackRate();
-      await _player.play(UrlSource(url, mimeType: 'audio/mpeg'));
+      await _player
+          .play(UrlSource(url, mimeType: 'audio/mpeg'))
+          .timeout(const Duration(seconds: 8));
       playedRate = await _applyPlaybackRate();
       if (generation != _playbackGeneration) return;
       _markSpeaking();
-      var duration = await _player.getDuration();
+      Duration? duration;
+      try {
+        duration = await _player.getDuration().timeout(
+          const Duration(seconds: 2),
+        );
+      } on TimeoutException {
+        debugPrint('Banked URL duration timed out');
+      }
       duration ??= const Duration(seconds: 12);
       final safety =
           _atPlaybackRate(duration, playedRate) + const Duration(seconds: 3);
@@ -934,6 +943,7 @@ class AudioPlaybackService {
         await done.future.timeout(safety);
       } on TimeoutException {
         debugPrint('Banked URL clip timed out');
+        await _stopPlayerQuietly();
       }
     } finally {
       if (identical(_playbackDone, done)) _playbackDone = null;
@@ -965,7 +975,9 @@ class AudioPlaybackService {
 
     try {
       await _applyPlaybackRate();
-      await _player.play(BytesSource(bytes, mimeType: 'audio/mpeg'));
+      await _player
+          .play(BytesSource(bytes, mimeType: 'audio/mpeg'))
+          .timeout(const Duration(seconds: 8));
       playedRate = await _applyPlaybackRate();
       if (generation != _playbackGeneration) return;
       _markSpeaking();
@@ -975,6 +987,7 @@ class AudioPlaybackService {
         await done.future.timeout(safety);
       } on TimeoutException {
         debugPrint('Banked clip completion timed out');
+        await _stopPlayerQuietly();
       }
     } finally {
       if (identical(_playbackDone, done)) _playbackDone = null;
@@ -1099,6 +1112,8 @@ class AudioPlaybackService {
       url,
       options: Options(
         responseType: ResponseType.bytes,
+        connectTimeout: const Duration(seconds: 10),
+        sendTimeout: const Duration(seconds: 10),
         receiveTimeout: const Duration(seconds: 20),
       ),
     );
@@ -1222,12 +1237,15 @@ class AudioPlaybackService {
       if (!completer.isCompleted) completer.complete();
     });
 
+    var playedRate = 1.0;
     try {
       await _applyPlaybackRate();
-      await _player.play(
-        BytesSource(bytes, mimeType: _mimeTypeForAudioBytes(bytes)),
-      );
-      final playedRate = await _applyPlaybackRate();
+      await _player
+          .play(
+            BytesSource(bytes, mimeType: _mimeTypeForAudioBytes(bytes)),
+          )
+          .timeout(const Duration(seconds: 8));
+      playedRate = await _applyPlaybackRate();
       _scheduleBytesDurationFallback(bytes, generation, completer, playedRate);
     } catch (e) {
       await _completeSub?.cancel();
@@ -1235,9 +1253,27 @@ class AudioPlaybackService {
       rethrow;
     }
 
-    await completer.future;
+    final length = _mimeTypeForAudioBytes(bytes) == 'audio/mpeg'
+        ? _mpegDuration(bytes)
+        : _estimateWavDuration(bytes);
+    final safety =
+        _atPlaybackRate(length, playedRate) + const Duration(seconds: 3);
+    try {
+      await completer.future.timeout(safety);
+    } on TimeoutException {
+      debugPrint('Byte clip completion timed out');
+      await _stopPlayerQuietly();
+    }
     await _completeSub?.cancel();
     _completeSub = null;
+  }
+
+  Future<void> _stopPlayerQuietly() async {
+    try {
+      await _player.stop();
+    } catch (e) {
+      debugPrint('Player stop after timeout failed: $e');
+    }
   }
 
   /// Web may not emit onPlayerComplete for BytesSource.

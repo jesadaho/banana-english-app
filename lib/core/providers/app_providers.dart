@@ -518,7 +518,7 @@ class LessonTeachingLanguageNotifier
   }
 }
 
-enum VoiceSpeed { slow, normal, fast }
+enum VoiceSpeed { slow, normal, quick, fast }
 
 extension VoiceSpeedRate on VoiceSpeed {
   /// flutter_tts rate. Android multiplies this by 2; iOS treats 0.5 as 1x.
@@ -526,6 +526,7 @@ extension VoiceSpeedRate on VoiceSpeed {
   double get deviceSpeechRate => switch (this) {
         VoiceSpeed.slow => 0.35,
         VoiceSpeed.normal => 0.45,
+        VoiceSpeed.quick => 0.6,
         VoiceSpeed.fast => 0.75,
       };
 
@@ -533,7 +534,25 @@ extension VoiceSpeedRate on VoiceSpeed {
   double get playbackRate => switch (this) {
         VoiceSpeed.slow => 0.8,
         VoiceSpeed.normal => 1.0,
+        VoiceSpeed.quick => 1.25,
         VoiceSpeed.fast => 1.5,
+      };
+
+  /// Header chip text in lessons.
+  String get chipLabel => switch (this) {
+        VoiceSpeed.slow => '0.8x',
+        VoiceSpeed.normal => '1x',
+        VoiceSpeed.quick => '1.25x',
+        VoiceSpeed.fast => '1.5x',
+      };
+
+  /// Lesson chip only speeds up: 1x → 1.25x → 1.5x → 1x. Slow (set in
+  /// Settings) goes back to 1x.
+  VoiceSpeed get nextLessonChipSpeed => switch (this) {
+        VoiceSpeed.normal => VoiceSpeed.quick,
+        VoiceSpeed.quick => VoiceSpeed.fast,
+        VoiceSpeed.fast => VoiceSpeed.normal,
+        VoiceSpeed.slow => VoiceSpeed.normal,
       };
 }
 
@@ -541,6 +560,7 @@ VoiceSpeed _readVoiceSpeed(SharedPreferences prefs) {
   final stored = prefs.getString(AppConstants.voiceSpeedKey);
   return switch (stored) {
     'slow' => VoiceSpeed.slow,
+    'quick' => VoiceSpeed.quick,
     'fast' => VoiceSpeed.fast,
     _ => VoiceSpeed.normal,
   };
@@ -551,6 +571,17 @@ final voiceSpeedProvider =
   final prefs = ref.watch(sharedPreferencesProvider);
   return VoiceSpeedNotifier(prefs, _readVoiceSpeed(prefs));
 });
+
+/// How many lesson rooms are open. Speed applies only while this is above 0.
+/// A counter avoids a leaving lesson clearing the speed of the next lesson.
+final lessonSpeechScopeProvider = StateProvider<int>((ref) => 0);
+
+/// Games, missions, and settings previews stay at normal speed.
+VoiceSpeed speechSpeedForPlayback({
+  required bool lessonActive,
+  required VoiceSpeed selected,
+}) =>
+    lessonActive ? selected : VoiceSpeed.normal;
 
 class VoiceSpeedNotifier extends StateNotifier<VoiceSpeed> {
   VoiceSpeedNotifier(this._prefs, VoiceSpeed initial) : super(initial);
@@ -1465,6 +1496,17 @@ final pendingLessonRewardsProvider =
 
 final pendingLessonSessionIdProvider = StateProvider<String?>((ref) => null);
 
+/// Badges the last lesson unlocked, shown on the v2 rewards page.
+final pendingLessonBadgesProvider =
+    StateProvider<List<Achievement>>((ref) => const []);
+
+/// Where the v2 rewards page goes when the learner taps Continue.
+final pendingRewardsReturnRouteProvider =
+    StateProvider<String?>((ref) => null);
+
+/// "I already know this" skips the lesson celebration and opens the result.
+final pendingSkipLessonCelebrationProvider = StateProvider<bool>((ref) => false);
+
 final pendingStreakRewardsProvider =
     StateProvider<SessionRewardSummary?>((ref) => null);
 
@@ -1474,13 +1516,18 @@ final ttsServiceProvider = Provider<TtsService>((ref) {
   final prefs = ref.watch(sharedPreferencesProvider);
   final service = TtsService(preferences: prefs)..bindPreferences(prefs);
   service.setPreferredVoices(_readDeviceTtsVoices(prefs));
-  ref.listen<VoiceSpeed>(voiceSpeedProvider, (_, next) {
-    unawaited(service.setSpeechRate(next.deviceSpeechRate));
-  });
-  // Apply current speed once the service exists.
-  unawaited(
-    service.setSpeechRate(ref.read(voiceSpeedProvider).deviceSpeechRate),
-  );
+  void applyLessonSpeechRate() {
+    final speed = speechSpeedForPlayback(
+      lessonActive: ref.read(lessonSpeechScopeProvider) > 0,
+      selected: ref.read(voiceSpeedProvider),
+    );
+    unawaited(service.setSpeechRate(speed.deviceSpeechRate));
+  }
+
+  ref.listen<VoiceSpeed>(voiceSpeedProvider, (_, __) => applyLessonSpeechRate());
+  ref.listen<int>(lessonSpeechScopeProvider, (_, __) => applyLessonSpeechRate());
+  // Apply current speed once the service exists. Outside a lesson this is normal.
+  applyLessonSpeechRate();
   ref.onDispose(service.dispose);
   return service;
 });
@@ -1581,10 +1628,17 @@ final audioPlaybackServiceProvider = Provider<AudioPlaybackService>((ref) {
     geminiConfigured: keys.isGeminiTtsConfigured,
     cloudTtsConfigured: keys.isCloudTtsConfigured,
   );
-  ref.listen<VoiceSpeed>(voiceSpeedProvider, (_, next) {
-    service.setPlaybackRate(next.playbackRate);
-  });
-  service.setPlaybackRate(ref.read(voiceSpeedProvider).playbackRate);
+  void applyLessonPlaybackRate() {
+    final speed = speechSpeedForPlayback(
+      lessonActive: ref.read(lessonSpeechScopeProvider) > 0,
+      selected: ref.read(voiceSpeedProvider),
+    );
+    service.setPlaybackRate(speed.playbackRate);
+  }
+
+  ref.listen<VoiceSpeed>(voiceSpeedProvider, (_, __) => applyLessonPlaybackRate());
+  ref.listen<int>(lessonSpeechScopeProvider, (_, __) => applyLessonPlaybackRate());
+  applyLessonPlaybackRate();
   ref.onDispose(service.dispose);
   return service;
 });
@@ -1613,10 +1667,6 @@ final groqSttServiceProvider = Provider<GroqSttService>((ref) {
   final service = GroqSttService(
     ref.watch(audioRecordingServiceProvider),
     keys: () => ref.read(runtimeKeysProvider),
-    refreshKeys: () => ref.read(apiConfigRepositoryProvider).fetchKeys(),
-    persistKeys: (keys) {
-      ref.read(runtimeKeysProvider.notifier).state = keys;
-    },
     bananaDio: ref.watch(dioProvider),
     analytics: ref.watch(analyticsServiceProvider),
     forceGcpStt: () => ref.read(debugForceGcpSttProvider),

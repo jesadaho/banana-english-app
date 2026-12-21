@@ -23,7 +23,11 @@ class SayItResultArgs {
     required this.rounds,
     this.discoveredBefore,
     this.poolSize,
+    this.elapsedSec,
   });
+
+  /// Seconds from the first item to the end, for the v2 result.
+  final int? elapsedSec;
 
   /// Known pool size when the round dealt the whole pool (Adventure A2).
   final int? poolSize;

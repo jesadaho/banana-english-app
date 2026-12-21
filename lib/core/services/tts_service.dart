@@ -11,6 +11,17 @@ import 'tts_text_tokenizer.dart';
 
 typedef TtsCompleteCallback = void Function();
 
+/// Upper bound for one device utterance. iOS can leave `speak()` waiting
+/// after the audio session was used by the mic, and the lesson close waits
+/// on that future.
+Duration deviceSpeechTimeout(String text) {
+  final chars = text.trim().length;
+  final ms = 5000 + chars * 120;
+  if (ms < 8000) return const Duration(seconds: 8);
+  if (ms > 30000) return const Duration(seconds: 30);
+  return Duration(milliseconds: ms);
+}
+
 class TtsService {
   TtsService({SharedPreferences? preferences}) : _preferences = preferences;
 
@@ -284,7 +295,7 @@ class TtsService {
         },
       );
       if (generation != _speakGeneration) return;
-      await completer.future;
+      await _awaitSpeech(completer, trimmed);
       return;
     }
 
@@ -316,7 +327,16 @@ class TtsService {
       );
 
       if (generation != _speakGeneration) return;
-      await completer.future;
+      await _awaitSpeech(completer, segments[i].text);
+    }
+  }
+
+  Future<void> _awaitSpeech(Completer<void> completer, String text) async {
+    try {
+      await completer.future.timeout(deviceSpeechTimeout(text));
+    } on TimeoutException {
+      debugPrint('Device TTS completion timed out');
+      await stop();
     }
   }
 

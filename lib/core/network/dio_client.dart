@@ -111,7 +111,11 @@ Dio createDioClient({
             isAuthSessionReplacedError(apiError)) {
           onAuthSessionReplaced?.call();
         }
-        if (analytics != null) {
+        // A missing Year Recap card is a normal empty result, including the
+        // current API's 404. Do not count that as an API failure.
+        final missingYearRecap = apiError.statusCode == 404 &&
+            error.requestOptions.path.contains('year-recap');
+        if (analytics != null && !missingYearRecap) {
           unawaited(
             analytics.log(AnalyticsEvents.apiError, {
               AnalyticsParams.statusCode: apiError.statusCode,

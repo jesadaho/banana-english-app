@@ -22,10 +22,9 @@ import '../../../../in_on_at/presentation/in_on_at_start.dart';
 import '../../../../say_it_in_english/domain/say_it_topics.dart';
 import '../../../data/foundation_path_providers.dart';
 import '../../../domain/foundation_path.dart';
-import '../../../domain/foundation_path_version.dart';
 import '../../../domain/foundation_v5_content.dart';
 import '../../../domain/learn_chapters.dart';
-import '../../../domain/selected_learn_course_tab.dart';
+import '../../../learn_navigation.dart';
 import '../../scenario_intro_screen.dart';
 import '../../skip_quiz/skip_quiz_confirm_sheet.dart';
 import 'foundation_path_layout.dart';
@@ -491,7 +490,7 @@ class FoundationPathMapViewState extends ConsumerState<FoundationPathMapView>
                           ? 'Keep going at A2 with a brand-new adventure.'
                           : 'เรียนต่อระดับ A2 กับการผจญภัยบทใหม่',
                       cta: pathFinished
-                          ? (english ? 'Start Adventure A2' : 'ไปเรียนต่อเลย')
+                          ? (english ? 'Start Adventure A2' : 'เริ่ม Adventure A2')
                           : (english
                               ? 'Finish the Final Interview to unlock'
                               : 'ผ่าน Final Interview เพื่อปลดล็อก'),
@@ -500,16 +499,7 @@ class FoundationPathMapViewState extends ConsumerState<FoundationPathMapView>
                       onJump: pathFinished
                           ? () {
                               HapticFeedback.selectionClick();
-                              ref
-                                  .read(
-                                    learnPathZoneRequestProvider(
-                                      adventureA2CourseId,
-                                    ).notifier,
-                                  )
-                                  .state = 1;
-                              ref
-                                  .read(selectedLearnCourseTabProvider.notifier)
-                                  .select('everyday_english');
+                              selectAdventureA2Map(ref);
                             }
                           : null,
                     ),

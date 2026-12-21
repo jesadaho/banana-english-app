@@ -1176,7 +1176,7 @@ class _LiveTalkRoomScreenState extends ConsumerState<LiveTalkRoomScreen>
         apiEnv == ApiEnvironment.staging ||
         apiEnv == ApiEnvironment.local;
     final speakTier = subscription.tier;
-    final speakTrials = flags.valueOrNull?.officialSpeakTrials ?? 1;
+    final speakTrials = flags.valueOrNull?.officialSpeakTrials ?? 0;
     final speakTrialUsed = watchOfficialSpeakTrialUsed(ref);
     final profileId = ref.watch(userProfileProvider).valueOrNull?.id;
 

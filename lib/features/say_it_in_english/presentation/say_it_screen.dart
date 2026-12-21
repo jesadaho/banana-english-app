@@ -95,6 +95,7 @@ class _SayItScreenState extends ConsumerState<SayItScreen> {
   List<SayItItem> _items = [];
   final Set<String> _requeuedKeys = {};
   final List<SayItRoundResult> _rounds = [];
+  final Stopwatch _playClock = Stopwatch()..start();
   bool _loaded = false;
   MicSessionFlow? _micSession;
   int _discoveredBefore = 0;
@@ -339,6 +340,7 @@ class _SayItScreenState extends ConsumerState<SayItScreen> {
           topicId: widget.topicId,
           rounds: List<SayItRoundResult>.from(_rounds),
           discoveredBefore: _discoveredBefore,
+          elapsedSec: _playClock.elapsed.inSeconds,
           poolSize: widget.topicId.startsWith('a2_')
               ? _items.map((item) => item.id).toSet().length
               : null,

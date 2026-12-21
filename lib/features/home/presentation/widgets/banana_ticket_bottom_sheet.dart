@@ -16,6 +16,7 @@ import '../../../membership/membership_providers.dart';
 import '../../../membership/presentation/membership_routes.dart';
 import '../../../membership/presentation/widgets/settings_membership_entry.dart';
 import '../../../referral/presentation/invite_friends_card.dart';
+import 'rewarded_banana_card.dart';
 import '../../../shop/presentation/banana_shop_sheet.dart';
 
 Future<void> showBananaTicketBottomSheet(BuildContext context) {
@@ -60,8 +61,7 @@ class BananaTicketBottomSheet extends ConsumerWidget {
             return left.isNegative ? Duration.zero : left;
           })();
     // Normal sale replaces the coffee tip jar with the Pro Max upgrade.
-    final showUpgrade =
-        ref.watch(presalePhaseProvider) == PresalePhase.normal;
+    final showUpgrade = ref.watch(presalePhaseProvider) == PresalePhase.normal;
     final showShop = !showUpgrade &&
         (ref.watch(featureFlagsProvider).valueOrNull?.iapEnabled ?? true);
 
@@ -264,9 +264,17 @@ class BananaTicketBottomSheet extends ConsumerWidget {
               ],
             ),
           ),
-          const SizedBox(height: 20),
-          const Divider(color: AppColors.cardBorder, height: 1),
+          const SizedBox(height: 24),
+          Text(
+            isEn ? 'Get more bananas' : 'รับกล้วยเพิ่ม',
+            style: textStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: const Color(0xFF8A7A6E),
+            ),
+          ),
           const SizedBox(height: 8),
+          const RewardedBananaCard(soft: true),
           const InviteFriendsCard(soft: true),
           if (showUpgrade) ...[
             const SizedBox(height: 12),

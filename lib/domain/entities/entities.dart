@@ -1011,11 +1011,15 @@ class EndSessionResult {
     this.introReport,
     this.lessonRewards,
     this.scenarioRewards,
+    this.newAchievements = const [],
   });
 
   final IntroReport? introReport;
   final SessionRewardSummary? lessonRewards;
   final SessionRewardSummary? scenarioRewards;
+
+  /// Badges this session unlocked (lesson end returns them).
+  final List<Achievement> newAchievements;
 }
 
 class HintOption {
@@ -1285,11 +1289,62 @@ class MiniGameRewardResult {
     required this.xpEarned,
     required this.seedsEarned,
     required this.alreadyClaimed,
+    this.streak,
   });
 
   final int xpEarned;
   final int seedsEarned;
   final bool alreadyClaimed;
+
+  /// Streak after this game, when the API sent it.
+  final StreakActivity? streak;
+}
+
+/// Streak state the API returns after a game counts for today.
+class StreakActivity {
+  const StreakActivity({
+    required this.streakDays,
+    required this.previousStreakDays,
+    required this.streakIncreased,
+    this.streakBonus,
+  });
+
+  final int streakDays;
+  final int previousStreakDays;
+  final bool streakIncreased;
+  final StreakBonus? streakBonus;
+
+  /// Null when the response has no streak fields.
+  static StreakActivity? fromJson(Map<String, dynamic>? json) {
+    final days = (json?['streakDays'] as num?)?.toInt();
+    if (json == null || days == null) return null;
+    final previous = (json['previousStreakDays'] as num?)?.toInt() ?? days;
+    final bonus = json['streakBonus'];
+    return StreakActivity(
+      streakDays: days,
+      previousStreakDays: previous,
+      streakIncreased: json['streakIncreased'] as bool? ?? days != previous,
+      streakBonus: bonus is Map<String, dynamic>
+          ? StreakBonus(
+              days: (bonus['days'] as num?)?.toInt() ?? days,
+              seedsEarned: (bonus['seedsEarned'] as num?)?.toInt() ?? 0,
+            )
+          : null,
+    );
+  }
+
+  /// What the streak screen reads.
+  SessionRewardSummary toRewardSummary() => SessionRewardSummary(
+        xpEarned: 0,
+        seedsEarned: streakBonus?.seedsEarned ?? 0,
+        ratingLabel: '',
+        streakDays: streakDays,
+        previousStreakDays: previousStreakDays,
+        balances: const RewardBalances(bananas: 0, xp: 0, seeds: 0),
+        isDailyMission: false,
+        streakBonus: streakBonus,
+        streakIncreased: streakIncreased,
+      );
 }
 
 class EmojiSpeakEndlessLeaderboardEntry {
@@ -1562,6 +1617,8 @@ class UserProfile {
     required this.onboardingCompleted,
     this.anonymousId,
     this.freeBananaBalance,
+    this.adsBananaArm,
+    this.rewardedAdsRemaining = 0,
     this.dailySpeakCount = 0,
     this.unlockedAvatarIds = const ['bogy', 'nana'],
     this.avatarId,
@@ -1605,6 +1662,12 @@ class UserProfile {
 
   /// Daily free pool remaining. Null means older payloads — derive from total.
   final int? freeBananaBalance;
+
+  /// Rewarded-ad test arm. Null when this learner is not in the test.
+  final String? adsBananaArm;
+
+  /// Rewarded-ad banana credits left today.
+  final int rewardedAdsRemaining;
   final int xpBalance;
 
   /// Free bananas still in the daily pool (capped). Spends before saved bananas.
@@ -1757,6 +1820,8 @@ class UserProfile {
       displayName: json['displayName'] as String? ?? 'เพื่อน',
       bananaBalance: bananaBalance,
       freeBananaBalance: parsedFree,
+      adsBananaArm: json['adsBananaArm'] as String?,
+      rewardedAdsRemaining: json['rewardedAdsRemaining'] as int? ?? 0,
       xpBalance: json['xpBalance'] as int? ?? 0,
       bananaSeedBalance: json['bananaSeedBalance'] as int? ?? 0,
       streakDays: json['streakDays'] as int? ?? 0,

@@ -21,7 +21,6 @@ const _gold = Color(0xFFF0CE87);
 const _paper = Color(0xFFFFF5DD);
 const _dark = Color(0xFF231D18);
 const _border = Color(0xFF8D7141);
-const _lightBone = Color(0xFFE8E8E8);
 const _yellow = Color(0xFFFFD54A);
 const _icons = ['stat-mic.png', 'stat-flame.png', 'stat-calendar.png'];
 const _title = 'ที่สุดแห่งปี 2026';
@@ -64,6 +63,15 @@ class YearRecap {
   final String? displayName;
   final String? avatarId;
 
+  static YearRecap? tryParse(Map<String, dynamic>? data) {
+    final result = data?['recap'];
+    if (result is! Map) return null;
+    return YearRecap.fromJson({
+      ...data!,
+      'recap': Map<String, dynamic>.from(result),
+    });
+  }
+
   factory YearRecap.fromJson(Map<String, dynamic> data) {
     final result = data['recap'] as Map<String, dynamic>;
     final achievement = result['achievement'] as Map<String, dynamic>;
@@ -89,7 +97,7 @@ final yearRecapProvider = FutureProvider.autoDispose<YearRecap?>((ref) async {
   final dio = ref.watch(dioProvider);
   try {
     final response = await dio.get<Map<String, dynamic>>('/year-recap/2026');
-    return YearRecap.fromJson(response.data ?? const {});
+    return YearRecap.tryParse(response.data);
   } on DioException catch (error) {
     if (error.response?.statusCode == 404) return null;
     rethrow;
@@ -113,9 +121,7 @@ class _YearRecapEntryState extends ConsumerState<YearRecapEntry> {
     final recapState = ref.watch(yearRecapProvider);
     final hidesAt = ref.watch(yearRecapHidesAtProvider);
     if (!yearRecapCampaignOpen(hidesAt)) return const SizedBox.shrink();
-    final loading = recapState.isLoading && !recapState.hasValue;
     final recap = recapState.valueOrNull;
-    if (loading) return _EntrySkeleton(compact: widget.compact);
     if (recap == null) return const SizedBox.shrink();
 
     final user = ref.watch(anonymousUserIdProvider);
@@ -215,64 +221,6 @@ class _YearRecapEntryState extends ConsumerState<YearRecapEntry> {
                       },
                       icon: const Icon(Icons.close, color: _paper, size: 18),
                     ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _EntrySkeleton extends StatelessWidget {
-  const _EntrySkeleton({required this.compact});
-
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: _SoftPulse(
-        child: Material(
-          color: compact ? AppColors.white : _dark,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(compact ? 16 : 14),
-            side: compact
-                ? const BorderSide(color: AppColors.cardBorder)
-                : BorderSide.none,
-          ),
-          child: SizedBox(
-            height: compact ? 52 : 72,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(
-                children: [
-                  _Bone(
-                    width: compact ? 30 : 46,
-                    height: compact ? 30 : 46,
-                    radius: 12,
-                    color: compact ? _lightBone : null,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _Bone(
-                          width: compact ? 120 : 148,
-                          height: 14,
-                          color: compact ? _lightBone : null,
-                        ),
-                        if (!compact) ...const [
-                          SizedBox(height: 8),
-                          _Bone(width: 88, height: 10),
-                        ],
-                      ],
-                    ),
-                  ),
                 ],
               ),
             ),
@@ -816,13 +764,11 @@ class _Bone extends StatelessWidget {
     this.width,
     required this.height,
     this.radius = 8,
-    this.color,
   });
 
   final double? width;
   final double height;
   final double radius;
-  final Color? color;
 
   @override
   Widget build(BuildContext context) {
@@ -830,7 +776,7 @@ class _Bone extends StatelessWidget {
       width: width,
       height: height,
       decoration: BoxDecoration(
-        color: color ?? const Color(0xFF3C332B),
+        color: const Color(0xFF3C332B),
         borderRadius: BorderRadius.circular(radius),
       ),
     );

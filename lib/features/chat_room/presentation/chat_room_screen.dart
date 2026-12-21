@@ -20,6 +20,7 @@ import '../../../core/theme/app_breakpoints.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/banana_bounce_loading.dart';
+import '../../../domain/entities/entities.dart';
 import '../../../domain/simulation_display.dart';
 import '../../learn/domain/around_town_progress.dart';
 import '../../learn/domain/foundation_path.dart'
@@ -28,7 +29,11 @@ import '../../learn/domain/learn_chapters.dart';
 import '../../learn/domain/lesson_briefings.dart';
 import '../../learn/domain/lesson_teaching_language.dart';
 
+import '../../learn/data/foundation_path_providers.dart';
 import '../../learn/learn_navigation.dart';
+import '../../ui_v2/domain/ui_v2_lesson_stats.dart';
+import '../../ui_v2/domain/ui_version.dart';
+import '../../ui_v2/presentation/ui_v2_teacher_room.dart';
 import '../../learn/presentation/lesson_leave_sheet.dart';
 import '../../settings/domain/rate_app.dart';
 import '../domain/chat_character_state.dart';
@@ -53,7 +58,8 @@ import 'widgets/roleplay_intro_scaffold.dart';
 import 'widgets/savior_buttons.dart';
 import '../../tap_mode/lesson_tap_panel.dart';
 import '../../tap_mode/tap_mode.dart';
-import '../../onboarding_v2/presentation/ov2_flow_screens.dart' show Ov2NotifyScreen;
+import '../../onboarding_v2/presentation/ov2_flow_screens.dart'
+    show Ov2NotifyScreen;
 
 class ChatRoomScreen extends ConsumerStatefulWidget {
   const ChatRoomScreen({
@@ -103,6 +109,8 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
   /// `ref.read` after the widget was gone ("Cannot use ref after the widget
   /// was disposed" — the top app_error in GA). The provider is kept alive.
   late final _bgm = ref.read(freeTalkBgmServiceProvider);
+  late final _lessonSpeechScope = ref.read(lessonSpeechScopeProvider.notifier);
+  bool _lessonSpeechScoped = false;
 
   Future<void> _stopChatBgm() => _bgm.stop();
 
@@ -110,6 +118,10 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
   void initState() {
     super.initState();
     _bgm; // ignore: unnecessary_statements
+    if (isLessonChatKey(widget.topicId)) {
+      _lessonSpeechScoped = true;
+      _lessonSpeechScope.state = _lessonSpeechScope.state + 1;
+    }
     if (widget.introForOnboardingV2 && ref.read(onboardingV2Provider).preview) {
       _previewOriginalName =
           ref.read(userProfileProvider).valueOrNull?.displayName;
@@ -139,6 +151,10 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
   void dispose() {
     if (_usesChatBgm) {
       unawaited(_stopChatBgm());
+    }
+    if (_lessonSpeechScoped) {
+      final next = _lessonSpeechScope.state - 1;
+      _lessonSpeechScope.state = next < 0 ? 0 : next;
     }
     _scaffoldMessenger?.hideCurrentSnackBar();
     super.dispose();
@@ -197,6 +213,14 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
     final isSimulation = isSimulationChatKey(widget.topicId);
     final isScenario = isScenarioChatKey(widget.topicId);
     final isLesson = isLessonChatKey(widget.topicId);
+    final lessonIdForUi = lessonIdFromChatKey(widget.topicId);
+    final uiV2Lesson = isLesson &&
+        lessonIdForUi != null &&
+        uiV2LessonApplies(
+          version: ref.watch(uiVersionProvider),
+          lessonId: lessonIdForUi,
+          path: ref.watch(foundationV2PathProvider).valueOrNull,
+        );
     final isPlacement = isScenario &&
         scenarioIdFromChatKey(widget.topicId) ==
             OnboardingV2Routes.placementScenarioId;
@@ -406,6 +430,21 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
       }
 
       if (shouldEndLesson) {
+        final lessonId = lessonIdFromChatKey(widget.topicId);
+        if (lessonId != null) {
+          final lessonElapsed =
+              ref.read(lessonSessionTrackerProvider).elapsedSec;
+          ref.read(uiV2LessonStatsProvider.notifier).state =
+              captureUiV2LessonStats(
+            lessonId: lessonId,
+            history: next.conversationHistory,
+            elapsedSec: lessonElapsed > 0
+                ? lessonElapsed
+                : notifier.lessonElapsedSec,
+            spokenFallback: notifier.lessonSpokenTurnCount,
+            assessmentTiers: notifier.lessonAssessmentTiers,
+          );
+        }
         notifier.logLessonCompleted();
       }
 
@@ -551,20 +590,39 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
         _leaveChatRoom(isIntro);
       },
       child: Scaffold(
-        backgroundColor: AppColors.chatPageBackground,
+        backgroundColor:
+            uiV2Lesson ? const Color(0xFFFFFBF3) : AppColors.chatPageBackground,
         body: Stack(
           children: [
             SafeArea(
               child: Column(
                 children: [
                   ChatSceneHeader(
-                    missionTitle: _missionTitle(
-                      isIntro: isIntro,
-                      isSimulation: isSimulation,
-                      isScenario: isScenario,
-                      isLesson: isLesson,
-                      chatState: chatState,
-                    ),
+                    v2: uiV2Lesson,
+                    speedLabel: isLesson
+                        ? ref.watch(voiceSpeedProvider).chipLabel
+                        : null,
+                    onSpeedTap: isLesson
+                        ? () {
+                            final next = ref
+                                .read(voiceSpeedProvider)
+                                .nextLessonChipSpeed;
+                            unawaited(
+                              ref
+                                  .read(voiceSpeedProvider.notifier)
+                                  .setSpeed(next),
+                            );
+                          }
+                        : null,
+                    missionTitle: uiV2Lesson
+                        ? _uiV2LessonTitle(lessonIdForUi)
+                        : _missionTitle(
+                            isIntro: isIntro,
+                            isSimulation: isSimulation,
+                            isScenario: isScenario,
+                            isLesson: isLesson,
+                            chatState: chatState,
+                          ),
                     remainingTime:
                         (isIntro || isSimulation || isLesson || isScenario)
                             ? null
@@ -581,11 +639,15 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
                         : null,
                     isEndingSession: chatState.isEndingSession,
                     endSessionLabel: isLesson
-                        ? ContentLocaleResolver.lessonEndButton(
-                            ref.read(contentLocaleProvider),
-                          )
+                        ? (uiV2Lesson
+                            ? ContentLocaleResolver.uiV2Leave(
+                                ref.read(contentLocaleProvider),
+                              )
+                            : ContentLocaleResolver.lessonEndButton(
+                                ref.read(contentLocaleProvider),
+                              ))
                         : 'จบการสนทนา',
-                    onHistoryTap: chatState.isEndingSession
+                    onHistoryTap: uiV2Lesson || chatState.isEndingSession
                         ? null
                         : () => _showChatHistorySheet(context, chatState),
                     onEndSession: isLesson
@@ -721,24 +783,35 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
                       builder: (context, constraints) {
                         const minTranscriptHeight = 270.0;
                         const minSceneHeight = 74.0;
-                        const phoneSceneHeight = 222.0;
                         const tabletSceneHeight = 300.0;
                         const tabletPlacementPictureHeight = 380.0;
                         const tabletContentWidth = 720.0;
 
                         final hasPlacementPicture = isPlacement &&
-                            (chatState.turnVisual?.imageUrl?.trim().isNotEmpty ??
+                            (chatState.turnVisual?.imageUrl
+                                    ?.trim()
+                                    .isNotEmpty ??
                                 false);
-                        final maxSceneHeight =
-                            switch ((useIPadLayout, hasPlacementPicture)) {
-                          (true, true) => tabletPlacementPictureHeight,
-                          (true, false) => tabletSceneHeight,
-                          _ => phoneSceneHeight,
-                        };
                         final inset = useIPadLayout
                             ? ((constraints.maxWidth - tabletContentWidth) / 2)
                                 .clamp(AppSpacing.sm, double.infinity)
                             : 0.0;
+                        // Studio classroom canvas is 1084×680, inset 16px each side.
+                        final v2SceneHeight = ((constraints.maxWidth -
+                                    inset * 2 -
+                                    AppSpacing.md * 2) *
+                                680 /
+                                1084)
+                            .clamp(minSceneHeight, 420.0);
+                        final phoneSceneHeight =
+                            uiV2Lesson ? v2SceneHeight : 222.0;
+                        final maxSceneHeight = uiV2Lesson
+                            ? phoneSceneHeight
+                            : switch ((useIPadLayout, hasPlacementPicture)) {
+                                (true, true) => tabletPlacementPictureHeight,
+                                (true, false) => tabletSceneHeight,
+                                _ => phoneSceneHeight,
+                              };
                         final leftover =
                             (constraints.maxHeight - minTranscriptHeight)
                                 .clamp(minSceneHeight, double.infinity);
@@ -757,6 +830,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
                               right: inset,
                               height: sceneHeight,
                               child: ChatSceneSection(
+                                v2: uiV2Lesson,
                                 placementTeacherMaxHeight:
                                     useIPadLayout && isPlacement
                                         ? tabletSceneHeight
@@ -810,7 +884,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
                                         AppConstants.freeTalkUseHeroBgImage
                                     ? teacherHeroBackgroundAsset
                                     : null,
-                                animatedTeacher: showTeacherAvatar
+                                animatedTeacher: uiV2Lesson
                                     ? Consumer(
                                         builder: (context, ref, _) {
                                           final sync = ref.watch(
@@ -818,13 +892,49 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
                                               widget.topicId,
                                             ),
                                           );
-                                          return TeacherBananaAvatar(
-                                            controller: sync,
-                                            teacher: talkingTeacher,
+                                          ChatTurn? teacherTurn;
+                                          for (final turn in chatState
+                                              .conversationHistory.reversed) {
+                                            if (turn.speaker ==
+                                                ChatSpeaker.ai) {
+                                              teacherTurn = turn;
+                                              break;
+                                            }
+                                          }
+                                          return UiV2TeacherRoom(
+                                            characterState:
+                                                chatState.characterState,
+                                            mouth: sync.snapshot.mouth,
+                                            teacherTextEn:
+                                                teacherTurn?.textEn ?? '',
+                                            teacherTextTh: teacherTurn?.textTh,
+                                            expectsUserSpeech:
+                                                chatState.expectsUserSpeech,
+                                            assessmentTiers: ref
+                                                .read(
+                                                  chatRoomProvider(
+                                                    widget.topicId,
+                                                  ).notifier,
+                                                )
+                                                .lessonAssessmentTiers,
                                           );
                                         },
                                       )
-                                    : null,
+                                    : showTeacherAvatar
+                                        ? Consumer(
+                                            builder: (context, ref, _) {
+                                              final sync = ref.watch(
+                                                mouthSyncControllerProvider(
+                                                  widget.topicId,
+                                                ),
+                                              );
+                                              return TeacherBananaAvatar(
+                                                controller: sync,
+                                                teacher: talkingTeacher,
+                                              );
+                                            },
+                                          )
+                                        : null,
                                 mouthSyncDebug: showTeacherAvatar &&
                                         showDebugLogs
                                     ? Consumer(
@@ -944,83 +1054,87 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
                           {'screen': 'lesson', 'on': 'false'},
                         ));
                       },
-                      onSkip: chatState.canSkipTurn && !chatState.isEndingSession
-                          ? () => unawaited(notifier.skipRepeatTurn())
-                          : null,
+                      onSkip:
+                          chatState.canSkipTurn && !chatState.isEndingSession
+                              ? () => unawaited(notifier.skipRepeatTurn())
+                              : null,
                     )
                   else
-                  SaviorButtonsRow(
-                    onTapMode: lessonTapEligible && !chatState.isEndingSession
-                        ? () {
-                            setState(() => _lessonTapOn = true);
-                            unawaited(ref.read(analyticsServiceProvider).log(
-                              'tap_mode_toggle',
-                              {'screen': 'lesson', 'on': 'true'},
-                            ));
-                          }
-                        : null,
-                    onHintsTap: chatState.isEndingSession
-                        ? () {}
-                        : () => _showHintsSheet(context, chatState, notifier),
-                    showHintsButton: !isPronunciationLesson &&
-                        (!isLesson ||
-                            (chatState.roleplayNpc != null &&
-                                chatState.expectsUserSpeech &&
-                                chatState.revealableLessonAnswer == null)),
-                    // Pronunciation is listen-and-repeat — no "คิดคำไม่ออก".
-                    showRevealAnswerButton: !isPronunciationLesson &&
-                        isLesson &&
-                        chatState.expectsUserSpeech &&
-                        chatState.revealableLessonAnswer != null,
-                    onRevealAnswer: isPronunciationLesson ||
-                            chatState.isEndingSession
-                        ? null
-                        : notifier.revealLessonAnswer,
-                    revealedAnswerLabel: (chatState.lessonAnswerRevealed ||
-                            chatState.emojiSpeakRevealed)
-                        ? chatState.revealableLessonAnswer
-                        : null,
-                    showTranslation: showTranslationEffective,
-                    onSubtitleToggle: notifier.toggleTranslation,
-                    subtitleToggleEnabled: subtitleToggleEnabled,
-                    micState: chatState.characterState,
-                    onMicStart: chatState.isEndingSession
-                        ? () {}
-                        : notifier.startListening,
-                    onMicEnd: chatState.isEndingSession
-                        ? () {}
-                        : notifier.stopListening,
-                    selectedHintLabel: chatState.selectedHint?.label,
-                    expectsUserSpeech: chatState.expectsUserSpeech,
-                    onContinue: chatState.isEndingSession
-                        ? null
-                        : notifier.continueWithoutSpeaking,
-                    onSkip: chatState.canSkipTurn && !chatState.isEndingSession
-                        ? () => unawaited(notifier.skipRepeatTurn())
-                        : null,
-                    continueLabel: roleplayStart ? '🎭 เริ่ม Roleplay' : null,
-                    continueColor: roleplayStart ? RoleplayColors.purple : null,
-                    continueHelperText: roleplayStart
-                        ? 'พร้อมแล้วแตะเพื่อเริ่ม Roleplay'
-                        : null,
-                    isClosingTurn: chatState.isClosingTurn,
-                    onEndLesson: chatState.isEndingSession
-                        ? null
-                        : notifier.endLessonNow,
-                    closingLabel: isPlacement
-                        ? 'ไปต่อ'
-                        : isPronunciationLesson
-                            ? 'ไปฝึกออกเสียง'
-                            : (isSimulation ? 'ไปดูผลภารกิจ' : null),
-                    closingHelperText: isPlacement
-                        ? 'สอบครบแล้ว — แตะเพื่อดูผล'
-                        : isPronunciationLesson
-                            ? 'จบบทแล้ว — แตะเพื่อไปฝึกออกเสียงต่อ'
-                            : (isSimulation
-                                ? 'ภารกิจจบแล้ว — แตะเพื่อดูผล'
-                                : null),
-                    micNotice: chatState.micNotice,
-                  ),
+                    SaviorButtonsRow(
+                      onTapMode: lessonTapEligible && !chatState.isEndingSession
+                          ? () {
+                              setState(() => _lessonTapOn = true);
+                              unawaited(ref.read(analyticsServiceProvider).log(
+                                'tap_mode_toggle',
+                                {'screen': 'lesson', 'on': 'true'},
+                              ));
+                            }
+                          : null,
+                      onHintsTap: chatState.isEndingSession
+                          ? () {}
+                          : () => _showHintsSheet(context, chatState, notifier),
+                      showHintsButton: !isPronunciationLesson &&
+                          (!isLesson ||
+                              (chatState.roleplayNpc != null &&
+                                  chatState.expectsUserSpeech &&
+                                  chatState.revealableLessonAnswer == null)),
+                      // Pronunciation is listen-and-repeat — no "คิดคำไม่ออก".
+                      showRevealAnswerButton: !isPronunciationLesson &&
+                          isLesson &&
+                          chatState.expectsUserSpeech &&
+                          chatState.revealableLessonAnswer != null,
+                      onRevealAnswer:
+                          isPronunciationLesson || chatState.isEndingSession
+                              ? null
+                              : notifier.revealLessonAnswer,
+                      revealedAnswerLabel: (chatState.lessonAnswerRevealed ||
+                              chatState.emojiSpeakRevealed)
+                          ? chatState.revealableLessonAnswer
+                          : null,
+                      showTranslation: showTranslationEffective,
+                      onSubtitleToggle: notifier.toggleTranslation,
+                      subtitleToggleEnabled: subtitleToggleEnabled,
+                      micState: chatState.characterState,
+                      onMicStart: chatState.isEndingSession
+                          ? () {}
+                          : notifier.startListening,
+                      onMicEnd: chatState.isEndingSession
+                          ? () {}
+                          : notifier.stopListening,
+                      selectedHintLabel: chatState.selectedHint?.label,
+                      expectsUserSpeech: chatState.expectsUserSpeech,
+                      onContinue: chatState.isEndingSession
+                          ? null
+                          : notifier.continueWithoutSpeaking,
+                      onSkip:
+                          chatState.canSkipTurn && !chatState.isEndingSession
+                              ? () => unawaited(notifier.skipRepeatTurn())
+                              : null,
+                      continueLabel: roleplayStart ? '🎭 เริ่ม Roleplay' : null,
+                      continueColor:
+                          roleplayStart ? RoleplayColors.purple : null,
+                      continueHelperText: roleplayStart
+                          ? 'พร้อมแล้วแตะเพื่อเริ่ม Roleplay'
+                          : null,
+                      isClosingTurn: chatState.isClosingTurn,
+                      onEndLesson: chatState.isEndingSession
+                          ? null
+                          : notifier.endLessonNow,
+                      closingLabel: isPlacement
+                          ? 'ไปต่อ'
+                          : isPronunciationLesson
+                              ? 'ไปฝึกออกเสียง'
+                              : (isSimulation ? 'ไปดูผลภารกิจ' : null),
+                      closingHelperText: isPlacement
+                          ? 'สอบครบแล้ว — แตะเพื่อดูผล'
+                          : isPronunciationLesson
+                              ? 'จบบทแล้ว — แตะเพื่อไปฝึกออกเสียงต่อ'
+                              : (isSimulation
+                                  ? 'ภารกิจจบแล้ว — แตะเพื่อดูผล'
+                                  : null),
+                      micNotice: chatState.micNotice,
+                      v2: uiV2Lesson,
+                    ),
                 ],
               ),
             ),
@@ -1071,7 +1185,9 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
           final name = _previewOriginalName;
           if (name != null && name.trim().isNotEmpty) {
             try {
-              await ref.read(userRepositoryProvider).syncProfile(displayName: name);
+              await ref
+                  .read(userRepositoryProvider)
+                  .syncProfile(displayName: name);
             } catch (_) {}
           }
           if (!context.mounted) return;
@@ -1272,6 +1388,14 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
     return (compressed <= 0 ? 1 : compressed).clamp(1, progressMax);
   }
 
+  String _uiV2LessonTitle(String? lessonId) {
+    final locale = ref.read(contentLocaleProvider);
+    if (lessonId == null) return '👋';
+    final title = LearnChapters.lessonTitleFor(lessonId, locale);
+    final emoji = LessonBriefings.byId(lessonId)?.emoji ?? '👋';
+    return '$emoji $title';
+  }
+
   String _missionTitle({
     required bool isIntro,
     required bool isSimulation,
@@ -1355,6 +1479,14 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
     if (isFreeTalk || isIntro) return AppConstants.freeTalkHeroBgAsset;
     if (isLesson) {
       final lessonId = lessonIdFromChatKey(widget.topicId);
+      if (lessonId != null &&
+          uiV2LessonApplies(
+            version: ref.read(uiVersionProvider),
+            lessonId: lessonId,
+            path: ref.read(foundationV2PathProvider).valueOrNull,
+          )) {
+        return 'assets/images/ui_v2/classroom-idle.png';
+      }
       final custom = lessonId != null
           ? LessonBriefings.sceneHeroBgAssetFor(lessonId)
           : null;
@@ -1376,6 +1508,14 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
     }
     if (isLesson) {
       final lessonId = lessonIdFromChatKey(widget.topicId);
+      if (lessonId != null &&
+          uiV2LessonApplies(
+            version: ref.read(uiVersionProvider),
+            lessonId: lessonId,
+            path: ref.read(foundationV2PathProvider).valueOrNull,
+          )) {
+        return 'assets/images/ui_v2/classroom-idle.png';
+      }
       return lessonId != null ? LessonBriefings.coverAssetFor(lessonId) : null;
     }
     if (isScenario) return null;
@@ -1416,6 +1556,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
       // Mark locally right away too, so the map never waits on the API.
       final lessonId = lessonIdFromChatKey(widget.topicId);
       if (lessonId != null) markLearnPathNodeCompleted(lessonId);
+      ref.read(pendingSkipLessonCelebrationProvider.notifier).state = true;
       notifier.requestEndSession(markComplete: true);
       return;
     }

@@ -27,6 +27,12 @@ import '../domain/lesson_briefings.dart';
 import '../domain/pronunciation_course.dart';
 import '../data/foundation_path_providers.dart';
 import '../learn_navigation.dart';
+import '../../ui_v2/domain/ui_v2_lesson_stats.dart';
+import '../../ui_v2/domain/ui_version.dart';
+import '../../ui_v2/presentation/ui_v2_celebration.dart';
+import '../../ui_v2/presentation/ui_v2_lesson_result.dart';
+import '../../ui_v2/presentation/ui_v2_rewards_screen.dart';
+import '../../ui_v2/presentation/ui_v2_transitions.dart';
 import 'widgets/foundation_map/path_tutorial.dart';
 import 'widgets/basics_lesson_icon.dart';
 import 'widgets/chapter_emoji_badge.dart';
@@ -51,6 +57,9 @@ class _LearnLessonResultScreenState
   bool _didEnsureSaved = false;
   Future<void>? _saveInFlight;
   bool _leaving = false;
+  bool _celebrationDone = false;
+  /// endSession finished (or failed), so the celebration stops waiting for rewards.
+  bool _saveSettled = false;
   ProviderContainer? _container;
 
   @override
@@ -62,10 +71,26 @@ class _LearnLessonResultScreenState
   @override
   void initState() {
     super.initState();
+    // Read before the first frame so "I already know this" never flashes the film.
+    _celebrationDone = ref.read(pendingSkipLessonCelebrationProvider);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(_ensureLessonSaved());
-      unawaited(_playBgmOnce());
+      final skipCelebration = ref.read(pendingSkipLessonCelebrationProvider);
+      if (skipCelebration) {
+        ref.read(pendingSkipLessonCelebrationProvider.notifier).state = false;
+      }
+      final useV2 = uiV2LessonApplies(
+        version: ref.read(uiVersionProvider),
+        lessonId: widget.lessonId,
+        path: ref.read(foundationV2PathProvider).valueOrNull,
+      );
+      // The v2 celebration film already has its own sound.
+      if (skipCelebration && useV2) {
+        unawaited(_playResultDingOnce());
+      } else if (!useV2) {
+        unawaited(_playBgmOnce());
+      }
     });
   }
 
@@ -84,6 +109,20 @@ class _LearnLessonResultScreenState
     }
   }
 
+  /// v2 stats page: a 1 s two-note ding as the score lands.
+  Future<void> _playResultDingOnce() async {
+    if (_bgmStarted) return;
+    _bgmStarted = true;
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    if (!mounted) return;
+    try {
+      await _bgmPlayer.setReleaseMode(ReleaseMode.release);
+      await _bgmPlayer.play(AssetSource('audio/lesson_result_ding.wav'));
+    } catch (e) {
+      debugPrint('Lesson result ding failed: $e');
+    }
+  }
+
   @override
   void dispose() {
     unawaited(_bgmPlayer.dispose());
@@ -98,6 +137,7 @@ class _LearnLessonResultScreenState
     if (container == null) return;
     container.read(pendingLessonRewardsProvider.notifier).state = null;
     container.read(pendingLessonSessionIdProvider.notifier).state = null;
+    container.read(pendingSkipLessonCelebrationProvider.notifier).state = false;
   }
 
   /// Shares the save started in [initState] instead of starting a second one:
@@ -125,6 +165,8 @@ class _LearnLessonResultScreenState
       return;
     }
 
+    // Badges from an earlier lesson must not show on this one's rewards page.
+    container.read(pendingLessonBadgesProvider.notifier).state = const [];
     // Always hit end once on result entry so completion is persisted even if
     // chat-room endSession timed out or never applied rewards.
     try {
@@ -137,9 +179,14 @@ class _LearnLessonResultScreenState
         container.read(pendingLessonRewardsProvider.notifier).state =
             result.lessonRewards;
       }
+      if (mounted) {
+        container.read(pendingLessonBadgesProvider.notifier).state =
+            result.newAchievements;
+      }
     } catch (_) {
       // Still refresh progress below.
     }
+    if (mounted && !_saveSettled) setState(() => _saveSettled = true);
 
     container.invalidate(userProfileProvider);
     container.invalidate(streakProvider);
@@ -185,14 +232,34 @@ class _LearnLessonResultScreenState
     // Same streak gate as "continue" — otherwise completion/streak feels unsaved.
     if (shouldShowStreakScreen(rewards) && sessionId != null) {
       ref.read(pendingStreakRewardsProvider.notifier).state = rewards;
-      ref.read(pendingStreakReturnRouteProvider.notifier).state = '/train';
+      ref.read(pendingStreakReturnRouteProvider.notifier).state =
+          _viaRewards('/train');
       _clearPendingLessonSession();
       context.go('/streak/$sessionId');
       return;
     }
 
     _clearPendingLessonSession();
+    if (_viaRewards('/train') == lessonRewardsRoute) {
+      context.go(lessonRewardsRoute);
+      return;
+    }
     returnToTrainTab(context);
+  }
+
+  /// v2 lessons that unlocked badges stop at the rewards page first (after
+  /// Streak when that shows), then go on to [returnRoute].
+  String _viaRewards(String returnRoute) {
+    final useV2 = uiV2LessonApplies(
+      version: ref.read(uiVersionProvider),
+      lessonId: widget.lessonId,
+      path: ref.read(foundationV2PathProvider).valueOrNull,
+    );
+    if (!useV2 || ref.read(pendingLessonBadgesProvider).isEmpty) {
+      return returnRoute;
+    }
+    ref.read(pendingRewardsReturnRouteProvider.notifier).state = returnRoute;
+    return lessonRewardsRoute;
   }
 
   Future<void> _continueLearning(BasicsLesson? next) async {
@@ -231,15 +298,20 @@ class _LearnLessonResultScreenState
       ref.read(pathTutorialShouldShowProvider.notifier).state = false;
     }
 
+    final afterResult = _viaRewards(returnRoute);
     if (shouldShowStreakScreen(rewards) && sessionId != null) {
       ref.read(pendingStreakRewardsProvider.notifier).state = rewards;
-      ref.read(pendingStreakReturnRouteProvider.notifier).state = returnRoute;
+      ref.read(pendingStreakReturnRouteProvider.notifier).state = afterResult;
       _clearPendingLessonSession();
       context.go('/streak/$sessionId');
       return;
     }
 
     _clearPendingLessonSession();
+    if (afterResult == lessonRewardsRoute) {
+      context.go(lessonRewardsRoute);
+      return;
+    }
     if (nextRoute != null) {
       goLearnPathRoute(context, nextRoute);
       return;
@@ -268,16 +340,17 @@ class _LearnLessonResultScreenState
       },
     );
 
+    final afterResult = _viaRewards(returnRoute);
     if (shouldShowStreakScreen(rewards) && sessionId != null) {
       ref.read(pendingStreakRewardsProvider.notifier).state = rewards;
-      ref.read(pendingStreakReturnRouteProvider.notifier).state = returnRoute;
+      ref.read(pendingStreakReturnRouteProvider.notifier).state = afterResult;
       _clearPendingLessonSession();
       context.go('/streak/$sessionId');
       return;
     }
 
     _clearPendingLessonSession();
-    context.go(returnRoute);
+    context.go(afterResult);
   }
 
   Future<void> _learnAgain() async {
@@ -353,6 +426,73 @@ class _LearnLessonResultScreenState
     final emoji = briefing?.emoji ?? current?.emoji ?? '👋';
     final relatedMissionId =
         EverydayEnglishCourse.itemById(widget.lessonId)?.relatedMissionId;
+    final path = ref.watch(foundationV2PathProvider).valueOrNull;
+    final useV2 = uiV2LessonApplies(
+      version: ref.watch(uiVersionProvider),
+      lessonId: widget.lessonId,
+      path: path,
+    );
+
+    if (useV2) {
+      final stats = ref.watch(uiV2LessonStatsProvider);
+      final node = path?.nodeByContentId(widget.lessonId);
+      final chapter = node == null ? null : path?.chapterForNode(node.id);
+      final chapterLessons = chapter?.items
+              .where((item) => item.type == FoundationNodeType.lesson)
+              .toList() ??
+          const [];
+      final milestone = chapterLessons.isNotEmpty &&
+          node != null &&
+          chapterLessons.last.id == node.id;
+      final castTurn = chapter == null || node == null
+          ? 0
+          : chapter.items.indexWhere((item) => item.id == node.id);
+      final Widget v2Page;
+      if (!_celebrationDone) {
+        v2Page = Scaffold(
+          key: const ValueKey('ui_v2_celebration_page'),
+          backgroundColor: const Color(0xFF1A2740),
+          body: UiV2Celebration(
+            locale: locale,
+            level: uiV2CelebrationLevel(
+              chapterLessonMilestone: milestone,
+              accuracyPercent: stats?.accuracyPercent,
+            ),
+            rewards: rewards,
+            rewardsSettled: _saveSettled,
+            castTurn: castTurn < 0 ? 0 : castTurn,
+            onContinue: () {
+              setState(() => _celebrationDone = true);
+              // The film already had music; the stats page gets one short ding.
+              unawaited(_playResultDingOnce());
+            },
+          ),
+        );
+      } else {
+        v2Page = Scaffold(
+        key: const ValueKey('ui_v2_result_page'),
+        backgroundColor: const Color(0xFFFFFCF8),
+        body: UiV2LessonResultBody(
+          locale: locale,
+          lessonTitle:
+              LearnChapters.lessonTitleFor(widget.lessonId, ContentLocale.en),
+          stats: stats?.lessonId == widget.lessonId ? stats : null,
+          hasNext: next != null,
+          leaving: _leaving,
+          onReplay: _learnAgain,
+          onContinue: () => _continueLearning(next),
+          onHome: _goToLearn,
+        ),
+      );
+      }
+      // Celebration fades through into the result page.
+      return AnimatedSwitcher(
+        duration: UiV2Motion.pageIn,
+        transitionBuilder: (child, animation) =>
+            uiV2FadeThrough(context, animation, child),
+        child: v2Page,
+      );
+    }
 
     return Scaffold(
       backgroundColor: AppColors.creamBackground,
@@ -510,7 +650,8 @@ class _LessonResultEntranceState extends State<_LessonResultEntrance>
   double _headerScale() {
     final t = _window(200, 580);
     if (t < 0.58) {
-      return _lerp(0.7, 1.08, Curves.easeOut.transform((t / 0.58).clamp(0.0, 1.0)));
+      return _lerp(
+          0.7, 1.08, Curves.easeOut.transform((t / 0.58).clamp(0.0, 1.0)));
     }
     return _lerp(
       1.08,
@@ -653,7 +794,8 @@ class _LessonResultEntranceState extends State<_LessonResultEntrance>
     final spark = _sparks[index];
     final scale = t < 0.55
         ? _lerp(0, 1.14, Curves.easeOut.transform((t / 0.55).clamp(0.0, 1.0)))
-        : _lerp(1.14, 1, Curves.easeIn.transform(((t - 0.55) / 0.45).clamp(0.0, 1.0)));
+        : _lerp(1.14, 1,
+            Curves.easeIn.transform(((t - 0.55) / 0.45).clamp(0.0, 1.0)));
     final degrees = t < 0.5
         ? _lerp(0, spark.degrees, t / 0.5)
         : _lerp(spark.degrees, 0, (t - 0.5) / 0.5);

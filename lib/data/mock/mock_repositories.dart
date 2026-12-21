@@ -171,6 +171,7 @@ class MockSessionRepository implements SessionRepository {
   Future<StartTrainingResult> startTraining(
     String lessonId, {
     String? teachingLanguage,
+    String? talkingTeacher,
   }) async {
     await Future<void>.delayed(const Duration(milliseconds: 300));
     final sessionId = 'session_${DateTime.now().millisecondsSinceEpoch}';
@@ -810,6 +811,9 @@ class MockUserRepository implements UserRepository {
     await _prefs.setString(AppConstants.userAvatarIdKey, avatar.id);
     return syncProfile();
   }
+
+  @override
+  Future<UserProfile> claimRewardedAd() async => syncProfile();
 
   @override
   Future<UserProfile> completeOnboarding({String? displayName}) async {
@@ -1918,8 +1922,9 @@ class MockMiniGameRepository implements MiniGameRepository {
   }
 
   @override
-  Future<void> recordStreakActivity() async {
+  Future<StreakActivity?> recordStreakActivity() async {
     await Future<void>.delayed(const Duration(milliseconds: 80));
+    return null;
   }
 
   @override

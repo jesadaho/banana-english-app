@@ -13,6 +13,13 @@ import '../../learn/data/foundation_path_providers.dart';
 import '../../membership/membership_providers.dart';
 import '../../learn/learn_navigation.dart';
 import '../../minigames/presentation/minigame_result_view.dart';
+import '../../learn/domain/foundation_path.dart';
+import '../../ui_v2/domain/ui_v2_game_result_copy.dart';
+import '../../ui_v2/domain/ui_version.dart';
+import '../../ui_v2/presentation/ui_v2_game_flow.dart';
+import '../../ui_v2/presentation/ui_v2_game_result.dart';
+import '../../ui_v2/presentation/ui_v2_game_share.dart';
+import '../../../domain/entities/entities.dart';
 import '../data/say_it_providers.dart';
 import '../domain/say_it_pools.dart';
 import '../domain/say_it_progress.dart';
@@ -36,6 +43,21 @@ class SayItResultScreen extends ConsumerStatefulWidget {
 class _SayItResultScreenState extends ConsumerState<SayItResultScreen> {
   final AudioPlayer _bgmPlayer = AudioPlayer();
   bool _bgmStarted = false;
+  Future<StreakActivity?>? _streak;
+  UiV2GameResultCopy? _v2Copy;
+  bool _leaving = false;
+
+  bool _useV2({bool watch = false}) => uiV2GameIntroApplies(
+        version: watch
+            ? ref.watch(uiVersionProvider)
+            : ref.read(uiVersionProvider),
+        itemId: widget.topicId,
+        kind: FoundationNodeType.sayIt,
+        path: (watch
+                ? ref.watch(foundationV2PathProvider)
+                : ref.read(foundationV2PathProvider))
+            .valueOrNull,
+      );
 
   SayItResultArgs get _args =>
       widget.args ?? SayItResultArgs(topicId: widget.topicId, rounds: const []);
@@ -44,8 +66,8 @@ class _SayItResultScreenState extends ConsumerState<SayItResultScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      unawaited(_playBgmOnce());
-      unawaited(_recordStreak());
+      unawaited(_useV2() ? _playV2DingOnce() : _playBgmOnce());
+      _streak = _recordStreak();
       unawaited(_completeFoundationPathNode());
       if (!SayItTopics.isFoundationTopic(widget.topicId)) {
         unawaited(recordPresaleGamePlay(ref));
@@ -53,12 +75,93 @@ class _SayItResultScreenState extends ConsumerState<SayItResultScreen> {
     });
   }
 
-  Future<void> _recordStreak() async {
+  Future<StreakActivity?> _recordStreak() async {
     try {
-      await ref.read(miniGameRepositoryProvider).recordStreakActivity();
+      final streak =
+          await ref.read(miniGameRepositoryProvider).recordStreakActivity();
       ref.invalidate(userProfileProvider);
       ref.invalidate(streakProvider);
-    } catch (_) {}
+      return streak;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// v2 page: one short ding as the score lands (no long music).
+  Future<void> _playV2DingOnce() async {
+    if (_bgmStarted) return;
+    _bgmStarted = true;
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    if (!mounted) return;
+    try {
+      await _bgmPlayer.setReleaseMode(ReleaseMode.release);
+      await _bgmPlayer.play(AssetSource('audio/lesson_result_ding.wav'));
+    } catch (e) {
+      debugPrint('Say It result ding failed: $e');
+    }
+  }
+
+  Future<void> _continueV2() async {
+    if (_leaving) return;
+    setState(() => _leaving = true);
+    final streak = await (_streak ?? Future.value(null))
+        .timeout(const Duration(seconds: 4), onTimeout: () => null);
+    if (!mounted) return;
+    continueAfterUiV2Game(
+      context,
+      ref,
+      contentId: widget.topicId,
+      streak: streak,
+      nextRoute: learnPathRouteAfter(widget.topicId) ?? '/train',
+    );
+  }
+
+  Widget _buildV2(ContentLocale locale, int correct, int total) {
+    final en = ContentLocaleResolver.isEnglish(locale);
+    final unit = en ? 'sentences' : 'ประโยค';
+    final copy = _v2Copy ??= takeUiV2GameResultCopy(
+      prefs: ref.read(sharedPreferencesProvider),
+      tier: uiV2GameTierFor(correct: correct, total: total),
+      locale: locale,
+      unit: unit,
+    );
+    const gameName = 'Say It in English';
+    return Scaffold(
+      backgroundColor: const Color(0xFFFFFCF8),
+      body: UiV2GameResultBody(
+        locale: locale,
+        gameName: gameName,
+        unit: unit,
+        correct: correct,
+        total: total,
+        elapsedSec: _args.elapsedSec,
+        copy: copy,
+        misses: [
+          for (final r in _args.rounds)
+            if (!r.success)
+              UiV2GameMiss(text: r.answerEn, translation: r.promptTh),
+        ],
+        leaving: _leaving,
+        onContinue: _continueV2,
+        onReplay: () =>
+            context.go('/games/say-it-in-english/${widget.topicId}/intro'),
+        onSpeak: (text) => unawaited(ref.read(ttsServiceProvider).speak(text)),
+        onShare: (origin) => unawaited(
+          shareUiV2GameResult(
+            context: context,
+            locale: locale,
+            sharePositionOrigin: origin,
+            data: UiV2GameShareData(
+              copy: copy,
+              gameName: gameName,
+              correct: correct,
+              total: total,
+              english: en,
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _completeFoundationPathNode() async {
@@ -121,6 +224,7 @@ class _SayItResultScreenState extends ConsumerState<SayItResultScreen> {
     ].reduce((a, b) => a > b ? a : b);
     final isPerfect =
         correct == total && total == SayItPools.dealCount && total > 0;
+    if (_useV2(watch: true)) return _buildV2(locale, correct, total);
 
     return MinigameResultView(
       theme: MinigameResultTheme.sayIt,

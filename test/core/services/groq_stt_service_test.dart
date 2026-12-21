@@ -21,6 +21,81 @@ void main() {
 
       expect(prompt, contains('Target utterance: $target. $target. $target.'));
     });
+
+    test('DeepInfra short phrases repeat only the target', () {
+      expect(
+        GroqSttService.buildDeepinfraPrompt(likelyPhrase: 'rice'),
+        'rice. rice. rice.',
+      );
+      expect(
+        GroqSttService.buildDeepinfraPrompt(likelyPhrase: 'tea.'),
+        'tea. tea. tea.',
+      );
+      expect(
+        GroqSttService.buildDeepinfraPrompt(
+          likelyPhrase: 'Teacher. Teacher is a job.',
+        ),
+        'Teacher. Teacher. Teacher.',
+      );
+      expect(
+        GroqSttService.buildDeepinfraPrompt(
+          likelyPhrase: "I'm a little tired today.",
+        ),
+        "I'm a little tired today.",
+      );
+    });
+
+    test('DeepInfra sends the target hint before a caller prompt', () {
+      expect(
+        GroqSttService.deepinfraRequestPrompt(
+          prompt: GroqSttService.thaiAccentContext,
+          likelyPhrase: 'tea',
+        ),
+        'tea. tea. tea.',
+      );
+      expect(
+        GroqSttService.deepinfraRequestPrompt(
+          prompt: GroqSttService.nameSpellingPrompt('M A Y A'),
+        ),
+        GroqSttService.nameSpellingPrompt('M A Y A'),
+      );
+      expect(
+        GroqSttService.deepinfraHintMissedShortTarget(
+          cleaned: 'RIC.',
+          likelyPhrase: 'rice',
+        ),
+        isTrue,
+      );
+      expect(
+        GroqSttService.deepinfraHintMissedShortTarget(
+          cleaned: 'Rice.',
+          likelyPhrase: 'rice',
+        ),
+        isFalse,
+      );
+    });
+
+    test('OpenRouter transcription pins Groq and sends the target hint', () {
+      final body = GroqSttService.openRouterTranscriptionBody(
+        audioBase64: 'abc',
+        format: GroqSttService.audioFormatFromFilename('recording.wav'),
+        model: 'openai/whisper-large-v3-turbo',
+        language: 'en',
+        prompt: GroqSttService.deepinfraRequestPrompt(likelyPhrase: 'tea'),
+      );
+
+      expect(body['provider'], {
+        'only': ['groq'],
+        'allow_fallbacks': false,
+      });
+      expect(body['prompt'], 'tea. tea. tea.');
+      expect(body['input_audio'], {'data': 'abc', 'format': 'wav'});
+      expect(body['timestamp_granularities'], ['word']);
+      expect(
+        GroqSttService.audioFormatFromFilename('recording.m4a'),
+        'm4a',
+      );
+    });
   });
 
   group('GroqSttService name spelling', () {
@@ -142,6 +217,119 @@ void main() {
       expect(prompt, startsWith(GroqSttService.thaiAccentContext));
       expect(prompt, contains('Key words:'));
       expect(prompt, isNot(contains("I'm a little tired today.")));
+    });
+  });
+
+  group('GroqSttService.keepsSpokenTargetDespitePromptlessMiss', () {
+    test('keeps a loud tea take when the second pass hears nothing', () {
+      expect(
+        GroqSttService.keepsSpokenTargetDespitePromptlessMiss(
+          cleaned: 'Tea.',
+          likelyPhrase: 'tea',
+          peakDb: -14,
+        ),
+        isTrue,
+      );
+    });
+
+    test('still drops a quiet take that only echoes the target', () {
+      expect(
+        GroqSttService.keepsSpokenTargetDespitePromptlessMiss(
+          cleaned: 'tea',
+          likelyPhrase: 'tea',
+          peakDb: -32,
+        ),
+        isFalse,
+      );
+    });
+
+    test('does not keep a different word', () {
+      expect(
+        GroqSttService.keepsSpokenTargetDespitePromptlessMiss(
+          cleaned: 'coffee',
+          likelyPhrase: 'tea',
+          peakDb: -12,
+        ),
+        isFalse,
+      );
+    });
+
+    test('does not keep a quiet expected Thank you after a promptless miss', () {
+      expect(
+        GroqSttService.keepsSpokenTargetDespitePromptlessMiss(
+          cleaned: 'Thank you.',
+          likelyPhrase: 'Thank you!',
+          peakDb: -40,
+        ),
+        isFalse,
+      );
+      expect(
+        GroqSttService.keepsSpokenTargetDespitePromptlessMiss(
+          cleaned: 'Thank you.',
+          likelyPhrase: null,
+          peakDb: -40,
+        ),
+        isFalse,
+      );
+      expect(
+        GroqSttService.keepsSpokenTargetDespitePromptlessMiss(
+          cleaned: 'Thanks',
+          likelyPhrase: null,
+          peakDb: -40,
+        ),
+        isFalse,
+      );
+    });
+
+    test('keeps a loud Thank you after a promptless miss', () {
+      expect(
+        GroqSttService.keepsSpokenTargetDespitePromptlessMiss(
+          cleaned: 'Thank you.',
+          likelyPhrase: 'Thank you!',
+          peakDb: -12,
+        ),
+        isTrue,
+      );
+      expect(
+        GroqSttService.keepsSpokenTargetDespitePromptlessMiss(
+          cleaned: 'Thank you.',
+          likelyPhrase: null,
+          peakDb: -12,
+        ),
+        isFalse,
+      );
+    });
+
+    test('still drops a quiet unexpected Thank you after a promptless miss', () {
+      expect(
+        GroqSttService.keepsSpokenTargetDespitePromptlessMiss(
+          cleaned: 'Thank you.',
+          likelyPhrase: null,
+          peakDb: -40,
+        ),
+        isFalse,
+      );
+      expect(
+        GroqSttService.looksLikeSilenceHallucination('Thank you.', peakDb: -40),
+        isTrue,
+      );
+    });
+
+    test('still drops thanks for watching, you, and um', () {
+      for (final filler in ['Thanks for watching!', 'you', 'um']) {
+        expect(
+          GroqSttService.looksLikeSilenceHallucination(filler, peakDb: -12),
+          isTrue,
+        );
+        expect(
+          GroqSttService.keepsSpokenTargetDespitePromptlessMiss(
+            cleaned: filler,
+            likelyPhrase: filler,
+            peakDb: -40,
+          ),
+          isFalse,
+        );
+      }
     });
   });
 

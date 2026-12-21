@@ -138,7 +138,7 @@ Future<void> showLiveTalkSpeakProSheet({
             const ProPill(),
             const SizedBox(height: 12),
             Text(
-              english ? 'You’ve used your free speak' : 'ใช้สิทธิ์พูดฟรีแล้ว',
+              english ? 'Speaking is for Pro' : 'พูดได้ด้วย Pro',
               textAlign: TextAlign.center,
               style: style(
                 fontSize: 17,
@@ -149,8 +149,8 @@ Future<void> showLiveTalkSpeakProSheet({
             const SizedBox(height: 6),
             Text(
               english
-                  ? 'Speaking in an Official Host room is a Pro feature.'
-                  : 'ห้อง Official Host พูดได้ด้วย Pro',
+                  ? 'Free accounts can listen. Speaking needs Pro.'
+                  : 'บัญชีฟรีฟังได้อย่างเดียว พูดได้เมื่อเป็น Pro',
               textAlign: TextAlign.center,
               style: style(
                 fontSize: 13,

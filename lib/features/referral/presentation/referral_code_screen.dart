@@ -59,7 +59,7 @@ class _ReferralCodeScreenState extends ConsumerState<ReferralCodeScreen> {
         couponPercent: 10,
         couponExpiresAt: null,
         offeringId: 'invite_10',
-        bananaBonus: 20,
+        bananaBonus: 10,
       );
     }
     unawaited(
@@ -200,7 +200,7 @@ class _ReferralCodeScreenState extends ConsumerState<ReferralCodeScreen> {
     final locale = ref.watch(contentLocaleProvider);
     final english = ContentLocaleResolver.isEnglish(locale);
     final bananas =
-        ref.watch(referralOverviewProvider).valueOrNull?.inviteeBananas ?? 20;
+        ref.watch(referralOverviewProvider).valueOrNull?.inviteeBananas ?? 10;
     final canSubmit =
         !_submitting && normalizeReferralCode(_controller.text) != null;
     return Column(
@@ -327,7 +327,7 @@ class _ReferralCodeScreenState extends ConsumerState<ReferralCodeScreen> {
   Widget _buildSuccess(ReferralClaimResult claimed) {
     final locale = ref.watch(contentLocaleProvider);
     final english = ContentLocaleResolver.isEnglish(locale);
-    final bananas = claimed.bananaBonus > 0 ? claimed.bananaBonus : 20;
+    final bananas = claimed.bananaBonus > 0 ? claimed.bananaBonus : 10;
     final nodes =
         ref.watch(referralOverviewProvider).valueOrNull?.requiredNodes ?? 3;
     return Column(

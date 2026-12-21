@@ -12,6 +12,7 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/feedback/correct_success_feedback.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/services/purchase_service.dart';
+import '../../membership/presentation/purchase_sign_in_page.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_theme.dart';
@@ -329,6 +330,8 @@ class _BananaShopSheetState extends ConsumerState<BananaShopSheet> {
       _showNotice(ContentLocaleResolver.bananaShopNotConfigured(locale));
       return;
     }
+    final proceed = await confirmPurchaseSignIn(context, ref);
+    if (!proceed || !mounted) return;
     setState(() => _purchasingProductId = pack.productId);
     _appendDebug('buy start ${pack.productId}');
 

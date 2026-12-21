@@ -26,7 +26,8 @@
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:fullBackupContent="@xml/backup_rules"
-        android:dataExtractionRules="@xml/data_extraction_rules">
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:networkSecurityConfig="@xml/network_security_config">
         <!-- Keep Analytics AD_ID collection aligned with Play advertising ID declaration -->
         <!-- Off until main.dart turns it on, so Google Play pre-launch / Test Lab
              robots never reach GA (they inflated Android first opens ~20%). -->
@@ -37,6 +38,10 @@
             android:name="google_analytics_adid_collection_enabled"
             android:value="true"
             tools:replace="android:value"/>
+        <!-- AdMob app id. Debug builds still request Google test ad units. -->
+        <meta-data
+            android:name="com.google.android.gms.ads.APPLICATION_ID"
+            android:value="ca-app-pub-5328867690267756~8224675497"/>
         <!-- Meta App Events stay off until main.dart turns them on. -->
         <meta-data
             android:name="com.facebook.sdk.ApplicationId"

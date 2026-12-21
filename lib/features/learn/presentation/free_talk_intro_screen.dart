@@ -17,6 +17,7 @@ import '../../membership/presentation/membership_routes.dart';
 import '../domain/free_talk_options.dart';
 import '../free_talk_start.dart';
 import '../../home/presentation/widgets/out_of_bananas_sheet.dart';
+import '../../home/presentation/widgets/rewarded_banana_card.dart';
 import '../../referral/presentation/invite_friends_card.dart';
 import '../../subscription/subscription_access.dart';
 
@@ -240,6 +241,7 @@ class _FreeTalkIntroScreenState extends ConsumerState<FreeTalkIntroScreen> {
               child: Column(
                 children: [
                   if (!canStart && !locked) ...[
+                    const RewardedBananaCard(),
                     const InviteFriendsCard(),
                     const SizedBox(height: AppSpacing.sm),
                   ],

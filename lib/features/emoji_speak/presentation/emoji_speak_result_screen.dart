@@ -15,6 +15,12 @@ import '../../learn/domain/everyday_english_course.dart';
 import '../../learn/data/foundation_path_providers.dart';
 import '../../learn/learn_navigation.dart';
 import '../../minigames/presentation/minigame_result_view.dart';
+import '../../learn/domain/foundation_path.dart';
+import '../../ui_v2/domain/ui_v2_game_result_copy.dart';
+import '../../ui_v2/domain/ui_version.dart';
+import '../../ui_v2/presentation/ui_v2_game_flow.dart';
+import '../../ui_v2/presentation/ui_v2_game_result.dart';
+import '../../ui_v2/presentation/ui_v2_game_share.dart';
 import '../../new_words/domain/new_words_pools.dart';
 import '../domain/emoji_speak_progress.dart';
 import '../domain/emoji_speak_result.dart';
@@ -42,6 +48,25 @@ class _EmojiSpeakResultScreenState
   bool _bgmStarted = false;
   bool _claiming = false;
   MiniGameRewardResult? _rewards;
+  Future<void>? _claim;
+  UiV2GameResultCopy? _v2Copy;
+  bool _leaving = false;
+
+  /// v2 page: New Words on the Foundation path only.
+  bool _useV2({bool watch = false}) =>
+      _isNewWords &&
+      !_args.fromWorldMap &&
+      uiV2GameIntroApplies(
+        version: watch
+            ? ref.watch(uiVersionProvider)
+            : ref.read(uiVersionProvider),
+        itemId: widget.poolId,
+        kind: FoundationNodeType.newWords,
+        path: (watch
+                ? ref.watch(foundationV2PathProvider)
+                : ref.read(foundationV2PathProvider))
+            .valueOrNull,
+      );
 
   EmojiSpeakResultArgs get _args =>
       widget.args ??
@@ -55,8 +80,8 @@ class _EmojiSpeakResultScreenState
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      unawaited(_playBgmOnce());
-      unawaited(_claimRewards());
+      unawaited(_useV2() ? _playV2DingOnce() : _playBgmOnce());
+      _claim = _claimRewards();
     });
   }
 
@@ -78,6 +103,90 @@ class _EmojiSpeakResultScreenState
     } catch (e) {
       debugPrint('Emoji speak result BGM failed: $e');
     }
+  }
+
+  /// v2 page: one short ding as the score lands (no long music).
+  Future<void> _playV2DingOnce() async {
+    if (_bgmStarted) return;
+    _bgmStarted = true;
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    if (!mounted) return;
+    try {
+      await _bgmPlayer.setReleaseMode(ReleaseMode.release);
+      await _bgmPlayer.play(AssetSource('audio/lesson_result_ding.wav'));
+    } catch (e) {
+      debugPrint('New Words result ding failed: $e');
+    }
+  }
+
+  Future<void> _continueV2() async {
+    if (_leaving) return;
+    if (_args.skipRewards || _isNewWordsDemo) {
+      _backToHome();
+      return;
+    }
+    setState(() => _leaving = true);
+    await (_claim ?? Future<void>.value())
+        .timeout(const Duration(seconds: 4), onTimeout: () {});
+    if (!mounted) return;
+    continueAfterUiV2Game(
+      context,
+      ref,
+      contentId: widget.poolId,
+      streak: _rewards?.streak,
+      nextRoute: learnPathRouteAfter(widget.poolId) ?? '/train',
+    );
+  }
+
+  Widget _buildV2(ContentLocale locale, int correct, int total) {
+    final en = ContentLocaleResolver.isEnglish(locale);
+    final unit = en ? 'words' : 'คำ';
+    final copy = _v2Copy ??= takeUiV2GameResultCopy(
+      prefs: ref.read(sharedPreferencesProvider),
+      tier: uiV2GameTierFor(correct: correct, total: total),
+      locale: locale,
+      unit: unit,
+    );
+    const gameName = 'New Words';
+    return Scaffold(
+      backgroundColor: const Color(0xFFFFFCF8),
+      body: UiV2GameResultBody(
+        locale: locale,
+        gameName: gameName,
+        unit: unit,
+        correct: correct,
+        total: total,
+        elapsedSec: _args.elapsedSec,
+        copy: copy,
+        misses: [
+          for (final r in _args.rounds)
+            if (!r.isSuccess)
+              UiV2GameMiss(
+                text: r.answer,
+                translation: r.meaningTh,
+                emoji: r.emoji,
+              ),
+        ],
+        leaving: _leaving,
+        onContinue: _continueV2,
+        onReplay: _playAgain,
+        onSpeak: (text) => unawaited(ref.read(ttsServiceProvider).speak(text)),
+        onShare: (origin) => unawaited(
+          shareUiV2GameResult(
+            context: context,
+            locale: locale,
+            sharePositionOrigin: origin,
+            data: UiV2GameShareData(
+              copy: copy,
+              gameName: gameName,
+              correct: correct,
+              total: total,
+              english: en,
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _claimRewards() async {
@@ -200,6 +309,7 @@ class _EmojiSpeakResultScreenState
         ref.watch(emojiSpeakPerfectProvider).contains(widget.poolId);
     final xp = _rewards?.xpEarned ?? 0;
     final seeds = _rewards?.seedsEarned ?? 0;
+    if (_useV2(watch: true)) return _buildV2(locale, correct, total);
 
     return MinigameResultView(
       theme: _isNewWords ? MinigameResultTheme.newWords : MinigameResultTheme.emojiSpeak,

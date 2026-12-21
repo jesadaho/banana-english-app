@@ -36,6 +36,7 @@ import '../../../core/services/device_tts_voice.dart';
 import '../../../core/services/playback_clip.dart';
 import '../../learn/domain/lesson_teaching_language.dart';
 import '../../learn/data/foundation_path_providers.dart';
+import '../../ui_v2/domain/ui_version.dart';
 import '../../learn/presentation/widgets/foundation_map/path_tutorial.dart';
 import '../../live_talk/data/live_talk_repository.dart';
 import '../../new_words/domain/new_words_pools.dart';
@@ -657,6 +658,77 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     await ref.read(contentLocaleProvider.notifier).setLocale(selected);
   }
 
+  Future<void> _pickUiVersion(UiVersion current, ContentLocale locale) async {
+    final sheetContext = rootNavigatorKey.currentContext ?? context;
+    final selected = await showModalBottomSheet<UiVersion>(
+      context: sheetContext,
+      useRootNavigator: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) {
+        final textStyle = ContentLocaleResolver.isEnglish(locale)
+            ? AppTheme.latin
+            : AppTheme.thai;
+        return Container(
+          padding: EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            AppSpacing.md,
+            AppSpacing.lg,
+            AppSpacing.lg + MediaQuery.paddingOf(context).bottom,
+          ),
+          decoration: const BoxDecoration(
+            color: AppColors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppColors.cardBorder,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              Text(
+                ContentLocaleResolver.settingsUiVersion(locale),
+                style: textStyle(
+                  fontSize: 18,
+                  fontWeight: AppTheme.sectionHeaderWeight,
+                  color: AppTheme.h2Color,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              ...UiVersion.values.map((version) {
+                final label = version == UiVersion.v2
+                    ? ContentLocaleResolver.settingsUiVersionV2(locale)
+                    : ContentLocaleResolver.settingsUiVersionV1(locale);
+                return ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(label, style: textStyle(fontSize: 16)),
+                  trailing: version == current
+                      ? const Icon(
+                          Icons.check_circle_rounded,
+                          color: AppColors.bananaYellow,
+                        )
+                      : null,
+                  onTap: () => Navigator.of(context).pop(version),
+                );
+              }),
+            ],
+          ),
+        );
+      },
+    );
+
+    if (selected == null || selected == current) return;
+    await ref.read(uiVersionProvider.notifier).setVersion(selected);
+  }
+
   Future<void> _pickVoiceSpeed(
     VoiceSpeed current,
     ContentLocale locale,
@@ -736,6 +808,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       VoiceSpeed.slow => ContentLocaleResolver.settingsVoiceSpeedSlow(locale),
       VoiceSpeed.normal =>
         ContentLocaleResolver.settingsVoiceSpeedNormal(locale),
+      VoiceSpeed.quick =>
+        ContentLocaleResolver.settingsVoiceSpeedQuick(locale),
       VoiceSpeed.fast => ContentLocaleResolver.settingsVoiceSpeedFast(locale),
     };
   }
@@ -1213,6 +1287,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     final useMock = ref.watch(useMockProvider);
     final ttsMode = ref.watch(ttsModeProvider);
     final contentLocale = ref.watch(contentLocaleProvider);
+    final uiVersion = ref.watch(uiVersionProvider);
     final teacherHybridSpeech = ref.watch(teacherHybridSpeechProvider);
     final chatDebugLogs = ref.watch(chatDebugLogsProvider);
     final debugUnlockAllLessons = ref.watch(debugUnlockAllLessonsProvider);
@@ -1303,6 +1378,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                 label: ContentLocaleResolver.settingsLanguage(contentLocale),
                 value: _languageLabel(contentLocale),
                 onTap: () => _pickLanguage(contentLocale),
+              ),
+              SettingsListTile(
+                locale: contentLocale,
+                icon: Icons.dashboard_customize_outlined,
+                label: ContentLocaleResolver.settingsUiVersion(contentLocale),
+                value: uiVersion == UiVersion.v2
+                    ? ContentLocaleResolver.settingsUiVersionV2(contentLocale)
+                    : ContentLocaleResolver.settingsUiVersionV1(contentLocale),
+                onTap: () => _pickUiVersion(uiVersion, contentLocale),
               ),
               SettingsListTile(
                 locale: contentLocale,
@@ -1533,6 +1617,36 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                       },
                     );
                   }),
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    'หน้าบทเรียน',
+                    style: AppTheme.thai(fontWeight: FontWeight.w700),
+                  ),
+                  RadioListTile<UiVersion>(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('หน้าเดิม (v1)'),
+                    value: UiVersion.v1,
+                    groupValue: uiVersion,
+                    onChanged: (value) {
+                      if (value != null) {
+                        ref.read(uiVersionProvider.notifier).setVersion(value);
+                      }
+                    },
+                  ),
+                  RadioListTile<UiVersion>(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('หน้าใหม่ (v2)'),
+                    subtitle: const Text(
+                      'บทเรียนและเกมใน Path · ใช้ได้ทั้ง stg และ prod',
+                    ),
+                    value: UiVersion.v2,
+                    groupValue: uiVersion,
+                    onChanged: (value) {
+                      if (value != null) {
+                        ref.read(uiVersionProvider.notifier).setVersion(value);
+                      }
+                    },
+                  ),
                   const SizedBox(height: AppSpacing.sm),
                   RadioListTile<TtsMode>(
                     contentPadding: EdgeInsets.zero,

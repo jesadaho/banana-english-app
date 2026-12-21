@@ -17,8 +17,13 @@ import '../../home/presentation/widgets/out_of_bananas_sheet.dart';
 import '../../learn/learn_navigation.dart';
 import '../domain/minigame_play_intro.dart';
 import '../minigame_play_start.dart';
+import '../../home/presentation/widgets/rewarded_banana_card.dart';
 import '../../referral/presentation/invite_friends_card.dart';
+import '../../learn/data/foundation_path_providers.dart';
+import '../../learn/domain/foundation_path.dart';
 import '../../subscription/subscription_access.dart';
+import '../../ui_v2/domain/ui_version.dart';
+import '../../ui_v2/presentation/ui_v2_game_intro.dart';
 
 /// Full-page beat before a Learn-path minigame — same role as lesson cover.
 class MinigamePlayIntroScreen extends ConsumerStatefulWidget {
@@ -173,6 +178,59 @@ class _MinigamePlayIntroScreenState
         MinigameConfirmCopy.listenDrillBlurb(locale),
       MinigamePlayKind.timeHop => MinigameConfirmCopy.timeHopBlurb(locale),
     };
+
+    final path = ref.watch(foundationV2PathProvider).valueOrNull;
+    final gameKind = spec.kind == MinigamePlayKind.sayIt
+        ? FoundationNodeType.sayIt
+        : spec.kind == MinigamePlayKind.newWords
+            ? FoundationNodeType.newWords
+            : null;
+    final useV2 = gameKind != null &&
+        uiV2GameIntroApplies(
+          version: ref.watch(uiVersionProvider),
+          itemId: widget.itemId,
+          kind: gameKind,
+          path: path,
+        );
+
+    if (useV2) {
+      final node = path?.nodeByContentId(widget.itemId);
+      return PopScope(
+        canPop: learnOverlayCanPop(context),
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) {
+            ref.read(lessonSessionTrackerProvider).consumePendingFromLessonId();
+            return;
+          }
+          _onBack();
+        },
+        child: Scaffold(
+          backgroundColor: const Color(0xFFFFFCF8),
+          body: UiV2GameIntroBody(
+            locale: locale,
+            spec: spec,
+            code: node?.code ?? '',
+            balance: profile.bananaBalance,
+            playLabel: !affordable && !_starting
+                ? playLabel
+                : ContentLocaleResolver.uiV2StartPlay(locale),
+            canPlay: canPlay,
+            onBack: _onBack,
+            onPlay: canPlay ? _play : null,
+            invite:
+                !affordable && !_starting
+                    ? const Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          RewardedBananaCard(),
+                          InviteFriendsCard(),
+                        ],
+                      )
+                    : null,
+          ),
+        ),
+      );
+    }
 
     return PopScope(
       canPop: learnOverlayCanPop(context),
@@ -426,6 +484,7 @@ class _MinigamePlayIntroScreenState
                       const SizedBox(height: AppSpacing.sm),
                     ],
                     if (!affordable && !_starting) ...[
+                      const RewardedBananaCard(),
                       const InviteFriendsCard(),
                       const SizedBox(height: AppSpacing.sm),
                     ],

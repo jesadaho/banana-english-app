@@ -123,8 +123,8 @@ class ReferralOverview {
     this.rewardIsGems = false,
     this.rewardGems = 1000,
     this.requiredNodes = 3,
-    this.referrerBananas = 20,
-    this.inviteeBananas = 20,
+    this.referrerBananas = 10,
+    this.inviteeBananas = 10,
     this.monthlyCapBananas = 60,
   });
 
@@ -143,8 +143,8 @@ class ReferralOverview {
       rewardIsGems: json['referrerRewardKind'] == 'gems',
       rewardGems: n(json, 'referrerRewardGems', 1000),
       requiredNodes: n(step1, 'requiredNodes', 3),
-      referrerBananas: n(step1, 'referrerBananas', 20),
-      inviteeBananas: n(step1, 'inviteeBananas', 20),
+      referrerBananas: n(step1, 'referrerBananas', 10),
+      inviteeBananas: n(step1, 'inviteeBananas', 10),
       monthlyCapBananas: n(step1, 'monthlyCapBananas', 60),
       code: json['code'] as String? ?? '',
       link: json['link'] as String? ?? '',

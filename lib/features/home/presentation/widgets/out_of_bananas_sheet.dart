@@ -15,6 +15,7 @@ import '../../../membership/membership_providers.dart';
 import '../../../membership/presentation/membership_routes.dart';
 import '../../../membership/presentation/widgets/settings_membership_entry.dart';
 import '../../../referral/presentation/invite_friends_card.dart';
+import 'rewarded_banana_card.dart';
 import '../../../shop/presentation/banana_shop_sheet.dart';
 
 /// Shown only when the learner taps start without enough bananas.
@@ -46,10 +47,11 @@ class OutOfBananasSheet extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     // Normal sale replaces the coffee tip jar with the Pro Max upgrade.
-    final showUpgrade =
-        ref.watch(presalePhaseProvider) == PresalePhase.normal;
+    final showUpgrade = ref.watch(presalePhaseProvider) == PresalePhase.normal;
     final showShop = !showUpgrade &&
         (ref.watch(featureFlagsProvider).valueOrNull?.iapEnabled ?? true);
+    final balance =
+        ref.watch(userProfileProvider).valueOrNull?.bananaBalance ?? 0;
 
     return Container(
       padding: EdgeInsets.fromLTRB(
@@ -76,52 +78,48 @@ class OutOfBananasSheet extends ConsumerWidget {
               ),
             ),
           ),
-          const SizedBox(height: AppSpacing.xl),
+          const SizedBox(height: AppSpacing.md),
           Center(
-            child: ColorFiltered(
-              colorFilter: const ColorFilter.matrix(<double>[
-                0.2126,
-                0.7152,
-                0.0722,
-                0,
-                0,
-                0.2126,
-                0.7152,
-                0.0722,
-                0,
-                0,
-                0.2126,
-                0.7152,
-                0.0722,
-                0,
-                0,
-                0,
-                0,
-                0,
-                1,
-                0,
-              ]),
-              child: Image.asset(
-                'assets/images/home/banana_icon.webp',
-                width: 88,
-                height: 88,
-                errorBuilder: (_, __, ___) =>
-                    Text('🍌', style: AppTheme.emoji(64)),
-              ),
+            child: Image.asset(
+              'assets/images/ui_v2/banana_basket_empty.webp',
+              width: 132,
+              height: 132,
+              errorBuilder: (_, __, ___) =>
+                  Text('🧺', style: AppTheme.emoji(72)),
             ),
           ),
-          const SizedBox(height: AppSpacing.md),
+          const SizedBox(height: AppSpacing.sm),
           Text(
-            'กล้วยไม่พอ',
+            balance <= 0 ? 'กล้วยหมดแล้ว' : 'กล้วยไม่พอ',
             textAlign: TextAlign.center,
-            style: AppTheme.h1(english: false, fontSize: 30),
+            style: AppTheme.thai(
+              fontSize: 26,
+              fontWeight: FontWeight.w700,
+              color: _ink,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'ต้องใช้ $cost กล้วย · ตอนนี้มี $balance',
+            textAlign: TextAlign.center,
+            style: AppTheme.thai(fontSize: 15, color: _muted),
           ),
           if (ref.watch(userProfileProvider).valueOrNull?.nextBananaRefillAt
               case final nextAt?) ...[
-            const SizedBox(height: AppSpacing.sm),
-            _NextFreeBananaLine(until: nextAt),
+            const SizedBox(height: AppSpacing.md),
+            Center(child: _NextFreeBananaLine(until: nextAt)),
           ],
-          const SizedBox(height: AppSpacing.xl),
+          const SizedBox(height: AppSpacing.lg),
+          Text(
+            'รับกล้วยเพิ่ม',
+            style: AppTheme.thai(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: _muted,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          const RewardedBananaCard(soft: true),
           const InviteFriendsCard(soft: true),
           if (showUpgrade) ...[
             const SizedBox(height: AppSpacing.md),
@@ -196,23 +194,35 @@ class _NextFreeBananaLineState extends State<_NextFreeBananaLine> {
     final label = hours > 0
         ? '$hours:${minutes.toString().padLeft(2, '0')} ชม.'
         : '$minutes:${(seconds % 60).toString().padLeft(2, '0')} นาที';
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        const Icon(
-          Icons.schedule_rounded,
-          size: 18,
-          color: AppColors.textSecondary,
-        ),
-        const SizedBox(width: 6),
-        Text(
-          'กล้วยฟรีลูกถัดไปใน $label',
-          style: AppTheme.thai(
-            fontSize: 15,
-            color: AppColors.textSecondary,
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF7E8),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: const Color(0xFFF3E6CF)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.schedule_rounded, size: 17, color: _muted),
+          const SizedBox(width: 6),
+          Text(
+            'กล้วยฟรีลูกถัดไปใน ',
+            style: AppTheme.thai(fontSize: 14, color: _muted),
           ),
-        ),
-      ],
+          Text(
+            label,
+            style: AppTheme.thai(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: _ink,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
+
+const _ink = Color(0xFF2E211B);
+const _muted = Color(0xFF8A7A6E);

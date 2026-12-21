@@ -1151,6 +1151,8 @@ async function loadPage() {
     else if (state.page === 'tts') body = await renderLiveTts();
     else if (state.page === 'cost' || state.page === 'accounting') body = await renderCost();
     else if (state.page === 'errors') body = await renderErrors();
+    else if (state.page === 'sttwords') body = await renderSttWords();
+    else if (state.page === 'latency') body = await renderLatency();
     else if (state.page === 'ab') body = await renderAbTests();
     else if (state.page === 'cohorts') body = await renderCohorts();
     else if (state.page === 'onboarding') body = await renderOnboardingFunnel();
@@ -1356,6 +1358,36 @@ function liveTtsClipPanel(clips) {
   `;
 }
 
+function liveTtsDailyCharts(daily) {
+  if (!daily) {
+    return '<section class="panel"><h2>Daily Live TTS</h2><p class="empty">Need API deploy (admin/tts-live-lines/daily)</p></section>';
+  }
+  const days = daily.daily || [];
+  const newLines = days.map((d) => ({ day: d.day, value: d.newLines ?? 0 }));
+  const clips = days.map((d) => ({ day: d.day, value: d.clips ?? 0 }));
+  const hitDays = days.filter((d) => d.hits != null);
+  const hits = hitDays.map((d) => ({ day: d.day, value: d.hits ?? 0 }));
+  const hitsNote = daily.hitsFrom
+    ? `Hits per UTC day, recorded from ${daily.hitsFrom}. Earlier lifetime hits cannot be split by day.`
+    : 'Hits per UTC day start after this API deploy. Lifetime table hits stay as they are.';
+  return `
+    <div class="grid-2">
+      <section class="panel"><h2>New sentences per day</h2>
+        <p class="chart-note dim">UTC days. First time the server saw a live sentence.</p>
+        <div class="chart-wrap">${sparkline(newLines)}</div>
+      </section>
+      <section class="panel"><h2>Clips created per day</h2>
+        <p class="chart-note dim">UTC days. Files generated after a bank miss. Not split by source.</p>
+        <div class="chart-wrap">${sparkline(clips, '#2e86c1')}</div>
+      </section>
+      <section class="panel"><h2>Hits per day</h2>
+        <p class="chart-note dim">${hitsNote}</p>
+        <div class="chart-wrap">${hits.length ? sparkline(hits, '#7d3c98') : '<p class="empty">No daily hits recorded yet</p>'}</div>
+      </section>
+    </div>
+  `;
+}
+
 async function renderLiveTts() {
   const { search, label: windowLabel } = liveTtsSearch();
   const clipSearch = { ...search };
@@ -1363,9 +1395,10 @@ async function renderLiveTts() {
   if (state.ttsClipStatus && state.ttsClipStatus !== 'all') {
     clipSearch.status = state.ttsClipStatus;
   }
-  const [data, clips] = await Promise.all([
+  const [data, clips, daily] = await Promise.all([
     apiSend('/admin/tts-live-lines', { search }),
     apiSend('/admin/tts-clips', { search: clipSearch }).catch(() => null),
+    apiSend('/admin/tts-live-lines/daily', { search }).catch(() => null),
   ]);
   const sources = data.sources || [];
   const chips = [['all', 'All', data.totalLines, data.totalHits]]
@@ -1413,6 +1446,7 @@ async function renderLiveTts() {
         ${kpiCard('Lines', fmt(data.totalLines), null, 'distinct sentences in range')}
         ${kpiCard('Hits', fmt(data.totalHits), null, 'lifetime plays of those lines')}
       </div>
+      ${liveTtsDailyCharts(daily)}
       ${body}
     </section>
     ${liveTtsClipPanel(clips)}
@@ -1699,10 +1733,12 @@ async function renderMonthlyCosts() {
       sessions: sum.sessions + (Number(row.sessions) || 0),
       liveTalkThb: sum.liveTalkThb + (Number(row.liveTalkThb) || 0),
       tokenUsd: sum.tokenUsd + (Number(row.tokenUsd) || 0),
+      togetherUsd: sum.togetherUsd + (Number(row.togetherUsd) || 0),
       netThb: sum.netThb + (Number(row.netThb) || 0),
     }),
-    { revenueThb: 0, storeFeeThb: 0, railwayUsd: 0, railwayThb: 0, devAiUsd: 0, devAiThb: 0, sessions: 0, liveTalkThb: 0, tokenUsd: 0, netThb: 0 },
+    { revenueThb: 0, storeFeeThb: 0, railwayUsd: 0, railwayThb: 0, devAiUsd: 0, devAiThb: 0, sessions: 0, liveTalkThb: 0, tokenUsd: 0, togetherUsd: 0, netThb: 0 },
   );
+  const togetherComplete = rows.length > 0 && rows.every((row) => row.togetherUsd != null);
   const body = rows.map((row) => [
     escapeHtml(row.label || row.month),
     baht(row.revenueThb),
@@ -1712,6 +1748,7 @@ async function renderMonthlyCosts() {
     `${fmt(row.sessions)} ครั้ง`,
     baht(row.liveTalkThb),
     row.tokenUsd == null ? '—' : fmtUsd(row.tokenUsd, tokenCurrency),
+    row.togetherUsd == null ? '—' : fmtUsd(row.togetherUsd, 'USD'),
     row.netThb == null ? '—' : baht(row.netThb),
   ]);
   if (rows.length) {
@@ -1724,6 +1761,7 @@ async function renderMonthlyCosts() {
       `<strong>${fmt(total.sessions)} ครั้ง</strong>`,
       `<strong>${baht(total.liveTalkThb)}</strong>`,
       `<strong>${tokenComplete ? fmtUsd(total.tokenUsd, tokenCurrency) : '—'}</strong>`,
+      `<strong>${togetherComplete ? fmtUsd(total.togetherUsd, 'USD') : '—'}</strong>`,
       `<strong>${profitComplete ? baht(total.netThb) : '—'}</strong>`,
     ]);
   }
@@ -1733,12 +1771,15 @@ async function renderMonthlyCosts() {
     ? `Railway เดือนละ ${fmtUsd(data.railwayUsdPerMonth, 'USD')} และค่า AI ของ dev ประมาณเดือนละ ${fmtUsd(data.devAiUsdPerMonth ?? 70, 'USD')} คูณ ${usdThb.toFixed(2)} บาทต่อดอลลาร์${data.usdThbSource === 'fallback' ? ' (เรทสำรอง)' : ''} แล้วหักในกำไรสุทธิ${data.tokenCurrency && data.tokenCurrency !== 'THB' ? ` · ค่า token ที่เป็น ${escapeHtml(data.tokenCurrency)} ใช้เรทเดียวกัน` : ''}`
     : `Railway เดือนละ ${fmtUsd(data.railwayUsdPerMonth, 'USD')} และค่า AI ของ dev ประมาณเดือนละ ${fmtUsd(data.devAiUsdPerMonth ?? 70, 'USD')} ยังเป็นดอลลาร์ จึงไม่ถูกหักในกำไรสุทธิ`;
   const profitNote = converted
-    ? 'กำไรสุทธิ = รายรับ − ค่าสโตร์ − Railway − AI dev − ค่า Live Talk − ค่า token'
-    : 'กำไรสุทธิ = รายรับ − ค่าสโตร์ − ค่า Live Talk − ค่า token';
+    ? 'กำไรสุทธิ = รายรับ − ค่าสโตร์ − Railway − AI dev − ค่า Live Talk − ค่า token − ค่า Together'
+    : 'กำไรสุทธิ = รายรับ − ค่าสโตร์ − ค่า Live Talk − ค่า token − ค่า Together';
+  const togetherNote = data.togetherNote
+    ? ` · บิล Together ยังโหลดไม่ได้ (${escapeHtml(data.togetherNote)})`
+    : '';
   return `<section class="panel"><h2>บัญชีรายเดือน</h2>
-    <p class="dim">รายรับเป็นราคาป้าย รวมสมาชิก แพ็กกล้วย และพรีเซลที่จ่ายแล้ว · ค่าสโตร์ ${Math.round((data.storeFeeRate ?? 0.15) * 100)}% ของราคาป้ายที่ขายผ่าน App Store และ Play พรีเซลไม่ผ่านสโตร์ · ${fxNote} · Live Talk ครั้งละ ${baht(data.liveTalkThbPerSession)} นับห้องที่เริ่ม Live แล้ว · ค่า token คือบิล Gemini ของแอปหลังหักเครดิต · ${profitNote} เดือนตามเวลาไทย Groq ไม่อยู่ในบิลนี้${data.tokenNote ? ` · บิล token ยังโหลดไม่ได้ (${escapeHtml(data.tokenNote)})` : ''}</p>
+    <p class="dim">รายรับเป็นราคาป้าย รวมสมาชิก แพ็กกล้วย และพรีเซลที่จ่ายแล้ว · ค่าสโตร์ ${Math.round((data.storeFeeRate ?? 0.15) * 100)}% ของราคาป้ายที่ขายผ่าน App Store และ Play พรีเซลไม่ผ่านสโตร์ · ${fxNote} · Live Talk ครั้งละ ${baht(data.liveTalkThbPerSession)} นับห้องที่เริ่ม Live แล้ว · ค่า token คือบิล Gemini ของแอปหลังหักเครดิต · ค่า Together คือบิลจริงขององค์กร ชั่วโมงปัจจุบันอาจช้าประมาณหนึ่งชั่วโมง · ${profitNote} เดือนตามเวลาไทย${data.tokenNote ? ` · บิล token ยังโหลดไม่ได้ (${escapeHtml(data.tokenNote)})` : ''}${togetherNote}</p>
     <div class="table-wrap">${table(
-      ['เดือน', 'รายรับ', 'ค่าสโตร์', 'Railway', 'AI Dev', 'Live Talk', 'ค่า Live Talk', 'ค่า Token', 'กำไรสุทธิ'],
+      ['เดือน', 'รายรับ', 'ค่าสโตร์', 'Railway', 'AI Dev', 'Live Talk', 'ค่า Live Talk', 'ค่า Token', 'ค่า Together', 'กำไรสุทธิ'],
       body,
     )}</div>
   </section>`;
@@ -1784,6 +1825,128 @@ async function renderCost() {
   `;
 }
 
+/** Why a take ended in "ไม่ได้ยินเสียง" (app: groq_stt_service.dart). */
+const NO_SPEECH_REASONS = {
+  hallucination: ['Filler dropped', 'Whisper text was a stock filler (Thank you, you, um…) and the filter threw it away'],
+  prompt_echo: ['Hint echo', 'Text matched the STT hint and a no-hint pass heard nothing'],
+  cleaned_empty: ['Empty after cleanup', 'Only prompt scraps or low-confidence words were left'],
+  empty_text: ['Empty text', 'Whisper returned no text'],
+  whisper_no_speech: ['Whisper: silence', 'Whisper marked every segment as no speech'],
+  prompt_leak: ['Prompt leak', 'Whisper repeated our prompt wording'],
+  gcp_empty: ['GCP: empty', 'GCP returned no text'],
+  gcp_hallucination: ['GCP: filler', 'GCP text was a stock filler'],
+  silent: ['Too quiet / flat', 'Not sent to STT: no level above the noise, a tiny file, or no level data'],
+  too_short: ['Too short', 'Not sent to STT: shorter than the minimum take'],
+  '(not set)': ['Reason not sent', 'Older app build without the reason param'],
+  '(reason not registered)': ['Reason not in GA', 'Register reason as a custom dimension'],
+};
+
+function pctOf(part, whole) {
+  if (!whole) return '—';
+  const v = (part / whole) * 100;
+  return `${v < 10 ? v.toFixed(1) : Math.round(v)}%`;
+}
+
+function perUser(events, users) {
+  return users ? (events / users).toFixed(1) : '—';
+}
+
+function errorTopRows(event, data, limit = 8) {
+  const t = (data.top || []).find((x) => x.event === event);
+  if (!t) return '';
+  if (!t.params.length) return '<p class="empty">Register a custom dimension for its params to see the breakdown.</p>';
+  const cell = (v) => `<span title="${escapeHtml(v)}">${escapeHtml(v.length > 110 ? `${v.slice(0, 110)}…` : v)}</span>`;
+  const rows = (r) => [...r.values.map(cell), fmt(r.events), fmt(r.users)];
+  const head = [...t.params, 'Events', 'Users'];
+  const first = t.rows.slice(0, limit);
+  const rest = t.rows.slice(limit);
+  return `<div class="table-wrap">${table(head, first.map(rows))}</div>${
+    rest.length
+      ? `<details><summary class="dim">${rest.length} more</summary><div class="table-wrap">${table(head, rest.map(rows))}</div></details>`
+      : ''
+  }`;
+}
+
+function foldedTable(headers, rows, limit = 8) {
+  const first = rows.slice(0, limit);
+  const rest = rows.slice(limit);
+  return `<div class="table-wrap">${table(headers, first)}</div>${
+    rest.length
+      ? `<details><summary class="dim">${rest.length} more</summary><div class="table-wrap">${table(headers, rest)}</div></details>`
+      : ''
+  }`;
+}
+
+function speechPanelHtml(speech) {
+  if (!speech) return '<section class="panel"><h2>Speech: "ไม่ได้ยินเสียง"</h2><p class="empty">Need API deploy (speech breakdown)</p></section>';
+  const takes = speech.takes || 0;
+  const parts = [
+    { label: 'Heard', n: speech.ok.events, color: '#27ae60' },
+    { label: 'Dropped after STT', n: speech.noSpeech.events, color: '#e67e22' },
+    { label: 'Not sent (quiet/short)', n: speech.skipped.events, color: '#c0392b' },
+    { label: 'Other STT errors', n: speech.otherErrors.events, color: '#7f8c8d' },
+  ];
+  const bar = takes
+    ? `<div style="display:flex;height:22px;border-radius:6px;overflow:hidden;margin:8px 0">${parts
+        .map((p) => (p.n ? `<div title="${p.label} ${fmt(p.n)}" style="width:${((p.n / takes) * 100).toFixed(1)}%;background:${p.color}"></div>` : ''))
+        .join('')}</div><p class="chart-note">${parts
+        .map((p) => `<span style="color:${p.color}">■</span> ${p.label} ${pctOf(p.n, takes)}`)
+        .join(' · ')}</p>`
+    : '';
+  const reasonRows = [
+    ...speech.noSpeech.byReason.map((r) => ({ ...r, stage: 'Dropped after STT' })),
+    ...speech.skipped.byReason.map((r) => ({ ...r, stage: 'Not sent' })),
+  ].sort((a, b) => b.events - a.events);
+  const reasonTable = foldedTable(
+    ['Reason', 'Stage', 'Events', '% of takes', 'Users', 'Per user'],
+    reasonRows.map((r) => {
+      const [label, help] = NO_SPEECH_REASONS[r.key] || [r.key, ''];
+      return [
+        `<b>${escapeHtml(label)}</b> <code class="dim">${escapeHtml(r.key)}</code><div class="dim" style="font-size:12px;max-width:440px">${escapeHtml(help)}</div>`,
+        escapeHtml(r.stage),
+        fmt(r.events),
+        pctOf(r.events, takes),
+        fmt(r.users),
+        perUser(r.events, r.users),
+      ];
+    }),
+  );
+  const sources = new Map();
+  for (const r of speech.noSpeech.bySource) sources.set(r.key, { key: r.key, dropped: r.events, droppedUsers: r.users, skipped: 0 });
+  for (const r of speech.skipped.bySource) {
+    const s = sources.get(r.key) || { key: r.key, dropped: 0, droppedUsers: 0, skipped: 0 };
+    s.skipped = r.events;
+    sources.set(r.key, s);
+  }
+  const sourceTable = foldedTable(
+    ['Where (source)', 'Dropped after STT', 'Users', 'Not sent', 'Total'],
+    [...sources.values()]
+      .sort((a, b) => b.dropped + b.skipped - (a.dropped + a.skipped))
+      .map((s) => [escapeHtml(s.key), fmt(s.dropped), fmt(s.droppedUsers), fmt(s.skipped), `<b>${fmt(s.dropped + s.skipped)}</b>`]),
+  );
+  const missed = speech.noSpeech.events + speech.skipped.events;
+  return `<section class="panel"><h2>Speech: "ไม่ได้ยินเสียง — ลองพูดอีกครั้ง"</h2>
+    <p class="chart-note dim">Takes = heard (stt_ok) + STT errors (stt_error) + not sent (stt_skipped). Builds that don't log a reason show as "Reason not sent".</p>
+    <div class="kpi-row">
+      ${kpiCard('Takes', fmt(takes), false, 'mic releases that reached STT logic')}
+      ${kpiCard('Saw "ไม่ได้ยินเสียง"', pctOf(missed, takes), false, `${fmt(missed)} takes`)}
+      ${kpiCard('Dropped after STT', pctOf(speech.noSpeech.events, takes), false, `${fmt(speech.noSpeech.events)} · stt_error no_speech`)}
+      ${kpiCard('Not sent', pctOf(speech.skipped.events, takes), false, `${fmt(speech.skipped.events)} · ${fmt(speech.skipped.users)} users · stt_skipped`)}
+    </div>
+    ${bar}
+    <h3>Why</h3>${reasonTable}
+    <h3>Where</h3>${sourceTable}
+    ${
+      speech.otherErrors.byType.length
+        ? `<h3>Other STT errors</h3>${foldedTable(
+            ['Error type', 'Events', '% of takes', 'Users'],
+            speech.otherErrors.byType.map((r) => [escapeHtml(r.key), fmt(r.events), pctOf(r.events, takes), fmt(r.users)]),
+          )}`
+        : ''
+    }
+  </section>`;
+}
+
 async function renderErrors() {
   let data;
   try {
@@ -1799,49 +1962,39 @@ async function renderErrors() {
       value: (data.daily || []).find((d) => d.day === day && d.event === event)?.events ?? 0,
     }));
   const missing = data.missingDimensions || [];
-  const topHtml = (data.top || [])
-    .map((t) => {
-      const title = ERROR_EVENT_LABELS[t.event] || t.event;
-      if (!t.params.length) {
-        return `<section class="panel"><h2>${escapeHtml(title)}</h2><p class="empty">Register a custom dimension for its params to see the breakdown.</p></section>`;
-      }
-      return `<section class="panel"><h2>${escapeHtml(title)} · top ${t.rows.length}</h2>
-        <div class="table-wrap">${table(
-          [...t.params, 'Events', 'Users'],
-          t.rows.map((r) => [
-            ...r.values.map((v) => `<span title="${escapeHtml(v)}">${escapeHtml(v.length > 140 ? `${v.slice(0, 140)}…` : v)}</span>`),
-            fmt(r.events),
-            fmt(r.users),
-          ]),
-        )}</div></section>`;
-    })
-    .join('');
+  const total = (e) => (data.totals || []).find((t) => t.event === e) || { events: 0, users: 0, usersPct: null };
+  const section = (event, note, extra = '') => {
+    const t = total(event);
+    return `<section class="panel"><h2>${ERROR_EVENT_LABELS[event]} <span class="dim" style="font-size:13px;font-weight:600">${fmt(t.events)} events · ${fmt(t.users)} users · ${perUser(t.events, t.users)} per user</span></h2>
+      <p class="chart-note dim">${note}</p>${errorTopRows(event, data)}${extra}</section>`;
+  };
   return `
     <p class="chart-note dim">GA4 property ${escapeHtml(data.propertyId)} · ${escapeHtml(data.from)} → ${escapeHtml(data.to)} · cached 10 min · ${fmt(data.activeUsers)} active users</p>
     <div class="kpi-row">${(data.totals || [])
       .map((t) =>
         kpiCard(
           ERROR_EVENT_LABELS[t.event] || t.event,
-          fmt(t.users),
+          `${t.usersPct == null ? '—' : `${t.usersPct}%`}`,
           false,
-          `${t.usersPct == null ? '—' : `${t.usersPct}% of active users`} · ${fmt(t.events)} events`,
+          `of active users · ${fmt(t.users)} users · ${fmt(t.events)} events · ${perUser(t.events, t.users)}/user`,
         ),
       )
       .join('')}</div>
-    <div class="grid-2">
-      ${['app_error', 'api_error', 'stt_error', 'error_shown']
-        .map(
-          (e) => `<section class="panel"><h2>${ERROR_EVENT_LABELS[e]} per day</h2><div class="chart-wrap">${sparkline(series(e), colors[e])}</div></section>`,
-        )
-        .join('')}
-    </div>
-    ${topHtml}
-    <section class="panel"><h2>App errors by app version</h2>
-      <p class="chart-note dim">A fix shipped in a new build should drop here.</p>
-      ${table(
+    ${speechPanelHtml(data.speech)}
+    ${section('error_shown', 'Error messages the learner actually saw.')}
+    ${section(
+      'app_error',
+      'Crashes and caught exceptions in the app.',
+      `<details><summary class="dim">By app version</summary>${foldedTable(
         ['App version', 'Platform', 'Events', 'Users'],
         (data.byVersion || []).map((v) => [escapeHtml(v.appVersion || '(not set)'), escapeHtml(v.platform), fmt(v.events), fmt(v.users)]),
-      )}
+      )}</details>`,
+    )}
+    ${section('api_error', 'Failed API calls from the app (path and status).')}
+    <section class="panel"><h2>Per day</h2>
+      <div class="grid-2">${['stt_error', 'error_shown', 'app_error', 'api_error']
+        .map((e) => `<div><h3>${ERROR_EVENT_LABELS[e]}</h3><div class="chart-wrap">${sparkline(series(e), colors[e])}</div></div>`)
+        .join('')}</div>
     </section>
     ${
       missing.length
@@ -1850,6 +2003,255 @@ async function renderErrors() {
             .join(', ')}. Data shows from the day they are registered.</p></section>`
         : ''
     }
+  `;
+}
+
+function fmtMs(n) {
+  if (n == null || Number.isNaN(Number(n))) return '—';
+  return `${fmt(Math.round(Number(n)))} ms`;
+}
+
+function gaLatencySetupHtml(message) {
+  const m = String(message || '');
+  if (m.includes('404')) return '<p class="empty">Need API deploy (admin/metrics/latency)</p>';
+  return gaErrorsSetupHtml(message);
+}
+
+function fmtPct(n) {
+  if (n == null || Number.isNaN(Number(n))) return '—';
+  return `${Math.round(Number(n) * 100)}%`;
+}
+
+/**
+ * "After transcript" (GA, measured on the phone) split with server timing of
+ * /sessions/:id/turn. Server = LLM + other server work; the rest is network
+ * both ways plus TTS on the phone until audio starts.
+ */
+function latencyBreakdownHtml(totals, gaBySession, server, serverError) {
+  if (!server) {
+    const msg = String(serverError || '');
+    const hint = msg.includes('404')
+      ? 'Need API deploy (admin/metrics/turn-latency)'
+      : escapeHtml(msg || 'No server timing');
+    return `<section class="panel"><h2>After transcript breakdown</h2><p class="empty">${hint}</p></section>`;
+  }
+  const t = server.totals || {};
+  if (!t.turns) {
+    return `<section class="panel"><h2>After transcript breakdown</h2><p class="empty">No server timing in this range yet. It starts from the API deploy.</p></section>`;
+  }
+  const rest = (appMs, serverMs) =>
+    appMs != null && serverMs != null ? Math.max(0, Number(appMs) - Number(serverMs)) : null;
+  const totalRest = rest(totals.responseMs, t.handlerMs);
+  const appMs = Number(totals.responseMs) || 0;
+  const parts = [
+    { label: 'LLM', ms: t.llmMs, color: '#7d3c98' },
+    { label: 'Other server', ms: t.otherServerMs, color: '#af7ac5' },
+    { label: 'Network + TTS on phone', ms: totalRest, color: '#e67e22' },
+  ];
+  const bar = appMs > 0
+    ? `<div style="display:flex;height:22px;border-radius:6px;overflow:hidden;margin:8px 0">${parts
+        .map((p) => {
+          const w = Math.max(0, (Number(p.ms) || 0) / appMs) * 100;
+          return w > 0
+            ? `<div title="${escapeHtml(p.label)} ${fmtMs(p.ms)}" style="width:${w.toFixed(1)}%;background:${p.color}"></div>`
+            : '';
+        })
+        .join('')}</div>
+      <p class="chart-note dim">${parts
+        .map((p) => `<span style="color:${p.color}">■</span> ${escapeHtml(p.label)} ${fmtMs(p.ms)}`)
+        .join(' · ')}</p>`
+    : '';
+  const gaBy = new Map(gaBySession.map((g) => [g.sessionType, g]));
+  return `
+    <section class="panel"><h2>After transcript breakdown</h2>
+      <p class="chart-note dim">Server timing of <code>/sessions/:id/turn</code> (${escapeHtml(server.from)} → ${escapeHtml(server.to)}, UTC days, spoken turns only). Network + TTS = app "After transcript" minus server time: upload/download plus live TTS on the phone until audio starts.</p>
+      <div class="kpi-row">
+        ${kpiCard('Server', fmtMs(t.handlerMs), false, `p50 ≤ ${fmtMs(t.handlerP50Ms)} · p90 ≤ ${fmtMs(t.handlerP90Ms)}`)}
+        ${kpiCard('LLM', fmtMs(t.llmMs), false, 'Gemini inside the turn')}
+        ${kpiCard('Other server', fmtMs(t.otherServerMs), false, 'DB, session, bank lookups, scoring')}
+        ${kpiCard('Network + TTS', fmtMs(totalRest), false, 'App wait minus server')}
+        ${kpiCard('Live TTS turns', fmtPct(t.liveTtsShare), false, `${fmt(t.liveTurns)} live · ${fmt(t.clipTurns)} with clips`)}
+      </div>
+      ${bar}
+      ${table(
+        ['Session', 'Server turns', 'After transcript (app)', 'Server', 'LLM', 'Other server', 'Network + TTS', 'Live TTS'],
+        (server.bySession || []).map((item) => {
+          const ga = gaBy.get(item.sessionType);
+          return [
+            escapeHtml(item.sessionType),
+            fmt(item.turns),
+            fmtMs(ga?.responseMs),
+            fmtMs(item.handlerMs),
+            fmtMs(item.llmMs),
+            fmtMs(item.otherServerMs),
+            fmtMs(rest(ga?.responseMs, item.handlerMs)),
+            fmtPct(item.liveTtsShare),
+          ];
+        }),
+      )}
+    </section>`;
+}
+
+/** Admin → Latency: user wait from mic release to the first teacher audio. */
+async function renderLatency() {
+  let data;
+  let server = null;
+  let serverError = '';
+  try {
+    [data, server] = await Promise.all([
+      apiGet('/admin/metrics/latency'),
+      apiGet('/admin/metrics/turn-latency').catch((err) => {
+        serverError = err.message || String(err);
+        return null;
+      }),
+    ]);
+  } catch (err) {
+    return `<section class="panel"><h2>Latency</h2>${gaLatencySetupHtml(err.message)}</section>`;
+  }
+  const totals = data.totals || {};
+  const days = data.daily || [];
+  const missingMetrics = data.missingMetrics || [];
+  const missingDimensions = data.missingDimensions || [];
+  const latencySeries = days.map((d) => ({ day: d.day, value: d.latencyMs ?? 0 }));
+  const sttSeries = days.map((d) => ({ day: d.day, value: d.sttMs ?? 0 }));
+  const responseSeries = days.map((d) => ({ day: d.day, value: d.responseMs ?? 0 }));
+  const row = (label, item) => [
+    escapeHtml(label),
+    fmt(item.events),
+    fmt(item.users),
+    fmtMs(item.latencyMs),
+    fmtMs(item.sttMs),
+    fmtMs(item.responseMs),
+  ];
+  return `
+    <p class="chart-note dim">GA4 property ${escapeHtml(data.propertyId)} · ${escapeHtml(data.from)} → ${escapeHtml(data.to)} · cached 10 min · event <code>${escapeHtml(data.event || 'ai_speak_latency')}</code></p>
+    <p class="chart-note dim">Speak wait is mic release until the first teacher audio. STT is speech-to-text. After transcript is the lesson/chat API plus TTS.</p>
+    <div class="kpi-row">
+      ${kpiCard('Speak wait', fmtMs(totals.latencyMs), false, `${fmt(totals.events)} turns · ${fmt(totals.users)} users`)}
+      ${kpiCard('STT', fmtMs(totals.sttMs), false, 'Mic release → transcript')}
+      ${kpiCard('After transcript', fmtMs(totals.responseMs), false, 'API + TTS until audio starts')}
+      ${kpiCard('STT ok', fmt(data.companions?.sttOk?.events), false, `${fmt(data.companions?.sttError?.events)} errors · ${fmt(data.companions?.sttFallback?.events)} fallbacks`)}
+    </div>
+    <div class="grid-2">
+      <section class="panel"><h2>Speak wait per day</h2><div class="chart-wrap">${sparkline(latencySeries)}</div></section>
+      <section class="panel"><h2>STT per day</h2><div class="chart-wrap">${sparkline(sttSeries, '#2e86c1')}</div></section>
+      <section class="panel"><h2>After transcript per day</h2><div class="chart-wrap">${sparkline(responseSeries, '#7d3c98')}</div></section>
+    </div>
+    ${latencyBreakdownHtml(totals, data.bySession || [], server, serverError)}
+    <section class="panel"><h2>By platform</h2>
+      ${table(
+        ['Platform', 'Turns', 'Users', 'Speak wait', 'STT', 'After transcript'],
+        (data.byPlatform || []).map((item) => row(item.platform || '(not set)', item)),
+      )}
+    </section>
+    <section class="panel"><h2>By session type</h2>
+      ${
+        missingDimensions.includes('session_type')
+          ? '<p class="empty">Register <code>session_type</code> as an event-scoped custom dimension to split lesson, conversation, and mission.</p>'
+          : table(
+              ['Session', 'Turns', 'Users', 'Speak wait', 'STT', 'After transcript'],
+              (data.bySession || []).map((item) => row(item.sessionType || '(not set)', item)),
+            )
+      }
+    </section>
+    <section class="panel"><h2>By app version</h2>
+      <div class="table-wrap">${table(
+        ['App version', 'Platform', 'Turns', 'Users', 'Speak wait', 'STT', 'After transcript'],
+        (data.byVersion || []).map((item) => [
+          escapeHtml(item.appVersion || '(not set)'),
+          escapeHtml(item.platform || ''),
+          fmt(item.events),
+          fmt(item.users),
+          fmtMs(item.latencyMs),
+          fmtMs(item.sttMs),
+          fmtMs(item.responseMs),
+        ]),
+      )}</div>
+    </section>
+    ${
+      missingMetrics.length || missingDimensions.length
+        ? `<section class="panel"><h2>Not in GA reports yet</h2>
+            <p class="dim">Averages stay blank until these are registered in GA → Admin → Custom definitions. New data shows from the day they are registered, and GA can take 24–48 hours.</p>
+            ${
+              missingMetrics.length
+                ? `<p class="dim">Event-scoped custom metrics, unit milliseconds: ${missingMetrics
+                    .map((m) => `<code>${escapeHtml(m)}</code>`)
+                    .join(', ')}.</p>`
+                : ''
+            }
+            ${
+              missingDimensions.length
+                ? `<p class="dim">Event-scoped custom dimensions: ${missingDimensions
+                    .map((m) => `<code>${escapeHtml(m)}</code>`)
+                    .join(', ')}.</p>`
+                : ''
+            }
+          </section>`
+        : ''
+    }
+  `;
+}
+
+async function renderSttWords() {
+  let data;
+  try {
+    data = await apiGet('/admin/metrics/stt-words');
+  } catch (err) {
+    const message = String(err.message || err);
+    if (message.includes('404')) {
+      return '<section class="panel"><h2>STT words</h2><p class="empty">Need API deploy (admin/metrics/stt-words)</p></section>';
+    }
+    return `<section class="panel"><h2>STT words</h2><p class="empty">${escapeHtml(message)}</p></section>`;
+  }
+  const attempts = data.attempts || 0;
+  const misses = data.misses || 0;
+  const rate = attempts ? `${((misses / attempts) * 100).toFixed(1)}%` : '—';
+  const heard = (forms) =>
+    (forms || [])
+      .map((f) => `${escapeHtml(f.heard)} ×${fmt(f.count)}`)
+      .join(', ') || '—';
+  return `
+    <p class="chart-note dim">Expected word versus what speech-to-text heard. A miss is a take the app did not accept, including silence. Rows start when a new app build sends them.</p>
+    <div class="kpi-row">
+      ${kpiCard('Takes', fmt(attempts), false, `${fmt(misses)} misses`)}
+      ${kpiCard('Miss rate', rate, false, 'Rejected or not heard')}
+      ${kpiCard('Words with misses', fmt((data.words || []).length), false, 'Top 40 by miss count')}
+    </div>
+    <section class="panel"><h2>Most missed words</h2>
+      <div class="table-wrap">${table(
+        ['Expected', 'Misses', 'Takes', 'Miss rate', 'Users', 'Heard on misses'],
+        (data.words || []).map((row) => [
+          escapeHtml(row.expected || ''),
+          fmt(row.misses),
+          fmt(row.attempts),
+          `${((row.missRate || 0) * 100).toFixed(1)}%`,
+          fmt(row.users),
+          heard(row.heard),
+        ]),
+      )}</div>
+    </section>
+    <div class="grid-2">
+      <section class="panel"><h2>By activity</h2>
+        <div class="table-wrap">${table(
+          ['Activity', 'Misses', 'Takes'],
+          (data.byActivity || []).map((row) => [
+            escapeHtml(row.activity || ''),
+            fmt(row.misses),
+            fmt(row.attempts),
+          ]),
+        )}</div>
+      </section>
+      <section class="panel"><h2>By provider</h2>
+        <div class="table-wrap">${table(
+          ['Provider', 'Misses', 'Takes'],
+          (data.byProvider || []).map((row) => [
+            escapeHtml(row.provider || ''),
+            fmt(row.misses),
+            fmt(row.attempts),
+          ]),
+        )}</div>
+      </section>
+    </div>
   `;
 }
 
@@ -2125,6 +2527,15 @@ async function renderAcquisition() {
         ${barChart(levelBars)}
       </section>
     </div>
+    <section class="panel">
+      <h2>Source × platform</h2>
+      <p class="chart-note dim">iOS / Android จาก header ตอนเปิดแอปล่าสุด ถ้ายังไม่มี ใช้ FCM token ล่าสุดแบบหน้า Overview คนที่ไม่มีทั้งคู่เป็น Unknown</p>
+      ${
+        allSources.some((s) => s.platforms)
+          ? sourcePlatformTable(allSources, hideUnknown)
+          : '<p class="empty">Need API deploy</p>'
+      }
+    </section>
     <div class="grid-2">
       <section class="panel">
         <h2>Social detail</h2>
@@ -2503,6 +2914,46 @@ function sourceLevelMatrixTable(matrix, levelKeys, hideUnknown) {
       .join('')}<th>Total</th></tr></thead>
     <tbody>${body}${footer}</tbody>
   </table></div>`;
+}
+
+function sourcePlatformTable(sources, hideUnknown) {
+  const rows = (sources || []).filter(
+    (s) => !(hideUnknown && s.source === 'unknown'),
+  );
+  const extra = ['web', 'other'].filter((key) =>
+    rows.some((s) => (s.platforms?.[key] || 0) > 0),
+  );
+  const keys = ['ios', 'android', ...extra, 'unknown'];
+  const labels = {
+    ios: 'iOS',
+    android: 'Android',
+    web: 'Web',
+    other: 'Other',
+    unknown: 'Unknown',
+  };
+  const totals = Object.fromEntries(keys.map((key) => [key, 0]));
+  let grand = 0;
+  const body = rows.map((s) => {
+    grand += s.count || 0;
+    return [
+      escapeHtml(SOURCE_LABELS[s.source] || s.source || 'Unknown'),
+      ...keys.map((key) => {
+        const n = s.platforms?.[key] || 0;
+        totals[key] += n;
+        return fmt(n);
+      }),
+      `<strong>${fmt(s.count)}</strong>`,
+    ];
+  });
+  body.push([
+    '<strong>Total</strong>',
+    ...keys.map((key) => `<strong>${fmt(totals[key])}</strong>`),
+    `<strong>${fmt(grand)}</strong>`,
+  ]);
+  return `<div class="table-wrap">${table(
+    ['Source', ...keys.map((key) => labels[key]), 'Total'],
+    body,
+  )}</div>`;
 }
 
 function sourcesTrendTable(rows, sourceCols, hideUnknown) {
@@ -5294,13 +5745,20 @@ async function renderCohorts() {
       </section>`).join('')}`;
 }
 
+function abRangeNote(d, label) {
+  const from = d.range?.from || els.fromDate.value;
+  const to = d.range?.to || els.toDate.value;
+  return `showing ${escapeHtml(label)} ${escapeHtml(from)} → ${escapeHtml(to)} (Bangkok)`;
+}
+
 async function renderAbTests() {
-  const [paywall, notify, banana] = await Promise.all([
+  const [paywall, notify, banana, ads] = await Promise.all([
     renderPaywallAb(),
     renderNotifyAskAb(),
     renderBananaAb(),
+    renderAdsBananaAb(),
   ]);
-  return paywall + notify + banana;
+  return paywall + notify + banana + ads;
 }
 
 async function renderNotifyAskAb() {
@@ -5326,7 +5784,7 @@ async function renderNotifyAskAb() {
   return `
     <section class="panel">
       <h2>${escapeHtml(d.title)} <span class="dim" style="font-size:13px">${escapeHtml(d.experiment)}</span></h2>
-      <p class="chart-note dim">Status: <b>${d.enabled ? 'running' : 'stopped (everyone: after placement)'}</b> · new users from ${escapeHtml(new Date(d.start).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok' }))} split 50/50 · same v3 screen, max 2 asks (2nd after a Lesson on a later day) · granted = push token saved within 3 days of signup</p>
+      <p class="chart-note dim">Status: <b>${d.enabled ? 'running' : 'stopped (everyone: after placement)'}</b> · new users from ${escapeHtml(new Date(d.start).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok' }))} split 50/50 · same v3 screen, max 2 asks (2nd after a Lesson on a later day) · granted = push token saved within 3 days of signup · ${abRangeNote(d, 'signup day')}</p>
       <div class="kpi-row">
         ${kpiCard('A · after placement', fmt(a), false, escapeHtml(d.arms.A))}
         ${kpiCard('B · after 1st lesson', fmt(b), false, escapeHtml(d.arms.B))}
@@ -5354,7 +5812,7 @@ async function renderPaywallAb() {
       m.includes('404') ? 'Need API deploy (admin/metrics/ab/paywall)' : escapeHtml(m.slice(0, 200))
     }</p></section>`;
   }
-  const keys = ['A', 'B', 'C'];
+  const keys = ['A', 'B', 'C', 'D'];
   const money = (v) => (v == null ? '—' : `฿${fmt(v)}`);
   const products = (r) =>
     Object.entries(r.byProduct || {})
@@ -5389,7 +5847,7 @@ async function renderPaywallAb() {
   return `
     <section class="panel">
       <h2>${escapeHtml(d.title)} <span class="dim" style="font-size:13px">${escapeHtml(d.experiment)}</span></h2>
-      <p class="chart-note dim">Status: <b>${d.enabled ? 'running' : 'stopped (app preselects Pro yearly)'}</b> · from ${escapeHtml(new Date(d.start).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok' }))} · users who opened the plans page are split 1/3 by the plan it preselects (all plans stay visible) · buyer = real store subscription after first exposure · checkout rate per arm: GA <code>membership_purchase_started</code> by <code>paywall_arm</code></p>
+      <p class="chart-note dim">Status: <b>${d.enabled ? 'running' : 'stopped (app preselects Pro yearly)'}</b> · from ${escapeHtml(new Date(d.start).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok' }))} · iOS preselects B or D, Android preselects A, B, or D (all plans stay visible) · buyer = real store subscription after first exposure, including a purchase after the selected end date · platform = app platform, else notification token, else store purchase · checkout rate per arm: GA <code>membership_purchase_started</code> by <code>paywall_arm</code> · ${abRangeNote(d, 'first paywall day')}</p>
       ${table(['Arm', 'Users', 'Buyers', 'Conversion', 'Revenue', '฿ / user', 'Products bought', 'p vs A'], rows)}
       ${segTable('age', 'By age')}
       ${segTable('band', 'By placement band')}
@@ -5427,7 +5885,7 @@ async function renderBananaAb() {
   return `
     <section class="panel">
       <h2>${escapeHtml(d.title)} <span class="dim" style="font-size:13px">${escapeHtml(d.experiment)}</span></h2>
-      <p class="chart-note dim">Status: <b>${d.enabled ? 'running' : 'stopped (no new users join)'}</b> · new users from ${escapeHtml(new Date(d.start).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok' }))} are split 50/50 · retention = a learning session on that day (Bangkok), counted once the day is over</p>
+      <p class="chart-note dim">Status: <b>${d.enabled ? 'running' : 'stopped (no new users join)'}</b> · new users from ${escapeHtml(new Date(d.start).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok' }))} are split 50/50 · retention = a learning session on that day (Bangkok), counted once the day is over · ${abRangeNote(d, 'signup day')}</p>
       <div class="kpi-row">
         ${kpiCard('A · control', fmt(a), false, escapeHtml(d.arms.A))}
         ${kpiCard('B · bonus', fmt(b), false, escapeHtml(d.arms.B))}
@@ -5445,6 +5903,60 @@ async function renderBananaAb() {
         ],
       )}
       <p class="dim">Decide on D1 / D3 once both arms reach the target. Subscriptions are too few (~1–2%) to call from this test — read them as a direction only. To stop: set <code>BANANA_BONUS_AB=off</code> on the API (users already in a group keep it).</p>
+    </section>
+  `;
+}
+
+async function renderAdsBananaAb() {
+  let d;
+  try {
+    d = await apiGet('/admin/metrics/ab/ads-banana');
+  } catch (err) {
+    const m = String(err.message || err);
+    return `<section class="panel"><h2>Rewarded ads for bananas</h2><p class="empty">${
+      m.includes('404') ? 'Need API deploy (admin/metrics/ab/ads-banana)' : escapeHtml(m.slice(0, 200))
+    }</p></section>`;
+  }
+  const n = (v, digits = 1) => (v == null ? '—' : Number(v).toFixed(digits));
+  const cell = (m) => (m ? `${m.pct == null ? '—' : `${m.pct}%`} <span class="dim">(${fmt(m.x)}/${fmt(m.n)})</span>` : '—');
+  const lift = (m) => (m?.a?.pct != null && m?.b?.pct != null ? `${(m.b.pct - m.a.pct > 0 ? '+' : '')}${(m.b.pct - m.a.pct).toFixed(1)} pts` : '—');
+  const verdict = (m) => {
+    if (m?.pValue == null) return '<span class="dim">not enough data</span>';
+    if (m.pValue < 0.05) return `<b>significant</b> <span class="dim">p=${m.pValue}</span>`;
+    return `<span class="dim">no clear difference · p=${m.pValue}</span>`;
+  };
+  const rows = [
+    ['D1 retention', d.metrics.d1],
+    ['D3 retention', d.metrics.d3],
+    ['D7 retention', d.metrics.d7],
+    ['Subscribed within 7 days', d.metrics.subscribed7d],
+  ];
+  const a = d.users.A || 0;
+  const b = d.users.B || 0;
+  const progress = Math.min(100, Math.round((Math.min(a, b) / (d.targetPerArm || 1)) * 100));
+  return `
+    <section class="panel">
+      <h2>${escapeHtml(d.title)} <span class="dim" style="font-size:13px">${escapeHtml(d.experiment)}</span></h2>
+      <p class="chart-note dim">Status: <b>${d.enabled ? 'running' : 'stopped (no new users join)'}</b> · new free users from ${escapeHtml(new Date(d.start).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok' }))} are split 50/50 · A keeps free cap 5 and no ads · B uses free cap 4 and up to 2 rewarded ads a day · ${abRangeNote(d, 'arm day')}</p>
+      <div class="kpi-row">
+        ${kpiCard('A · control', fmt(a), false, escapeHtml(d.arms.A))}
+        ${kpiCard('B · ads', fmt(b), false, escapeHtml(d.arms.B))}
+        ${kpiCard('Sample progress', `${progress}%`, false, `target ~${fmt(d.targetPerArm)} users per arm`)}
+      </div>
+    </section>
+    <section class="panel">
+      <h2>Results</h2>
+      ${table(
+        ['Metric', 'A · cap 5', 'B · cap 4 + ads', 'B − A', 'Verdict'],
+        [
+          ...rows.map(([label, m]) => [label, cell(m.a), cell(m.b), lift(m), verdict(m)]),
+          ['Sessions on day 0 (avg)', n(d.day0Sessions.A), n(d.day0Sessions.B), '—', ''],
+          ['Bananas spent on day 0 (avg)', n(d.day0BananasSpent.A), n(d.day0BananasSpent.B), '—', ''],
+          ['Rewarded watches', fmt(d.rewardedWatches?.A || 0), fmt(d.rewardedWatches?.B || 0), '—', ''],
+          ['Users who watched', fmt(d.rewardedWatchers?.A || 0), fmt(d.rewardedWatchers?.B || 0), '—', ''],
+        ],
+      )}
+      <p class="dim">To stop assigning new users: set <code>ADS_BANANA_AB=off</code> on the API. Users already in a group keep it.</p>
     </section>
   `;
 }

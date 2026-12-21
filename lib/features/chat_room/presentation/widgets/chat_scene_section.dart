@@ -30,6 +30,7 @@ class ChatSceneSection extends StatelessWidget {
     this.mouthSyncDebug,
     this.visual,
     this.onReturnToTeacher,
+    this.v2 = false,
   });
 
   final String? bannerAsset;
@@ -68,6 +69,9 @@ class ChatSceneSection extends StatelessWidget {
   final String? heroBackgroundAsset;
 
   final double? placementTeacherMaxHeight;
+
+  /// Foundation chapters 1–2 lesson room: studio classroom still, no teacher overlay.
+  final bool v2;
 
   bool get _showRoleplayScene => roleplayIntro == null && roleplayNpc != null;
 
@@ -119,7 +123,7 @@ class ChatSceneSection extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(v2 ? 28 : 20),
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -136,14 +140,17 @@ class ChatSceneSection extends StatelessWidget {
                     useFreeTalkColorBg: animatedTeacher != null,
                     heroBackgroundAsset: sceneHeroAsset,
                     fallbackEmoji: fallbackEmoji,
+                    alignment: v2 ? Alignment.center : Alignment.topCenter,
                   ),
                   // Teacher B animated avatar (Free Talk / intro / lessons
                   // lip sync). Fixed layout — chip overlays (no size jump).
                   if (showStageTeacher)
-                    Align(
-                      alignment: Alignment.bottomCenter,
-                      child: animatedTeacher!,
-                    ),
+                    v2
+                        ? Positioned.fill(child: animatedTeacher!)
+                        : Align(
+                            alignment: Alignment.bottomCenter,
+                            child: animatedTeacher!,
+                          ),
                   if (showTeacherSpeaking)
                     Positioned(
                       left: 0,
@@ -197,6 +204,7 @@ class ChatSceneSection extends StatelessWidget {
                     stepMax: lessonProgressMax,
                     scores: progressScores,
                     debug: placementDebug,
+                    v2: v2,
                   ),
                 ),
               ),
@@ -448,12 +456,14 @@ class _LessonTeachingProgressBar extends StatelessWidget {
     required this.stepMax,
     this.scores,
     this.debug,
+    this.v2 = false,
   });
 
   final int step;
   final int stepMax;
   final List<int?>? scores;
   final Map<String, dynamic>? debug;
+  final bool v2;
 
   @override
   Widget build(BuildContext context) {
@@ -464,19 +474,23 @@ class _LessonTeachingProgressBar extends StatelessWidget {
     final safeStep = step.clamp(1, safeMax);
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            AppColors.white.withValues(alpha: 0.96),
-            AppColors.white.withValues(alpha: 0.82),
-            AppColors.white.withValues(alpha: 0.0),
-          ],
-          stops: const [0.0, 0.7, 1.0],
-        ),
-      ),
+      padding: v2
+          ? const EdgeInsets.fromLTRB(14, 13, 14, 8)
+          : const EdgeInsets.fromLTRB(14, 12, 14, 16),
+      decoration: v2
+          ? null
+          : BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  AppColors.white.withValues(alpha: 0.96),
+                  AppColors.white.withValues(alpha: 0.82),
+                  AppColors.white.withValues(alpha: 0.0),
+                ],
+                stops: const [0.0, 0.7, 1.0],
+              ),
+            ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -489,28 +503,68 @@ class _LessonTeachingProgressBar extends StatelessWidget {
                         scores: scored,
                         currentIndex: safeStep - 1,
                       )
-                    : ClipRRect(
-                        borderRadius: BorderRadius.circular(999),
-                        child: LinearProgressIndicator(
-                          value: safeStep / safeMax,
-                          minHeight: 10,
-                          backgroundColor:
-                              AppColors.everydayEnglishSky.withValues(
-                            alpha: 0.22,
+                    : v2
+                        ? Container(
+                            height: 14,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFCDE9F8),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: Colors.white, width: 2),
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: FractionallySizedBox(
+                                widthFactor:
+                                    (safeStep / safeMax).clamp(0.0, 1.0),
+                                heightFactor: 1,
+                                child: const ColoredBox(
+                                  color: Color(0xFF4FB0F0),
+                                ),
+                              ),
+                            ),
+                          )
+                        : ClipRRect(
+                            borderRadius: BorderRadius.circular(999),
+                            child: LinearProgressIndicator(
+                              value: safeStep / safeMax,
+                              minHeight: 10,
+                              backgroundColor:
+                                  AppColors.everydayEnglishSky.withValues(
+                                alpha: 0.22,
+                              ),
+                              color: AppColors.everydayEnglishSky,
+                            ),
                           ),
-                          color: AppColors.everydayEnglishSky,
-                        ),
-                      ),
               ),
               const SizedBox(width: 10),
-              Text(
-                '$safeStep / $safeMax',
-                style: AppTheme.latin(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.charcoal,
-                ),
-              ),
+              v2
+                  ? Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xE6FFFDF7),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        '$safeStep / $safeMax',
+                        style: AppTheme.latin(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFF2D2722),
+                        ),
+                      ),
+                    )
+                  : Text(
+                      '$safeStep / $safeMax',
+                      style: AppTheme.latin(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.charcoal,
+                      ),
+                    ),
             ],
           ),
           if (_placementDebugText(debug) != null) ...[
@@ -597,6 +651,7 @@ class _SceneBackground extends StatelessWidget {
     this.coverSimulationId,
     this.useFreeTalkColorBg = false,
     this.heroBackgroundAsset,
+    this.alignment = Alignment.topCenter,
   });
 
   final String? assetPath;
@@ -604,6 +659,7 @@ class _SceneBackground extends StatelessWidget {
   final bool useFreeTalkColorBg;
   final String? heroBackgroundAsset;
   final String fallbackEmoji;
+  final Alignment alignment;
 
   @override
   Widget build(BuildContext context) {
@@ -616,7 +672,7 @@ class _SceneBackground extends StatelessWidget {
             Image.asset(
               heroBackgroundAsset!,
               fit: BoxFit.cover,
-              alignment: Alignment.center,
+              alignment: alignment,
               errorBuilder: (_, __, ___) => const SizedBox.shrink(),
             ),
         ],
@@ -629,7 +685,7 @@ class _SceneBackground extends StatelessWidget {
         simulationId: coverId,
         localAsset: assetPath,
         fit: BoxFit.cover,
-        alignment: Alignment.topCenter,
+        alignment: alignment,
         fallback: _FallbackScene(emoji: fallbackEmoji),
       );
     }
@@ -641,7 +697,7 @@ class _SceneBackground extends StatelessWidget {
     return Image.asset(
       assetPath!,
       fit: BoxFit.cover,
-      alignment: Alignment.topCenter,
+      alignment: alignment,
       errorBuilder: (_, __, ___) => _FallbackScene(emoji: fallbackEmoji),
     );
   }

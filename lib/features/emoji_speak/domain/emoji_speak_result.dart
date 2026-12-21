@@ -38,7 +38,11 @@ class EmojiSpeakResultArgs {
     this.fromWorldMap = false,
     this.skipRewards = false,
     this.replayRoute,
+    this.elapsedSec,
   });
+
+  /// Seconds from the first word to the end, for the v2 result.
+  final int? elapsedSec;
 
   final String poolId;
   final List<EmojiSpeakRoundResult> rounds;

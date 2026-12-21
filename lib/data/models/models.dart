@@ -998,6 +998,9 @@ SpeakingSkills? _speakingSkillsFromJson(Map<String, dynamic>? json) {
 /// Badges a finished session reported as unlocked. The documented payload for
 /// these carries only the identity fields, so the unlocked flag is asserted
 /// here instead of being read from JSON that may not include it.
+List<Achievement> newAchievementsFromJson(List<dynamic>? raw) =>
+    _newAchievementsFromJson(raw);
+
 List<Achievement> _newAchievementsFromJson(List<dynamic>? raw) {
   return (raw ?? const [])
       .whereType<Map<String, dynamic>>()

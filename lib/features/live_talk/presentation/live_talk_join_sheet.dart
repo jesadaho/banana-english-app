@@ -117,7 +117,7 @@ class _LiveTalkJoinSheetState extends ConsumerState<LiveTalkJoinSheet> {
     final band = profile?.placementPublicResult;
     final levelOk = liveTalkCanSpeak(band, widget.room.minSpeakLevel);
     final speakTrials =
-        ref.watch(featureFlagsProvider).valueOrNull?.officialSpeakTrials ?? 1;
+        ref.watch(featureFlagsProvider).valueOrNull?.officialSpeakTrials ?? 0;
     final speakGate = officialSpeakGate(
       hostLevel: widget.room.host.hostLevel,
       hostUserId: widget.room.host.userId,

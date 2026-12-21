@@ -15,6 +15,7 @@ import '../../../domain/entities/entities.dart';
 import '../../../domain/simulation_display.dart';
 import '../mission_start.dart';
 import '../../home/presentation/widgets/out_of_bananas_sheet.dart';
+import '../../home/presentation/widgets/rewarded_banana_card.dart';
 import '../../referral/presentation/invite_friends_card.dart';
 import '../../subscription/subscription_access.dart';
 
@@ -358,6 +359,7 @@ class _MissionIntroContentState extends ConsumerState<_MissionIntroContent> {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (!_canStart) ...[
+                const RewardedBananaCard(),
                 const InviteFriendsCard(),
                 const SizedBox(height: AppSpacing.sm),
               ],

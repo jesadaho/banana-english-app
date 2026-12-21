@@ -13,6 +13,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../domain/entities/entities.dart' show TtsMode;
 import '../../chat_room/domain/lesson_talking_teacher.dart';
 import '../../home/presentation/widgets/out_of_bananas_sheet.dart';
+import '../../home/presentation/widgets/rewarded_banana_card.dart';
 import '../../referral/presentation/invite_friends_card.dart';
 import '../../subscription/subscription_access.dart';
 
@@ -294,6 +295,7 @@ class _ScenarioIntroScreenState extends ConsumerState<ScenarioIntroScreen> {
                   ),
                   const SizedBox(height: 20),
                   if (!canAfford) ...[
+                    const RewardedBananaCard(),
                     const InviteFriendsCard(),
                     const SizedBox(height: 8),
                   ],

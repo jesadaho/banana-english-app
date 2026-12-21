@@ -11,6 +11,7 @@ import '../../../core/minigame_miss_queue.dart';
 import '../../../core/config/content_locale.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/spoken_count.dart';
+import '../../../core/stt_word_log.dart';
 import '../../../core/services/groq_stt_service.dart';
 import '../../../core/services/mic_session_flow.dart';
 import '../../../core/services/mini_game_mic.dart';
@@ -428,6 +429,14 @@ class _EmojiSpeakScreenState extends ConsumerState<EmojiSpeakScreen>
           answer.toLowerCase().trim(),
         ),
       );
+      reportSttWordAttempt(
+        ref.read,
+        activity: 'emoji_speak',
+        contentId: widget.poolId,
+        expected: _current.answer,
+        heard: transcript,
+        matched: passed,
+      );
 
       if (passed) {
         _recordRound(EmojiSpeakRoundOutcome.success);
@@ -444,6 +453,17 @@ class _EmojiSpeakScreenState extends ConsumerState<EmojiSpeakScreen>
       _handleMiss(transcript: transcript);
     } on SttException catch (e) {
       if (!mounted) return;
+      if (e.kind == 'no_speech') {
+        reportSttWordAttempt(
+          ref.read,
+          activity: 'emoji_speak',
+          contentId: widget.poolId,
+          expected: _current.answer,
+          heard: '',
+          matched: false,
+          reason: 'no_speech',
+        );
+      }
       _handleSttError(message: e.message);
     } catch (_) {
       if (!mounted) return;

@@ -14,6 +14,11 @@ void main() {
   setUp(() => yearRecapNow = () => DateTime.utc(2026, 12, 9, 8));
   tearDown(() => yearRecapNow = DateTime.now);
 
+  test('an empty recap payload is not a card', () {
+    expect(YearRecap.tryParse({'year': 2026, 'recap': null}), isNull);
+    expect(YearRecap.tryParse(null), isNull);
+  });
+
   test('parses the approved Level Test card from a published snapshot', () {
     final card = YearRecap.fromJson({
       'recap': {
@@ -45,25 +50,33 @@ void main() {
     expect(find.text('ที่สุดแห่งปี 2026'), findsNothing);
   });
 
-  testWidgets('the entry is a skeleton until the card arrives', (tester) async {
-    final handle = tester.ensureSemantics();
+  testWidgets('the entry stays hidden until the card arrives', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
     final gate = Completer<YearRecap?>();
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          eventAvatarsProvider.overrideWithValue(const {}),
           yearRecapProvider.overrideWith((ref) => gate.future),
         ],
         child: const MaterialApp(home: Scaffold(body: YearRecapEntry())),
       ),
     );
     await tester.pump();
-    expect(find.bySemanticsLabel('กำลังโหลดการ์ด'), findsOneWidget);
+    expect(find.bySemanticsLabel('กำลังโหลดการ์ด'), findsNothing);
     expect(find.text('ที่สุดแห่งปี 2026'), findsNothing);
 
-    gate.complete(null);
+    gate.complete(const YearRecap(
+      headline: 'ปีนี้เราจอย Live Talk ไป 12 ห้อง',
+      footer: 'ใน Banana English เลยนะ',
+      title: 'ขาประจำ Live Talk',
+      award: 'none',
+      stats: [10, 2, 3],
+    ));
     await tester.pumpAndSettle();
-    expect(find.bySemanticsLabel('กำลังโหลดการ์ด'), findsNothing);
-    handle.dispose();
+    expect(find.text('ที่สุดแห่งปี 2026'), findsOneWidget);
   });
 
   testWidgets('Path and Me entry labels and PNGs in both share sizes',

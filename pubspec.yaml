@@ -53,6 +53,10 @@ dependencies:
   flutter_dynamic_icon_plus: ^1.6.0
   facebook_app_events: ^0.35.0
   app_tracking_transparency: ^2.0.7
+  webview_flutter: ^4.14.1
+  webview_flutter_android: ^4.14.1
+  webview_flutter_wkwebview: ^3.26.2
+  google_mobile_ads: ^9.3.0
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -108,6 +112,20 @@ flutter:
     - assets/images/learn/lessons/
     - assets/images/learn/foundation_map/
     - assets/images/learn/scenario/
+    - assets/images/ui_v2/
+    - assets/ui_v2_web/lesson-v4/
+    - assets/ui_v2_web/studio/celebrate-cast/
+    - assets/ui_v2_web/studio/teacher-b/
+    - assets/ui_v2_web/studio/kit/bee/
+    - assets/ui_v2_web/studio/kit/family/
+    - assets/ui_v2_web/studio/kit/family/engine/
+    - assets/ui_v2_web/studio/lesson-ending/
+    - assets/ui_v2_web/studio/lesson-ending/engine/
+    - assets/ui_v2_web/studio/lesson-ending/fonts/
+    - assets/ui_v2_web/studio/end-moon/
+    - assets/ui_v2_web/studio/end-moon/engine/
+    - assets/ui_v2_web/studio/end-moon/fonts/
+    - assets/ui_v2_web/studio/judges/
     - assets/images/emoji_speak/
     - assets/images/emoji_speak/nodes/
     - assets/images/new_words/
@@ -151,4 +169,9 @@ flutter:
         - asset: assets/fonts/NotoEmoji.ttf
     - family: LilitaOne
       fonts:
-        - asset: assets/fonts/LilitaOne-Regular.ttf
+        - asset: assets/ui_v2_web/lesson-v4/LilitaOne-Regular.ttf
+    # Copy's sign on the v2 game result (file shipped with the web films).
+    - family: Mitr
+      fonts:
+        - asset: assets/ui_v2_web/studio/end-moon/fonts/Mitr-SemiBold.ttf
+          weight: 600

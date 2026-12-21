@@ -54,6 +54,9 @@ abstract final class AppConstants {
   static const debugFoundationPathMapDefault = true;
   static const homeFeaturedSeriesIdKey = 'homeFeaturedSeriesId';
   static const contentLocaleKey = 'content_locale';
+
+  /// Lesson UI: `v1` or `v2` (chapters 1–2). Unset defaults to v2 on staging.
+  static const uiVersionKey = 'ui_version';
   static const lessonTeachingLanguageKey = 'lesson_teaching_language';
   static const subtitleEnabledKey = 'subtitle_enabled';
   static const voiceSpeedKey = 'voice_speed';

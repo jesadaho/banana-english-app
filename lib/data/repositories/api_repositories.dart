@@ -133,6 +133,7 @@ class ApiSessionRepository implements SessionRepository {
   Future<StartTrainingResult> startTraining(
     String lessonId, {
     String? teachingLanguage,
+    String? talkingTeacher,
   }) async {
     final response = await _dio.post<Map<String, dynamic>>(
       '/sessions',
@@ -140,6 +141,7 @@ class ApiSessionRepository implements SessionRepository {
         'sessionType': 'training',
         'lessonId': lessonId,
         if (teachingLanguage != null) 'teachingLanguage': teachingLanguage,
+        if (talkingTeacher != null) 'talkingTeacher': talkingTeacher,
       },
     );
     final result = StartTrainingResultModel.fromJson(response.data!);
@@ -185,10 +187,13 @@ class ApiSessionRepository implements SessionRepository {
       scenarioRewards = SessionRewardSummaryModel.fromJson(rawScenarioRewards);
     }
 
+    final rawBadges = data['newAchievements'];
     return EndSessionResult(
       introReport: introReport,
       lessonRewards: lessonRewards,
       scenarioRewards: scenarioRewards,
+      newAchievements:
+          newAchievementsFromJson(rawBadges is List ? rawBadges : null),
     );
   }
 }
@@ -529,12 +534,15 @@ class ApiMiniGameRepository implements MiniGameRepository {
       xpEarned: (data['xpEarned'] as num?)?.toInt() ?? 0,
       seedsEarned: (data['seedsEarned'] as num?)?.toInt() ?? 0,
       alreadyClaimed: data['alreadyClaimed'] as bool? ?? false,
+      streak: StreakActivity.fromJson(data),
     );
   }
 
   @override
-  Future<void> recordStreakActivity() async {
-    await _dio.post<void>('/mini-games/record-streak');
+  Future<StreakActivity?> recordStreakActivity() async {
+    final response =
+        await _dio.post<Map<String, dynamic>>('/mini-games/record-streak');
+    return StreakActivity.fromJson(response.data);
   }
 
   @override

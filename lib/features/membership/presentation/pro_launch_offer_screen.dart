@@ -10,6 +10,7 @@ import '../domain/membership_catalog.dart';
 import '../membership_providers.dart';
 import 'membership_copy.dart';
 import 'membership_purchase_feedback.dart';
+import 'purchase_sign_in_page.dart';
 import 'membership_theme.dart';
 import 'widgets/early_bird_layout.dart';
 import 'widgets/membership_yearly_countdown.dart';
@@ -69,6 +70,8 @@ class _ProLaunchOfferScreenState extends ConsumerState<ProLaunchOfferScreen> {
       showMembershipStoreUnavailable(context);
       return;
     }
+    final proceed = await confirmPurchaseSignIn(context, ref);
+    if (!proceed || !mounted) return;
     setState(() => _busy = true);
     try {
       final status = await ref

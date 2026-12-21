@@ -81,6 +81,9 @@ const _emojiSpeakAliases = <String, List<String>>{
     'ทีชเชอร์',
     'ทีชเชอ',
   ],
+  // GCP and DeepInfra hear the drink "tea" as the letter name.
+  'tea': ['t', 'tt', 'ttt', 't t', 't t t', 'tee', 'ti', 'ที', 'ชา'],
+  'rice': ['rise', 'reis', 'rys', 'raih'],
   'united states': ['usa', 'u s a', 'us', 'america', 'the united states'],
   'united kingdom': ['uk', 'u k', 'britain', 'great britain', 'england'],
   'south korea': ['korea', 's korea'],
@@ -114,12 +117,20 @@ bool _matchesKnownAliases(String rawTranscript, String normalizedTarget) {
     }
     final na = normalizeEmojiSpeakSpeech(a);
     final ca = na.replaceAll(' ', '');
-    if (na.isNotEmpty &&
-        (normalized == na ||
-            normalized.contains(na) ||
-            compactNorm == ca ||
-            compactRaw == ca ||
-            compactRaw.contains(ca))) {
+    if (na.isEmpty) continue;
+    // A one-letter stand-in such as "t" for "tea" must be the whole take.
+    // Substring matching would accept any word that merely contains that letter.
+    if (ca.length == 1) {
+      if (normalized == na || compactNorm == ca || compactRaw == ca) {
+        return true;
+      }
+      continue;
+    }
+    if (normalized == na ||
+        normalized.contains(na) ||
+        compactNorm == ca ||
+        compactRaw == ca ||
+        compactRaw.contains(ca)) {
       return true;
     }
   }
@@ -150,7 +161,46 @@ bool _matchesLoose(String transcript, String target) {
     return targetWords.every((w) => _transcriptHasWord(transcript, w));
   }
 
-  return _transcriptHasWord(transcript, target);
+  if (_transcriptHasWord(transcript, target)) return true;
+  return _soundsLikeTarget(transcript, target);
+}
+
+/// Same spoken shape, even when Whisper changes a vowel or writes rice as reis.
+bool _soundsLikeTarget(String transcript, String target) {
+  if (target.contains(' ') || target.length < 3) return false;
+  final targetSound = _spokenSound(target);
+  if (targetSound.isEmpty) return false;
+  for (final token in transcript.split(' ')) {
+    if (token.length < 3) continue;
+    if ((token.length - target.length).abs() > 2) continue;
+    if (token[0] != target[0]) continue;
+    if (_spokenSound(token) == targetSound) return true;
+  }
+  return false;
+}
+
+String _spokenSound(String raw) {
+  var word = raw.toLowerCase().replaceAll(RegExp(r'[^a-z]'), '');
+  if (word.isEmpty) return '';
+  word = word.replaceAll('ph', 'f');
+  word = word.replaceAllMapped(RegExp(r'c(?=[eiy])'), (_) => 's');
+  if (word.endsWith('e') && word.length > 2) {
+    word = word.substring(0, word.length - 1);
+  }
+  word = word
+      .replaceAll('ei', 'i')
+      .replaceAll('ie', 'i')
+      .replaceAll('ee', 'i')
+      .replaceAll('ea', 'i');
+  final firstVowel = RegExp(r'[aeiou]').firstMatch(word)?.group(0) ?? '';
+  final consonants = StringBuffer(word[0]);
+  for (var i = 1; i < word.length; i++) {
+    final ch = word[i];
+    if ('aeiou'.contains(ch)) continue;
+    if (consonants.toString().endsWith(ch)) continue;
+    consonants.write(ch);
+  }
+  return '$consonants$firstVowel';
 }
 
 /// Accept "AM"/"PM" alone or inside a sentence (e.g. I wake up at 7 AM).

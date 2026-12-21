@@ -1713,6 +1713,9 @@ class ContentLocaleResolver {
 
   static String lessonEndButton(ContentLocale locale) => 'Leave';
 
+  static String uiV2Leave(ContentLocale locale) =>
+      isEnglish(locale) ? 'Leave' : 'ออก';
+
   static String learnContinueLabel(ContentLocale locale) =>
       isEnglish(locale) ? 'Continue' : 'เรียนต่อ';
 
@@ -2172,6 +2175,85 @@ class ContentLocaleResolver {
   static String settingsLanguage(ContentLocale locale) =>
       isEnglish(locale) ? 'Language' : 'ภาษา';
 
+  static String settingsUiVersion(ContentLocale locale) =>
+      isEnglish(locale) ? 'Lesson screens' : 'หน้าบทเรียน';
+
+  static String settingsUiVersionV1(ContentLocale locale) =>
+      isEnglish(locale) ? 'Current (v1)' : 'หน้าเดิม (v1)';
+
+  static String settingsUiVersionV2(ContentLocale locale) =>
+      isEnglish(locale) ? 'New (v2)' : 'หน้าใหม่ (v2)';
+
+  static String uiV2LessonCode(String code, ContentLocale locale) =>
+      isEnglish(locale) ? 'Lesson $code' : 'Lesson $code';
+
+  static String uiV2PracticeCode(String code, ContentLocale locale) =>
+      code.isEmpty
+          ? (isEnglish(locale) ? 'Practice' : 'Practice')
+          : (isEnglish(locale) ? 'Practice $code' : 'Practice $code');
+
+  static String uiV2ReviewAgain(ContentLocale locale) =>
+      isEnglish(locale) ? 'Review again' : 'ทบทวนอีกครั้ง';
+
+  static String uiV2LessonDone(ContentLocale locale) =>
+      isEnglish(locale) ? 'Completed' : 'เรียนจบแล้ว';
+
+  static String uiV2MicTitle(ContentLocale locale) => isEnglish(locale)
+      ? 'Turn on the mic to speak with Teacher B'
+      : 'เปิดไมค์เพื่อฝึกพูดกับครูบี';
+
+  static String uiV2MicBody(ContentLocale locale) => isEnglish(locale)
+      ? 'Teacher B will hear you and help check your pronunciation'
+      : 'ครูบีจะฟังเสียงคุณ และช่วยตรวจการออกเสียง';
+
+  static String uiV2MicDenied(ContentLocale locale) => isEnglish(locale)
+      ? 'The mic is off. You can turn it on in device Settings.'
+      : 'ไมค์ถูกปิดอยู่ เปิดได้ที่การตั้งค่าของเครื่อง';
+
+  static String uiV2MicAllow(ContentLocale locale) =>
+      isEnglish(locale) ? 'Allow microphone' : 'อนุญาตไมค์';
+
+  static String uiV2Continue(ContentLocale locale) =>
+      isEnglish(locale) ? 'Continue' : 'ไปต่อ';
+
+  static String uiV2SpeakSuccess(ContentLocale locale) =>
+      isEnglish(locale) ? 'Speaking practice done!' : 'ฝึกพูดสำเร็จ!';
+
+  static String uiV2YouTriedSpeaking(ContentLocale locale) =>
+      isEnglish(locale) ? 'You tried speaking' : 'คุณลองพูด';
+
+  static String uiV2Times(ContentLocale locale) =>
+      isEnglish(locale) ? 'times' : 'ครั้ง';
+
+  static String uiV2Accuracy(ContentLocale locale) =>
+      isEnglish(locale) ? 'Accuracy' : 'ความแม่นยำ';
+
+  static String uiV2TimeUsed(ContentLocale locale) =>
+      isEnglish(locale) ? 'Time used' : 'นาทีที่ใช้';
+
+  static String uiV2SpeakPractice(ContentLocale locale) =>
+      isEnglish(locale) ? 'Speaking' : 'ฝึกพูด';
+
+  static String uiV2VocabPractice(ContentLocale locale) =>
+      isEnglish(locale) ? 'Vocabulary' : 'คำศัพท์';
+
+  static String uiV2SayItGoal(ContentLocale locale) => isEnglish(locale)
+      ? 'See the hint, then try saying it as a sentence'
+      : 'เห็นคำใบ้ แล้วลองพูดเป็นประโยค';
+
+  static String uiV2NewWordsGoal(ContentLocale locale) => isEnglish(locale)
+      ? 'Meet new words, then try using them yourself'
+      : 'รู้จักคำใหม่ แล้วลองใช้ด้วยตัวเอง';
+
+  static String uiV2Minutes(int minutes, ContentLocale locale) =>
+      isEnglish(locale) ? '$minutes min' : '$minutes นาที';
+
+  static String uiV2StartPlay(ContentLocale locale) =>
+      isEnglish(locale) ? 'Start' : 'เริ่มเล่น';
+
+  static String uiV2TryMission(String title, ContentLocale locale) =>
+      isEnglish(locale) ? 'Try mission $title' : 'ลองภารกิจ$title';
+
   static String settingsLessonLanguage(ContentLocale locale) =>
       isEnglish(locale) ? 'Lesson Language' : 'ภาษาในการสอน';
 
@@ -2185,7 +2267,7 @@ class ContentLocaleResolver {
       isEnglish(locale) ? 'Test Microphone' : 'ทดสอบไมโครโฟน';
 
   static String settingsVoiceSpeed(ContentLocale locale) =>
-      isEnglish(locale) ? 'Voice Speed' : 'ความเร็วเสียง';
+      isEnglish(locale) ? 'Lesson voice speed' : 'ความเร็วเสียงบทเรียน';
 
   static String settingsLessonBgm(ContentLocale locale) =>
       isEnglish(locale) ? 'Lesson music' : 'เพลงประกอบบทเรียน';
@@ -2761,6 +2843,38 @@ class ContentLocaleResolver {
   static String settingsVoiceSpeedNormal(ContentLocale locale) =>
       isEnglish(locale) ? 'Normal' : 'ปกติ';
 
+  static String uiV2RewardsHeading(ContentLocale locale, int count) {
+    if (count <= 1) {
+      return isEnglish(locale) ? 'Special reward!' : 'ได้รับรางวัลพิเศษ!';
+    }
+    return isEnglish(locale)
+        ? '$count special rewards!'
+        : 'ได้รับรางวัลพิเศษ $count อย่าง!';
+  }
+
+  static String uiV2RewardsWaiting(ContentLocale locale) =>
+      isEnglish(locale) ? 'A reward is waiting!' : 'มีรางวัลรอคุณอยู่!';
+
+  static String uiV2RewardsTapToOpen(ContentLocale locale) =>
+      isEnglish(locale) ? 'Tap to open' : 'แตะเพื่อเปิด';
+
+  static String uiV2RewardsCollect(ContentLocale locale) =>
+      isEnglish(locale) ? 'Collect' : 'เก็บรางวัล';
+
+  static String uiV2RewardNewBadge(ContentLocale locale) =>
+      isEnglish(locale) ? 'New badge' : 'เหรียญตราใหม่';
+
+  static String uiV2RewardBadgeWhere(ContentLocale locale) =>
+      isEnglish(locale) ? 'See it in Journey' : 'ดูได้ในหน้า Journey';
+
+  static String uiV2ReviewRewardAlreadyToday(ContentLocale locale) =>
+      isEnglish(locale)
+          ? 'Review reward already collected today'
+          : 'วันนี้รับรางวัลรอบทบทวนไปแล้วครับ';
+
+  static String settingsVoiceSpeedQuick(ContentLocale locale) =>
+      isEnglish(locale) ? 'A bit faster' : 'เร็วขึ้นนิด';
+
   static String settingsVoiceSpeedFast(ContentLocale locale) =>
       isEnglish(locale) ? 'Fast' : 'เร็ว';
 
@@ -2868,6 +2982,19 @@ class ContentLocaleResolver {
       isEnglish(locale)
           ? 'Sign-in is available on the iOS and Android app only.'
           : 'เข้าสู่ระบบใช้ได้บนแอป iOS และ Android เท่านั้น';
+
+  static String purchaseSignInTitle(ContentLocale locale) => isEnglish(locale)
+      ? 'Save this purchase'
+      : 'เก็บสิทธิ์ไว้กับบัญชี';
+
+  static String purchaseSignInSubtitle(ContentLocale locale) =>
+      isEnglish(locale)
+          ? 'Sign in once. If you delete the app and install it again, this purchase is still here.'
+          : 'ล็อกอินครั้งนี้ แล้วลบแอปลงใหม่ สิทธิ์ยังอยู่';
+
+  static String purchaseSignInSkip(ContentLocale locale) => isEnglish(locale)
+      ? 'Skip and buy'
+      : 'ข้าม ซื้อต่อเลย';
 
   static String aiPolicyTitle(ContentLocale locale) =>
       isEnglish(locale) ? 'AI & Your Privacy' : 'AI และความเป็นส่วนตัว';

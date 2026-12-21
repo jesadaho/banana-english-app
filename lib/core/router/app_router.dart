@@ -94,6 +94,8 @@ import '../../features/bug_report/presentation/bug_report_screen.dart';
 import '../../features/bug_report/presentation/bug_ticket_thread_screen.dart';
 import '../../features/bug_report/presentation/bug_tickets_screen.dart';
 import '../../features/shop/presentation/debug_iap_preview_screen.dart';
+import '../../features/ui_v2/presentation/ui_v2_celebration_preview_screen.dart';
+import '../../features/ui_v2/presentation/ui_v2_teacher_compare_screen.dart';
 import '../../features/lesson_rating/presentation/lesson_rating_screen.dart';
 import '../../features/settings/presentation/store_rating_screen.dart';
 import '../../features/streak/presentation/streak_screen.dart';
@@ -141,6 +143,8 @@ import '../../features/onboarding_v2/presentation/ov2_flow_screens.dart';
 import '../../features/onboarding_v2/presentation/ov2_placement_screen.dart';
 import '../../features/onboarding_v2/presentation/ov2_survey_screens.dart';
 import '../../features/onboarding_v2/presentation/widgets/ov2_motion.dart';
+import '../../features/ui_v2/presentation/ui_v2_rewards_screen.dart';
+import '../../features/ui_v2/presentation/ui_v2_transitions.dart';
 
 /// Root navigator — bottom sheets / dialogs from shell tabs should use this
 /// so they appear above [MainShellScreen]'s bottom navigation bar.
@@ -314,6 +318,14 @@ GoRouter createAppRouter(SharedPreferences prefs) {
         builder: (context, state) => GemShopAppIconScreen(
           initialIconId: state.uri.queryParameters['icon'],
         ),
+      ),
+      GoRoute(
+        path: '/debug/ui-v2-teacher',
+        builder: (context, state) => const UiV2TeacherCompareScreen(),
+      ),
+      GoRoute(
+        path: '/debug/ui-v2-celebration',
+        builder: (context, state) => const UiV2CelebrationPreviewScreen(),
       ),
       GoRoute(
         path: '/debug/iap',
@@ -1305,11 +1317,19 @@ GoRouter createAppRouter(SharedPreferences prefs) {
         },
       ),
       GoRoute(
+        path: lessonRewardsRoute,
+        pageBuilder: (context, state) => uiV2FadeThroughPage(
+          key: state.pageKey,
+          child: const UiV2RewardsScreen(),
+        ),
+      ),
+      GoRoute(
         path: '/streak/:sessionId',
-        builder: (context, state) {
-          final sessionId = state.pathParameters['sessionId']!;
-          return StreakScreen(sessionId: sessionId);
-        },
+        // Part of the lesson-end celebration: fade through, no slide.
+        pageBuilder: (context, state) => uiV2FadeThroughPage(
+          key: state.pageKey,
+          child: StreakScreen(sessionId: state.pathParameters['sessionId']!),
+        ),
       ),
     ],
   );

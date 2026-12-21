@@ -11,6 +11,9 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/standalone_flow_typography.dart';
 import '../../../core/widgets/shared_widgets.dart';
+import '../../learn/data/foundation_path_providers.dart';
+import '../../ui_v2/domain/ui_version.dart';
+import '../../ui_v2/presentation/ui_v2_mic_permission.dart';
 
 class MicPermissionScreen extends ConsumerStatefulWidget {
   const MicPermissionScreen({super.key, required this.nextRoute});
@@ -79,6 +82,27 @@ class _MicPermissionScreenState extends ConsumerState<MicPermissionScreen>
   Widget build(BuildContext context) {
     final locale = ref.watch(contentLocaleProvider);
     final isEn = ContentLocaleResolver.isEnglish(locale);
+    final lessonId = lessonIdFromMicNextRoute(widget.nextRoute);
+    final useV2 = lessonId != null &&
+        uiV2LessonApplies(
+          version: ref.watch(uiVersionProvider),
+          lessonId: lessonId,
+          path: ref.watch(foundationV2PathProvider).valueOrNull,
+        );
+
+    if (useV2) {
+      return Scaffold(
+        backgroundColor: const Color(0xFFFFFCF8),
+        body: UiV2MicPermissionBody(
+          locale: locale,
+          permanentlyDenied: _permanentlyDenied,
+          checking: _checking,
+          onBack: () => context.pop(),
+          onAllow: _requestPermission,
+          onOpenSettings: _openSettings,
+        ),
+      );
+    }
 
     return Scaffold(
       backgroundColor: AppColors.creamBackground,
