@@ -18,12 +18,22 @@ const _noticeBg = Color(0xFFFFF9E6);
 const _shieldGold = Color(0xFFFFC107);
 const _sparkleGold = Color(0xFFFFD54F);
 
+typedef AiPolicyAcceptButtonBuilder = Widget Function(
+  String label,
+  VoidCallback onPressed,
+);
+
 /// AI & privacy consent before first AI-powered onboarding chat.
-Future<bool?> showAiPolicyDialog(BuildContext context) {
+Future<bool?> showAiPolicyDialog(
+  BuildContext context, {
+  AiPolicyAcceptButtonBuilder? acceptButtonBuilder,
+}) {
   return showDialog<bool>(
     context: context,
     barrierDismissible: false,
-    builder: (context) => const AiPolicyDialog(),
+    builder: (context) => AiPolicyDialog(
+      acceptButtonBuilder: acceptButtonBuilder,
+    ),
   );
 }
 
@@ -33,16 +43,22 @@ Future<bool> ensureAiPolicyAccepted(
   BuildContext context, {
   required SharedPreferences prefs,
   bool force = false,
+  AiPolicyAcceptButtonBuilder? acceptButtonBuilder,
 }) async {
   if (!force && isAiPolicyAccepted(prefs)) return true;
-  final accepted = await showAiPolicyDialog(context);
+  final accepted = await showAiPolicyDialog(
+    context,
+    acceptButtonBuilder: acceptButtonBuilder,
+  );
   if (accepted != true) return false;
   await markAiPolicyAccepted(prefs);
   return true;
 }
 
 class AiPolicyDialog extends ConsumerWidget {
-  const AiPolicyDialog({super.key});
+  const AiPolicyDialog({super.key, this.acceptButtonBuilder});
+
+  final AiPolicyAcceptButtonBuilder? acceptButtonBuilder;
 
   Future<void> _openPrivacyPolicy(
     BuildContext context,
@@ -118,6 +134,7 @@ class AiPolicyDialog extends ConsumerWidget {
                   locale: locale,
                   isEn: isEn,
                   onOpenPrivacy: () => _openPrivacyPolicy(context, locale),
+                  acceptButtonBuilder: acceptButtonBuilder,
                 ),
               ],
             ),
@@ -244,11 +261,43 @@ class _DialogActions extends StatelessWidget {
     required this.locale,
     required this.isEn,
     required this.onOpenPrivacy,
+    required this.acceptButtonBuilder,
   });
 
   final ContentLocale locale;
   final bool isEn;
   final VoidCallback onOpenPrivacy;
+  final AiPolicyAcceptButtonBuilder? acceptButtonBuilder;
+
+  Widget _acceptButton(BuildContext context) {
+    final label = ContentLocaleResolver.aiPolicyAgreeCta(locale);
+    void accept() => Navigator.of(context).pop(true);
+    if (acceptButtonBuilder case final builder?) {
+      return builder(label, accept);
+    }
+    return SizedBox(
+      height: 48,
+      child: ElevatedButton(
+        onPressed: accept,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: AppColors.bananaYellow,
+          foregroundColor: AppColors.charcoal,
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+        ),
+        child: Text(
+          label,
+          style: AppTheme.body(
+            english: isEn,
+            fontSize: 15,
+            color: AppColors.charcoal,
+          ).copyWith(fontWeight: FontWeight.w600),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -263,28 +312,30 @@ class _DialogActions extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           SizedBox(
-            height: 32,
             width: double.infinity,
             child: TextButton(
               onPressed: onOpenPrivacy,
               style: TextButton.styleFrom(
                 foregroundColor: _linkBlue,
                 padding: EdgeInsets.zero,
-                minimumSize: Size.zero,
+                minimumSize: const Size(0, 32),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Text(
-                    ContentLocaleResolver.settingsPrivacyPolicy(locale),
-                    style: AppTheme.body(
-                      english: isEn,
-                      fontSize: 13,
-                      color: _linkBlue,
-                      height: 1.2,
-                    ).copyWith(fontWeight: FontWeight.w600),
+                  Flexible(
+                    child: Text(
+                      ContentLocaleResolver.settingsPrivacyPolicy(locale),
+                      textAlign: TextAlign.center,
+                      style: AppTheme.body(
+                        english: isEn,
+                        fontSize: 13,
+                        color: _linkBlue,
+                        height: 1.2,
+                      ).copyWith(fontWeight: FontWeight.w600),
+                    ),
                   ),
                   const SizedBox(width: 2),
                   Icon(
@@ -298,27 +349,8 @@ class _DialogActions extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.xs),
           SizedBox(
-            height: 48,
             width: double.infinity,
-            child: ElevatedButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.bananaYellow,
-                foregroundColor: AppColors.charcoal,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-              ),
-              child: Text(
-                ContentLocaleResolver.aiPolicyAgreeCta(locale),
-                style: AppTheme.body(
-                  english: isEn,
-                  fontSize: 15,
-                  color: AppColors.charcoal,
-                ).copyWith(fontWeight: FontWeight.w600),
-              ),
-            ),
+            child: _acceptButton(context),
           ),
         ],
       ),

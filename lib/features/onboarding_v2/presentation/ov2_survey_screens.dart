@@ -35,14 +35,12 @@ class Ov2NameScreen extends ConsumerStatefulWidget {
 
 class _Ov2NameScreenState extends ConsumerState<Ov2NameScreen> {
   late final TextEditingController _controller;
-  late final FocusNode _focus;
-  Timer? _focusTimer;
 
   /// Free characters only — no locks or prices during onboarding.
   late final List<DefaultAvatar> _avatars = DefaultAvatars.all
       .where((a) => a.isFree && !a.hidden)
       .toList(growable: false);
-  late final PageController _pages;
+  final _strip = ScrollController();
   late int _avatarIndex;
 
   @override
@@ -52,26 +50,16 @@ class _Ov2NameScreenState extends ConsumerState<Ov2NameScreen> {
         ref.read(avatarIdProvider);
     final start = _avatars.indexWhere((a) => a.id == picked);
     _avatarIndex = start < 0 ? 0 : start;
-    _pages = PageController(
-      initialPage: _avatarIndex,
-      viewportFraction: 0.36,
-    );
-    _focus = FocusNode();
     _controller = TextEditingController(
       text: ref.read(onboardingV2Provider).displayName,
     )..addListener(() => setState(() {}));
     OnboardingV2Actions.logStep(ref, 'name');
-    _focusTimer = Timer(Ov2Motion.focusAfterTransition, () {
-      if (mounted) _focus.requestFocus();
-    });
   }
 
   @override
   void dispose() {
-    _focusTimer?.cancel();
-    _focus.dispose();
     _controller.dispose();
-    _pages.dispose();
+    _strip.dispose();
     super.dispose();
   }
 
@@ -100,10 +88,11 @@ class _Ov2NameScreenState extends ConsumerState<Ov2NameScreen> {
   Widget build(BuildContext context) {
     final locale = ref.watch(contentLocaleProvider);
     final hasName = _controller.text.trim().isNotEmpty;
+    // Read above the Scaffold, which hides the inset from its body.
+    final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
     return Ov2Scaffold(
       step: 1,
       onBack: () => _back(context, '/welcome'),
-      scrollBody: false,
       body: Builder(
         builder: (context) {
           final m = Ov2Scale.of(context);
@@ -112,15 +101,15 @@ class _Ov2NameScreenState extends ConsumerState<Ov2NameScreen> {
             children: [
               Ov2Title(ContentLocaleResolver.ov2NameTitle(locale)),
               SizedBox(height: m(14)),
-              // LINE-style picker: swipe, center one is the choice.
               Ov2Enter(
                 delay: Ov2Motion.contentDelay,
                 duration: Ov2Motion.content,
                 translateY: Ov2Motion.contentDy,
-                child: _AvatarCarousel(
+                child: _AvatarPicker(
                   avatars: _avatars,
-                  controller: _pages,
-                  size: m(100),
+                  selected: _avatarIndex,
+                  controller: _strip,
+                  compact: typing,
                   english: ContentLocaleResolver.isEnglish(locale),
                   onChanged: (i) {
                     AppHaptics.selection();
@@ -135,8 +124,6 @@ class _Ov2NameScreenState extends ConsumerState<Ov2NameScreen> {
                 translateY: Ov2Motion.contentDy,
                 child: TextField(
                   controller: _controller,
-                  focusNode: _focus,
-                  autofocus: false,
                   maxLength: AppConstants.displayNameMaxLength,
                   textInputAction: TextInputAction.done,
                   textCapitalization: TextCapitalization.words,
@@ -169,7 +156,6 @@ class _Ov2NameScreenState extends ConsumerState<Ov2NameScreen> {
                   ),
                 ),
               ),
-              const Spacer(),
             ],
           );
         },
@@ -182,60 +168,134 @@ class _Ov2NameScreenState extends ConsumerState<Ov2NameScreen> {
   }
 }
 
-class _AvatarCarousel extends StatelessWidget {
-  const _AvatarCarousel({
+/// The picked character large, the rest in one scrolling row below.
+class _AvatarPicker extends StatefulWidget {
+  const _AvatarPicker({
     required this.avatars,
+    required this.selected,
     required this.controller,
-    required this.size,
+    required this.compact,
     required this.english,
     required this.onChanged,
   });
 
   final List<DefaultAvatar> avatars;
-  final PageController controller;
-  final double size;
+  final int selected;
+  final ScrollController controller;
+
+  /// Keyboard open: only the row, so the name field stays in view.
+  final bool compact;
   final bool english;
   final ValueChanged<int> onChanged;
 
   @override
+  State<_AvatarPicker> createState() => _AvatarPickerState();
+}
+
+class _AvatarPickerState extends State<_AvatarPicker> {
+  static const _gap = 8.0;
+
+  @override
+  void initState() {
+    super.initState();
+    // Open with the current character in view.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !widget.controller.hasClients) return;
+      final size = _dot(Ov2Scale.of(context)) + _gap;
+      final position = widget.controller.position;
+      final target = widget.selected * size -
+          (position.viewportDimension - size) / 2 +
+          Ov2Metrics.gutter;
+      widget.controller.jumpTo(target.clamp(0.0, position.maxScrollExtent));
+    });
+  }
+
+  static double _dot(Ov2Metrics m) => m(48);
+
+  @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: size * 1.12,
-      child: PageView.builder(
-        controller: controller,
-        itemCount: avatars.length,
-        onPageChanged: onChanged,
-        itemBuilder: (context, index) {
-          return AnimatedBuilder(
-            animation: controller,
-            builder: (context, child) {
-              final page = controller.hasClients &&
-                      controller.position.haveDimensions
-                  ? controller.page ?? controller.initialPage.toDouble()
-                  : controller.initialPage.toDouble();
-              final t = (page - index).abs().clamp(0.0, 1.0);
-              return Opacity(
-                opacity: 1 - 0.45 * t,
-                child: Transform.scale(scale: 1 - 0.28 * t, child: child),
-              );
-            },
-            child: Center(
-              child: Semantics(
-                button: true,
-                label: avatars[index].nameFor(english: english),
-                child: GestureDetector(
-                  onTap: () => controller.animateToPage(
-                    index,
-                    duration: const Duration(milliseconds: 260),
-                    curve: Curves.easeOutCubic,
+    final m = Ov2Scale.of(context);
+    final picked = widget.avatars[widget.selected];
+    final dot = _dot(m);
+    return Column(
+      children: [
+        AnimatedSize(
+          duration: ov2ReduceMotion(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: widget.compact
+              ? const SizedBox(width: double.infinity)
+              : Column(
+                  children: [
+                  AnimatedSwitcher(
+                    duration: ov2ReduceMotion(context)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 180),
+                    child: CatalogAvatar(
+                      key: ValueKey(picked.id),
+                      avatarId: picked.id,
+                      size: m(112),
+                    ),
                   ),
-                  child: CatalogAvatar(avatarId: avatars[index].id, size: size),
+                  SizedBox(height: m(6)),
+                  Text(
+                    picked.nameFor(english: widget.english),
+                    style: m.text(Ov2Text.label).copyWith(fontSize: m(13)),
+                  ),
+                  SizedBox(height: m(8)),
+                  ],
                 ),
+        ),
+        SizedBox(
+          height: dot + 10,
+          child: OverflowBox(
+            // Let the row run to the screen edges, past the page gutter.
+            maxWidth: MediaQuery.sizeOf(context).width
+                .clamp(0.0, Ov2Metrics.maxContentW),
+            child: ListView.separated(
+              controller: widget.controller,
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(
+                horizontal: Ov2Metrics.gutter,
+                vertical: 5,
               ),
+              itemCount: widget.avatars.length,
+              separatorBuilder: (_, __) => const SizedBox(width: _gap),
+              itemBuilder: (context, i) {
+                final on = i == widget.selected;
+                return Semantics(
+                  button: true,
+                  selected: on,
+                  label: widget.avatars[i].nameFor(english: widget.english),
+                  child: GestureDetector(
+                    onTap: () => widget.onChanged(i),
+                    child: Container(
+                      width: dot,
+                      height: dot,
+                      foregroundDecoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: on
+                            ? Border.all(
+                                color: Ov2Colors.gold,
+                                width: 3,
+                                strokeAlign: BorderSide.strokeAlignOutside,
+                              )
+                            : null,
+                      ),
+                      child: CatalogAvatar(
+                        avatarId: widget.avatars[i].id,
+                        size: dot,
+                      ),
+                    ),
+                  ),
+                );
+              },
             ),
-          );
-        },
-      ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -312,7 +372,7 @@ class _Ov2AboutYouScreenState extends ConsumerState<Ov2AboutYouScreen> {
                 ContentLocaleResolver.ov2AboutYouTitle(locale),
                 subtitle: ContentLocaleResolver.ov2AboutYouSubtitle(locale),
               ),
-              SizedBox(height: m(18)),
+              SizedBox(height: m(12)),
               Ov2Enter(
                 delay: Ov2Motion.genderTitleDelay,
                 duration: Ov2Motion.sectionTitle,
@@ -322,7 +382,7 @@ class _Ov2AboutYouScreenState extends ConsumerState<Ov2AboutYouScreen> {
                   style: m.text(Ov2Text.heading),
                 ),
               ),
-              SizedBox(height: m(10)),
+              SizedBox(height: m(8)),
               Ov2ChipGrid(
                 columns: 3,
                 itemCount: _genders.length,
@@ -337,7 +397,7 @@ class _Ov2AboutYouScreenState extends ConsumerState<Ov2AboutYouScreen> {
                   onTap: () => setState(() => _gender = _genders[i]),
                 ),
               ),
-              SizedBox(height: m(16)),
+              SizedBox(height: m(12)),
               Ov2Enter(
                 delay: Ov2Motion.ageTitleDelay,
                 duration: Ov2Motion.sectionTitle,
@@ -347,7 +407,7 @@ class _Ov2AboutYouScreenState extends ConsumerState<Ov2AboutYouScreen> {
                   style: m.text(Ov2Text.heading),
                 ),
               ),
-              SizedBox(height: m(10)),
+              SizedBox(height: m(8)),
               Ov2ChipGrid(
                 columns: 2,
                 itemCount: _ages.length,
@@ -415,6 +475,31 @@ class _Ov2SourceScreenState extends ConsumerState<Ov2SourceScreen> {
   String? _detail;
   bool _saving = false;
 
+  final _detailKey = GlobalKey();
+
+  void _pickSource(String source) {
+    setState(() {
+      if (_source != source) _detail = null;
+      _source = source;
+    });
+    if (!_needsDetail) return;
+    // Small phones: bring the follow-up question above the button.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = _detailKey.currentContext;
+      if (target == null || !target.mounted) return;
+      unawaited(
+        Scrollable.ensureVisible(
+          target,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+          duration: ov2ReduceMotion(target)
+              ? Duration.zero
+              : const Duration(milliseconds: 260),
+          curve: Curves.easeOutCubic,
+        ),
+      );
+    });
+  }
+
   bool get _needsDetail => _source != null && _social.contains(_source);
   bool get _canContinue =>
       _source != null && (!_needsDetail || _detail != null);
@@ -446,12 +531,38 @@ class _Ov2SourceScreenState extends ConsumerState<Ov2SourceScreen> {
     context.push(OnboardingV2Routes.path);
   }
 
+  Widget _sourceIcon(String source) {
+    final icon = switch (source) {
+      'friend_line' => Icons.chat_bubble_outline_rounded,
+      'app_store' => Icons.shopping_bag_outlined,
+      'other' => Icons.more_horiz_rounded,
+      _ => null,
+    };
+    final brandSize = switch (source) {
+      'facebook' || 'instagram' => 20.0,
+      'tiktok' || 'threads' => 22.0,
+      _ => 21.0,
+    };
+    return SizedBox.square(
+      dimension: 22,
+      child: Center(
+        child: icon == null
+            ? Image.asset(
+                Ov2Assets.source(source),
+                width: brandSize,
+                height: brandSize,
+                excludeFromSemantics: true,
+              )
+            : Icon(icon, size: 21, color: Ov2Colors.sourceIconInk),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final locale = ref.watch(contentLocaleProvider);
     return Ov2Scaffold(
       step: 3,
-      compactStepper: true,
       onBack: () => _back(context, OnboardingV2Routes.aboutYou),
       body: Builder(
         builder: (context) {
@@ -461,52 +572,54 @@ class _Ov2SourceScreenState extends ConsumerState<Ov2SourceScreen> {
             children: [
               Ov2Title(
                 ContentLocaleResolver.acquisitionSourceSurveyTitle(locale),
-                subtitle:
-                    ContentLocaleResolver.acquisitionSourceSurveySubtitle(
-                  locale,
-                ),
               ),
               SizedBox(height: m(12)),
               Ov2ChipGrid(
-                columns: 1,
+                columns: 2,
                 itemCount: _sources.length,
                 itemBuilder: (i) => Ov2Chip(
-                  label: ContentLocaleResolver.acquisitionSourceOptionLabel(
-                    _sources[i],
-                    locale,
-                  ),
+                  label: _sources[i] == 'app_store' || _sources[i] == 'friend_line'
+                      ? ContentLocaleResolver.ov2SourceShortLabel(
+                          _sources[i],
+                          locale,
+                        )
+                      : ContentLocaleResolver.acquisitionSourceOptionLabel(
+                          _sources[i],
+                          locale,
+                        ),
+                  leading: _sourceIcon(_sources[i]),
+                  subtleSelection: true,
                   selected: _source == _sources[i],
                   enterDelay:
                       Ov2Motion.contentDelay + Ov2Motion.cardStagger * i,
-                  onTap: () => setState(() {
-                    if (_source != _sources[i]) _detail = null;
-                    _source = _sources[i];
-                  }),
+                  onTap: () => _pickSource(_sources[i]),
                 ),
               ),
               if (_needsDetail) ...[
                 SizedBox(height: m(16)),
                 Text(
                   ContentLocaleResolver.acquisitionDetailSurveyTitle(locale),
-                  style: m.text(Ov2Text.label).copyWith(
-                    fontSize: m(14),
-                    fontWeight: FontWeight.w700,
-                  ),
+                  style: m.text(Ov2Text.heading),
                 ),
                 SizedBox(height: m(8)),
-                Ov2ChipGrid(
-                  columns: 1,
-                  itemCount: _details.length,
-                  itemBuilder: (i) => Ov2Chip(
-                    label: ContentLocaleResolver.acquisitionDetailOptionLabel(
-                      _details[i],
-                      locale,
-                    ),
-                    selected: _detail == _details[i],
-                    enterDelay:
-                        Ov2Motion.contentDelay + Ov2Motion.cardStagger * i,
-                    onTap: () => setState(() => _detail = _details[i]),
-                  ),
+                Wrap(
+                  key: _detailKey,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (var i = 0; i < _details.length; i++)
+                      Ov2Chip(
+                        hug: true,
+                        subtleSelection: true,
+                        label: ContentLocaleResolver.ov2DetailShortLabel(
+                          _details[i],
+                          locale,
+                        ),
+                        selected: _detail == _details[i],
+                        enterDelay: Ov2Motion.cardStagger * i,
+                        onTap: () => setState(() => _detail = _details[i]),
+                      ),
+                  ],
                 ),
               ],
             ],

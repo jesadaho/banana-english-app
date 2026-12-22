@@ -26,6 +26,12 @@ import 'debug_placement_preview.dart';
 import 'widgets/ov2_motion.dart';
 import 'widgets/ov2_widgets.dart';
 
+const _pathActionGap = 14.0;
+
+Widget _buildPolicyAcceptButton(String label, VoidCallback onPressed) {
+  return Ov2PrimaryButton(label: label, onPressed: onPressed);
+}
+
 void _back(BuildContext context, String fallback) {
   if (context.canPop()) {
     context.pop();
@@ -66,13 +72,14 @@ class _Ov2LandingScreenState extends ConsumerState<Ov2LandingScreen> {
       {AnalyticsParams.source: OnboardingVersion.v2.key},
     );
 
-    // Same dialog as v1 (App Store). Always show on this CTA so the legal
+    // Always show the shared dialog on this CTA so the legal
     // step is not skipped when the device already accepted in a past run.
     final prefs = ref.read(sharedPreferencesProvider);
     final accepted = await ensureAiPolicyAccepted(
       context,
       prefs: prefs,
       force: true,
+      acceptButtonBuilder: _buildPolicyAcceptButton,
     );
     if (!mounted || !accepted) return;
     final notifier = ref.read(onboardingV2Provider.notifier);
@@ -104,7 +111,6 @@ class _Ov2LandingScreenState extends ConsumerState<Ov2LandingScreen> {
           final m = Ov2Scale.of(context);
           final titleStyle = m.text(Ov2Text.title);
           return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SizedBox(height: m(14)),
               Ov2Enter(
@@ -115,8 +121,8 @@ class _Ov2LandingScreenState extends ConsumerState<Ov2LandingScreen> {
                   children: [
                     Image.asset(
                       Ov2Assets.logo,
-                      width: m(22),
-                      height: m(22),
+                      width: 20,
+                      height: 20,
                     ),
                     SizedBox(width: m(5)),
                     Text(
@@ -137,18 +143,17 @@ class _Ov2LandingScreenState extends ConsumerState<Ov2LandingScreen> {
                 delay: Ov2Motion.welcomeHeroDelay,
                 duration: Ov2Motion.welcomeHero,
                 translateY: Ov2Motion.welcomeHeroDy,
-                child: SizedBox(
-                  height: m(215),
+                child: Image.asset(
+                  Ov2Assets.landingHeroes,
                   width: double.infinity,
-                  child: Image.asset(
-                    Ov2Assets.landingHeroes,
-                    fit: BoxFit.contain,
-                    alignment: Alignment.bottomCenter,
-                    filterQuality: FilterQuality.medium,
-                  ),
+                  height: m(178),
+                  fit: BoxFit.contain,
+                  alignment: Alignment.bottomCenter,
+                  filterQuality: FilterQuality.medium,
+                  semanticLabel: 'ครูบี โบกี้ และเมย์พร้อมออกเดินทาง',
                 ),
               ),
-              SizedBox(height: m(10)),
+              SizedBox(height: m(18)),
               Ov2Enter(
                 delay: Ov2Motion.welcomeHeadlineDelay,
                 duration: Ov2Motion.headline,
@@ -164,6 +169,7 @@ class _Ov2LandingScreenState extends ConsumerState<Ov2LandingScreen> {
                       ),
                     ],
                   ),
+                  textAlign: TextAlign.center,
                 ),
               ),
               SizedBox(height: m(9)),
@@ -173,10 +179,11 @@ class _Ov2LandingScreenState extends ConsumerState<Ov2LandingScreen> {
                 translateY: Ov2Motion.subtitleDy,
                 child: Text(
                   'เลิกท่องจำ แล้วออกมาพูดจริง',
+                  textAlign: TextAlign.center,
                   style: m.text(Ov2Text.body),
                 ),
               ),
-              const Spacer(flex: 10),
+              const Spacer(flex: 3),
             ],
           );
         },
@@ -188,7 +195,7 @@ class _Ov2LandingScreenState extends ConsumerState<Ov2LandingScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Ov2PrimaryButton(label: 'เริ่มกันเลย', onPressed: _onStart),
-              SizedBox(height: m(8)),
+              SizedBox(height: m(10)),
               WelcomeSignInLink(onPressed: () => unawaited(_onSignIn())),
             ],
           );
@@ -282,20 +289,31 @@ class _Ov2MicScreenState extends ConsumerState<Ov2MicScreen> {
     return Ov2Scaffold(
       onBack: () => _back(context, OnboardingV2Routes.path),
       scrollBody: false,
-      body: const Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Ov2Hero(Ov2Assets.mic),
-          Ov2Title(
-            'เปิดไมค์\nแล้วมาลองคุยกัน',
-            subtitle:
-                'Banana English ต้องใช้ไมโครโฟนเพื่อฟังเสียงของคุณ แล้ววิเคราะห์การออกเสียงภาษาอังกฤษ',
-            headlineDelay: Ov2Motion.flowHeadlineDelay,
-            subtitleDelay: Ov2Motion.flowDescDelay,
-            subtitleSpacing: 16,
-          ),
-          Spacer(),
-        ],
+      body: Builder(
+        builder: (context) {
+          final m = Ov2Scale.of(context);
+          return Padding(
+            // Align the title with the path screen, which has a second action.
+            padding: EdgeInsets.only(
+              bottom: m(Ov2PrimaryButton.baseHeight) + _pathActionGap,
+            ),
+            child: const Ov2Focus(
+              alignHero: true,
+              children: [
+                Ov2Hero(Ov2Assets.mic),
+                Ov2Title(
+                  'เปิดไมค์\nแล้วมาลองคุยกัน',
+                  subtitle:
+                      'เราใช้ไมค์ฟังเสียงพูดของคุณ\nแล้วช่วยดูการออกเสียงให้',
+                  headlineDelay: Ov2Motion.flowHeadlineDelay,
+                  subtitleDelay: Ov2Motion.flowDescDelay,
+                  subtitleSpacing: 16,
+                  center: true,
+                ),
+              ],
+            ),
+          );
+        },
       ),
       bottom: Ov2PrimaryButton(
         label: 'ไปต่อเลย',
@@ -332,19 +350,19 @@ class _Ov2PathScreenState extends ConsumerState<Ov2PathScreen> {
     return Ov2Scaffold(
       onBack: () => _back(context, OnboardingV2Routes.source),
       scrollBody: false,
-      body: const Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      body: const Ov2Focus(
+        alignHero: true,
         children: [
-          Ov2Hero(Ov2Assets.placement),
+          Ov2Hero(Ov2Assets.placement, artScale: .91),
           Ov2Title(
             'ให้เราช่วยวัดระดับ\nภาษาอังกฤษของคุณไหม?',
             subtitle:
-                'ลองคุยกันสั้น ๆ แล้วเราจะช่วยเลือกจุดเริ่มต้นที่เหมาะกับคุณ',
+                'คุยกับครูจอห์นสั้น ๆ\nแล้วเริ่มจากบทที่เหมาะกับคุณ',
             headlineDelay: Ov2Motion.flowHeadlineDelay,
             subtitleDelay: Ov2Motion.flowDescDelay,
             subtitleSpacing: 16,
+            center: true,
           ),
-          Spacer(),
         ],
       ),
       bottom: Column(
@@ -357,16 +375,17 @@ class _Ov2PathScreenState extends ConsumerState<Ov2PathScreen> {
               final accepted = await ensureAiPolicyAccepted(
                 context,
                 prefs: ref.read(sharedPreferencesProvider),
+                acceptButtonBuilder: _buildPolicyAcceptButton,
               );
               if (!context.mounted || !accepted) return;
               OnboardingV2Actions.logStep(ref, 'path_placement');
               await _toMicOrChat(context, ref, Ov2MicNext.placement);
             },
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: _pathActionGap),
           Ov2PrimaryButton(
             ghost: true,
-            label: 'ไม่เป็นไร ฉันต้องการเริ่มจากพื้นฐาน',
+            label: 'เริ่มจากพื้นฐานเลย',
             onPressed: () {
               OnboardingV2Actions.logStep(ref, 'path_basics');
               unawaited(_toMicOrChat(context, ref, Ov2MicNext.basics));
@@ -498,6 +517,18 @@ class _Ov2PlacementResultScreenState
     return Ov2Colors.track;
   }
 
+  /// What the learner can do at each band, in plain words.
+  static const _levelMeans = <String, String>{
+    'Seed': 'เริ่มจากคำง่าย ๆ ไปด้วยกัน',
+    'Seed+': 'พูดคำและประโยคสั้น ๆ ได้แล้ว',
+    'Seed++': 'ถามตอบประโยคง่าย ๆ ได้แล้ว',
+    'A1': 'แนะนำตัวและคุยเรื่องง่าย ๆ ได้แล้ว',
+    'A1+': 'คุยเรื่องในชีวิตประจำวันได้แล้ว',
+    'A2': 'คุยเรื่องใกล้ตัวได้แล้ว',
+    'A2+': 'เล่าเรื่องใกล้ตัวได้ยาวขึ้นแล้ว',
+    'B1': 'เล่าเรื่องและบอกความคิดเห็นได้แล้ว',
+  };
+
   String _startCopy(Map<String, dynamic>? payload) {
     final notice = payload?['fallbackNoticeTh'] as String?;
     if (notice != null && notice.trim().isNotEmpty) return notice;
@@ -506,7 +537,7 @@ class _Ov2PlacementResultScreenState
       final next = payload?['intendedNextLevel'] as String? ?? 'B1';
       return 'เส้นทาง $next กำลังจะมา ระหว่างนี้ไปฝึกพูดกับเกมต่างๆ กันก่อน';
     }
-    return 'เราจะจัดหาเส้นทางการเรียนที่เหมาะสมให้คุณ';
+    return 'เริ่มฝึกจากบทเรียนที่เหมาะกับระดับของคุณ';
   }
 
   String _resultBand(Map<String, dynamic>? payload, String fallback) {
@@ -529,32 +560,19 @@ class _Ov2PlacementResultScreenState
           'ยังประเมินไม่ได้',
     );
     final debugRows = widget.fromDebug ? _debugRows(payload) : const [];
-    const summary = 'ทำครบ 20 ข้อแล้ว 🎉';
+    final badge = Ov2Assets.levelBadge(level);
+    final means = _levelMeans[level];
     return PopScope(
       canPop: false,
       child: Ov2Scaffold(
         showTopBar: false,
-        scrollBody: true,
+        scrollBody: false,
         body: Builder(
           builder: (context) {
             final m = Ov2Scale.of(context);
-            return Column(
+            return Ov2Focus(
               children: [
                 SizedBox(height: m(12)),
-                const Ov2Hero(Ov2Assets.result),
-                SizedBox(height: m(10)),
-                Ov2Enter(
-                  delay: Ov2Motion.resultDoneDelay,
-                  duration: Ov2Motion.subtitle,
-                  translateY: 0,
-                  child: Text(
-                    summary,
-                    textAlign: TextAlign.center,
-                    style:
-                        m.text(Ov2Text.label).copyWith(color: Ov2Colors.muted),
-                  ),
-                ),
-                SizedBox(height: m(10)),
                 Ov2Enter(
                   delay: Ov2Motion.resultHeadlineDelay,
                   duration: Ov2Motion.headline,
@@ -562,7 +580,7 @@ class _Ov2PlacementResultScreenState
                   child: Text(
                     'ระดับภาษาอังกฤษของคุณคือ',
                     textAlign: TextAlign.center,
-                    style: m.text(Ov2Text.title),
+                    style: m.text(Ov2Text.title).copyWith(fontSize: m(19)),
                   ),
                 ),
                 SizedBox(height: m(16)),
@@ -570,38 +588,37 @@ class _Ov2PlacementResultScreenState
                   delay: Ov2Motion.resultCardDelay,
                   duration: Ov2Motion.resultCard,
                   translateY: Ov2Motion.resultCardDy,
-                  child: Container(
-                    width: double.infinity,
-                    padding: EdgeInsets.symmetric(
-                      horizontal: m(16),
-                      vertical: level.length <= 5 ? m(28) : m(16),
-                    ),
-                    decoration: BoxDecoration(
-                      color: Ov2Colors.selectedFill,
-                      borderRadius: BorderRadius.circular(m(18)),
-                    ),
-                    child: Column(
-                      children: [
-                        Ov2Enter(
-                          delay: Ov2Motion.resultLevelDelay,
-                          duration: Ov2Motion.subtitle,
-                          translateY: 0,
-                          scaleFrom: Ov2Motion.heroScale,
-                          child: Text(
-                            level,
-                            textAlign: TextAlign.center,
-                            style: m.text(Ov2Text.title).copyWith(
-                                  fontSize: level.length > 6 ? m(28) : m(42),
-                                  height: 1.15,
-                                ),
-                          ),
+                  scaleFrom: Ov2Motion.heroScale,
+                  child: badge == null
+                      ? Text(
+                          level,
+                          textAlign: TextAlign.center,
+                          style: m.text(Ov2Text.title).copyWith(
+                                fontSize: m(28),
+                                height: 1.15,
+                              ),
+                        )
+                      : Image.asset(
+                          badge,
+                          width: m(121),
+                          semanticLabel: level,
+                          filterQuality: FilterQuality.medium,
                         ),
-                        _PlacementRankLine(band: level),
-                      ],
+                ),
+                if (means != null) ...[
+                  SizedBox(height: m(14)),
+                  Ov2Enter(
+                    delay: Ov2Motion.resultLevelDelay,
+                    duration: Ov2Motion.subtitle,
+                    translateY: 0,
+                    child: Text(
+                      means,
+                      textAlign: TextAlign.center,
+                      style: m.text(Ov2Text.heading),
                     ),
                   ),
-                ),
-                SizedBox(height: m(16)),
+                ],
+                SizedBox(height: m(means == null ? 14 : 5)),
                 Ov2Enter(
                   delay: Ov2Motion.resultDescDelay,
                   duration: Ov2Motion.subtitle,
@@ -612,6 +629,7 @@ class _Ov2PlacementResultScreenState
                     style: m.text(Ov2Text.body),
                   ),
                 ),
+                _PlacementRankLine(band: level),
                 if (debugRows.isNotEmpty) ...[
                   SizedBox(height: m(12)),
                   Text(
@@ -875,12 +893,11 @@ class _Ov2NotifyScreenState extends ConsumerState<Ov2NotifyScreen> {
     return PopScope(
       canPop: false,
       child: Ov2Scaffold(
-        scrollBody: true,
+        scrollBody: false,
         body: Builder(
           builder: (context) {
             final m = Ov2Scale.of(context);
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+            return Ov2Focus(
               children: [
                 const Ov2Hero(Ov2Assets.bell),
                 if (!_granted)
@@ -892,6 +909,7 @@ class _Ov2NotifyScreenState extends ConsumerState<Ov2NotifyScreen> {
                     headlineDelay: Ov2Motion.flowHeadlineDelay,
                     subtitleDelay: Ov2Motion.flowDescDelay,
                     subtitleSpacing: 16,
+                    center: true,
                   )
                 else ...[
                   const Ov2Title(
@@ -901,6 +919,7 @@ class _Ov2NotifyScreenState extends ConsumerState<Ov2NotifyScreen> {
                     headlineDelay: Ov2Motion.flowHeadlineDelay,
                     subtitleDelay: Ov2Motion.flowDescDelay,
                     subtitleSpacing: 16,
+                    center: true,
                   ),
                   SizedBox(height: m(14)),
                   Row(
@@ -1043,26 +1062,24 @@ class _Ov2ReadyScreenState extends ConsumerState<Ov2ReadyScreen> {
                 );
             final title = m.text(Ov2Text.title);
             return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const SizedBox(height: 28),
-                Expanded(
-                  flex: 8,
-                  child: Ov2Enter(
-                    delay: Ov2Motion.heroDelay,
-                    duration: Ov2Motion.readyHero,
-                    translateY: 0,
-                    scaleFrom: Ov2Motion.heroScale,
-                    scaleAlignment: Alignment.bottomCenter,
-                    child: SizedBox.expand(
-                      child: Image.asset(
-                        Ov2Assets.letsGo,
-                        fit: BoxFit.contain,
-                        alignment: Alignment.bottomCenter,
-                        gaplessPlayback: true,
-                        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                      ),
-                    ),
+                const Spacer(flex: 2),
+                Ov2Enter(
+                  delay: Ov2Motion.heroDelay,
+                  duration: Ov2Motion.readyHero,
+                  translateY: 0,
+                  scaleFrom: Ov2Motion.heroScale,
+                  scaleAlignment: Alignment.bottomCenter,
+                  child: Image.asset(
+                    Ov2Assets.letsGo,
+                    width: double.infinity,
+                    height: m(141),
+                    fit: BoxFit.contain,
+                    alignment: Alignment.bottomCenter,
+                    gaplessPlayback: true,
+                    semanticLabel:
+                        'ครูบี โบกี้ นีน่า และคาปี้ถือป้าย Let’s go!',
+                    errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                   ),
                 ),
                 SizedBox(height: m(16)),
@@ -1084,6 +1101,7 @@ class _Ov2ReadyScreenState extends ConsumerState<Ov2ReadyScreen> {
                         const TextSpan(text: ' จริง'),
                       ],
                     ),
+                    textAlign: TextAlign.center,
                   ),
                 ),
                 SizedBox(height: m(10)),
@@ -1107,7 +1125,7 @@ class _Ov2ReadyScreenState extends ConsumerState<Ov2ReadyScreen> {
                       style: body,
                       children: [
                         const TextSpan(
-                          text: 'Banana English ออกแบบทุกบทเรียนให้คุณได้ ',
+                          text: 'Banana English ออกแบบทุกบทเรียน\nให้คุณได้',
                         ),
                         TextSpan(
                           text: 'ฝึกพูดจริงตั้งแต่วันแรก',
@@ -1115,6 +1133,7 @@ class _Ov2ReadyScreenState extends ConsumerState<Ov2ReadyScreen> {
                         ),
                       ],
                     ),
+                    textAlign: TextAlign.center,
                   ),
                 ),
                 SizedBox(height: m(14)),
@@ -1127,7 +1146,7 @@ class _Ov2ReadyScreenState extends ConsumerState<Ov2ReadyScreen> {
                     style: body.copyWith(fontWeight: FontWeight.w700),
                   ),
                 ),
-                const Spacer(flex: 2),
+                const Spacer(flex: 3),
               ],
             );
           },

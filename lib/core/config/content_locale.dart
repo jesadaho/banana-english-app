@@ -3119,7 +3119,7 @@ class ContentLocaleResolver {
 
   static String ov2NameTitle(ContentLocale locale) => isEnglish(locale)
       ? 'What should we\ncall you?'
-      : 'ให้เราเรียกคุณ\nว่าอะไร?';
+      : 'ให้เราเรียกคุณว่าอะไร?';
 
   static String ov2NameSubtitle(ContentLocale locale) => isEnglish(locale)
       ? 'This name shows up in your lessons'
@@ -3138,7 +3138,7 @@ class ContentLocaleResolver {
       isEnglish(locale) ? 'A little about you' : 'ขอรู้จักคุณอีกนิด';
 
   static String ov2AboutYouTitle(ContentLocale locale) =>
-      isEnglish(locale) ? 'A little more\nabout you' : 'ขอรู้จักคุณ\nอีกนิด';
+      isEnglish(locale) ? 'A little more\nabout you' : 'ขอรู้จักคุณอีกนิด';
 
   static String aboutYouSurveySubtitle(ContentLocale locale) =>
       isEnglish(locale)
@@ -3146,7 +3146,9 @@ class ContentLocaleResolver {
           : 'ช่วยให้เรารู้จักผู้เรียนมากขึ้น';
 
   static String ov2AboutYouSubtitle(ContentLocale locale) =>
-      isEnglish(locale) ? 'Pick what fits you' : 'เลือกข้อมูลที่ตรงกับคุณ';
+      isEnglish(locale)
+          ? 'Helps us understand our learners. You can skip this.'
+          : 'ช่วยให้เราเข้าใจผู้เรียนมากขึ้น ไม่ตอบก็ได้';
 
   static String aboutYouSurveyGenderHeading(ContentLocale locale) =>
       isEnglish(locale) ? 'Gender' : 'เพศ';
@@ -3247,6 +3249,22 @@ class ContentLocaleResolver {
         return source;
     }
   }
+
+  /// Onboarding v2 shows sources in two columns, so these need to be short.
+  static String ov2SourceShortLabel(String source, ContentLocale locale) =>
+      switch (source) {
+        'friend_line' =>
+          isEnglish(locale) ? 'Friend / LINE' : 'เพื่อน / LINE',
+        'app_store' => isEnglish(locale) ? 'App store' : 'แอพสโตร์',
+        _ => acquisitionSourceOptionLabel(source, locale),
+      };
+
+  static String ov2DetailShortLabel(String detail, ContentLocale locale) =>
+      switch (detail) {
+        'creator' => isEnglish(locale) ? 'Creator' : 'ครีเอเตอร์',
+        'organic' => isEnglish(locale) ? 'Browsing' : 'เลื่อนเจอเอง',
+        _ => acquisitionDetailOptionLabel(detail, locale),
+      };
 
   static String acquisitionDetailSurveyTitle(ContentLocale locale) =>
       isEnglish(locale) ? 'How did you see us there?' : 'เห็นเราแบบไหน?';

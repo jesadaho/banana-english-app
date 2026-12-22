@@ -19,6 +19,12 @@ abstract final class Ov2Colors {
   static const muted = Color(0xFF787878);
   /// Highlight text in the mock (`color: #f5ba00`).
   static const gold = Color(0xFFF5BA00);
+  static const buttonEdge = Color(0xFFD9A400);
+  /// Picked answer: strong enough to read at a glance next to white rows.
+  static const pickedFill = Color(0xFFFFF1B8);
+  static const sourcePickedFill = Color(0xFFFFF7D9);
+  static const sourcePickedBorder = Color(0xFFDDBD55);
+  static const sourceIconInk = Color(0xFF74685E);
 }
 
 abstract final class Ov2Text {
@@ -129,7 +135,6 @@ class Ov2Scaffold extends StatelessWidget {
     this.skipLabel = 'ข้าม',
     this.showTopBar = true,
     this.scrollBody = true,
-    this.compactStepper = false,
   });
 
   final Widget body;
@@ -144,9 +149,6 @@ class Ov2Scaffold extends StatelessWidget {
 
   /// When false, [body] fills the space above the pinned button so spacers work.
   final bool scrollBody;
-
-  /// Source screen: stepper sits closer to the title (`margin-bottom: 18px`).
-  final bool compactStepper;
 
   @override
   Widget build(BuildContext context) {
@@ -218,30 +220,22 @@ class Ov2Scaffold extends StatelessWidget {
                                         ),
                                   ),
                                 if (onSkip != null) ...[
-                                  if (step != null)
-                                    Text(
-                                      '  ·  ',
-                                      style: m.text(Ov2Text.label).copyWith(
-                                            color: Ov2Colors.muted,
-                                            fontSize: m(12),
-                                            fontWeight: FontWeight.w500,
-                                          ),
-                                    ),
+                                  SizedBox(width: m(4)),
                                   TextButton(
                                     onPressed: onSkip,
                                     style: TextButton.styleFrom(
-                                      foregroundColor: Ov2Colors.muted,
-                                      padding: EdgeInsets.zero,
-                                      minimumSize: Size.zero,
+                                      foregroundColor: Ov2Colors.ink,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                      ),
+                                      minimumSize: const Size(44, 44),
                                       tapTargetSize:
                                           MaterialTapTargetSize.shrinkWrap,
                                     ),
                                     child: Text(
                                       skipLabel,
                                       style: m.text(Ov2Text.label).copyWith(
-                                            color: Ov2Colors.muted,
-                                            fontSize: m(12),
-                                            fontWeight: FontWeight.w500,
+                                            fontSize: m(12.7),
                                           ),
                                     ),
                                   ),
@@ -253,7 +247,7 @@ class Ov2Scaffold extends StatelessWidget {
                           Padding(
                             padding: EdgeInsets.only(
                               top: m(7),
-                              bottom: m(compactStepper ? 18 : 24),
+                              bottom: m(12),
                             ),
                             child: Ov2Stepper(step: step!, total: 3),
                           ),
@@ -345,6 +339,8 @@ class _Ov2StepperState extends State<Ov2Stepper> {
 }
 
 class Ov2PrimaryButton extends StatefulWidget {
+  static const baseHeight = 48.0;
+
   const Ov2PrimaryButton({
     super.key,
     required this.label,
@@ -395,12 +391,25 @@ class _Ov2PrimaryButtonState extends State<Ov2PrimaryButton> {
         scale: scale,
         duration: Ov2Motion.press,
         curve: Ov2Motion.easeOut,
-        child: SizedBox(
-          height: m(48),
+        child: Container(
+          height: m(Ov2PrimaryButton.baseHeight),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(m(13)),
+            boxShadow: [
+              if (_enabled && !widget.ghost)
+                BoxShadow(
+                  color: Ov2Colors.buttonEdge,
+                  offset: Offset(0, _pressed ? 2 : 4),
+                ),
+            ],
+          ),
           child: ElevatedButton(
             onPressed: _enabled ? _handle : null,
             style: ElevatedButton.styleFrom(
               elevation: 0,
+              // Keep the painted button as tall as its edge shadow expects.
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              minimumSize: Size.fromHeight(m(Ov2PrimaryButton.baseHeight)),
               backgroundColor: bg,
               foregroundColor:
                   widget.ghost ? Ov2Colors.ink : Ov2Colors.ctaInk,
@@ -541,6 +550,9 @@ class Ov2Chip extends StatelessWidget {
     required this.onTap,
     this.enterDelay,
     this.enterDuration = Ov2Motion.pillEnter,
+    this.leading,
+    this.subtleSelection = false,
+    this.hug = false,
   });
 
   final String label;
@@ -549,8 +561,19 @@ class Ov2Chip extends StatelessWidget {
   final Duration? enterDelay;
   final Duration enterDuration;
 
+  /// Mark before the label; the row then reads from the left.
+  final Widget? leading;
+  final bool subtleSelection;
+
+  /// As wide as its label (inside a [Wrap]) instead of filling the cell.
+  final bool hug;
+
   @override
   Widget build(BuildContext context) {
+    final pickedFill =
+        subtleSelection ? Ov2Colors.sourcePickedFill : Ov2Colors.pickedFill;
+    final pickedBorder =
+        subtleSelection ? Ov2Colors.sourcePickedBorder : Ov2Colors.gold;
     return _ov2MaybeEnter(
       delay: enterDelay,
       duration: enterDuration,
@@ -566,29 +589,45 @@ class Ov2Chip extends StatelessWidget {
           child: AnimatedContainer(
             duration: Ov2Motion.color,
             curve: Ov2Motion.easeOut,
-            width: double.infinity,
-            constraints: const BoxConstraints(minHeight: 50),
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            alignment: Alignment.center,
+            width: hug ? null : double.infinity,
+            constraints: BoxConstraints(minHeight: hug ? 44 : 50),
+            padding: EdgeInsets.symmetric(horizontal: hug ? 16 : 12),
+            alignment: hug ? null : Alignment.center,
             decoration: BoxDecoration(
-              color: selected ? Ov2Colors.selectedFill : Colors.white,
-              borderRadius: BorderRadius.circular(999),
+              color: selected ? pickedFill : Colors.white,
+              borderRadius: BorderRadius.circular(leading == null ? 999 : 16),
               border: Border.all(
-                color: selected ? Ov2Colors.yellow : Ov2Colors.track,
-                width: 1,
+                color: selected ? pickedBorder : Ov2Colors.track,
+                width: selected && !subtleSelection ? 2 : 1,
+                strokeAlign: BorderSide.strokeAlignInside,
               ),
             ),
-            child: Text(
-              label,
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Ov2Text.label.copyWith(
-                fontSize: 15,
-                height: 1.2,
-                fontWeight: FontWeight.w600,
-                color: Ov2Colors.ink,
-              ),
+            child: Row(
+              mainAxisSize: hug ? MainAxisSize.min : MainAxisSize.max,
+              mainAxisAlignment: leading == null
+                  ? MainAxisAlignment.center
+                  : MainAxisAlignment.start,
+              children: [
+                if (leading case final icon?) ...[
+                  icon,
+                  const SizedBox(width: 10),
+                ],
+                Flexible(
+                  child: Text(
+                    label,
+                    textAlign:
+                        leading == null ? TextAlign.center : TextAlign.start,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Ov2Text.label.copyWith(
+                      fontSize: 15,
+                      height: 1.2,
+                      fontWeight: FontWeight.w600,
+                      color: Ov2Colors.ink,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -675,10 +714,10 @@ class Ov2TimePill extends StatelessWidget {
           duration: Ov2Motion.color,
           curve: Ov2Motion.easeOut,
           decoration: BoxDecoration(
-            color: selected ? Ov2Colors.selectedFill : Colors.white,
+            color: selected ? Ov2Colors.pickedFill : Colors.white,
             borderRadius: BorderRadius.circular(m(19)),
             border: Border.all(
-              color: selected ? Ov2Colors.yellow : Ov2Colors.track,
+              color: selected ? Ov2Colors.gold : Ov2Colors.track,
               width: 1.5,
             ),
           ),
@@ -713,33 +752,83 @@ class Ov2TimePill extends StatelessWidget {
   }
 }
 
-/// Shared hero slot so mic / path / notify icons sit on the same Y.
-class Ov2Hero extends StatelessWidget {
-  const Ov2Hero(this.asset, {super.key});
+/// One icon and one message, centred a little above the middle. Shared by the
+/// path, mic, result and reminder pages so the icon keeps one size.
+class Ov2Focus extends StatelessWidget {
+  const Ov2Focus({
+    super.key,
+    required this.children,
+    this.alignHero = false,
+  });
 
-  final String asset;
+  final List<Widget> children;
+
+  /// Keeps the hero and headline on one row across adjacent screens.
+  final bool alignHero;
 
   @override
   Widget build(BuildContext context) {
     final m = Ov2Scale.of(context);
-    final box = m(205);
-    final art = m(150);
-    return SizedBox(
-      height: box,
-      width: double.infinity,
-      child: Ov2Enter(
-        delay: Ov2Motion.heroDelay,
-        duration: Ov2Motion.hero,
-        translateY: 0,
-        scaleFrom: Ov2Motion.heroScale,
-        child: Center(
-          child: Image.asset(
-            asset,
-            height: art,
-            fit: BoxFit.contain,
-            alignment: Alignment.center,
-            gaplessPlayback: true,
-            errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final content = Column(
+          mainAxisSize: MainAxisSize.min,
+          children: children,
+        );
+        final extra = (constraints.maxHeight - m(330)).clamp(
+          0.0,
+          constraints.maxHeight,
+        );
+        return SingleChildScrollView(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: constraints.maxHeight),
+            child: alignHero
+                ? Padding(
+                    padding: EdgeInsets.only(top: extra * .4),
+                    child: Align(
+                      alignment: Alignment.topCenter,
+                      child: content,
+                    ),
+                  )
+                : Align(
+                    alignment: const Alignment(0, -0.2),
+                    child: content,
+                  ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class Ov2Hero extends StatelessWidget {
+  const Ov2Hero(this.asset, {super.key, this.artScale = 1});
+
+  final String asset;
+  final double artScale;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = Ov2Scale.of(context);
+    return Ov2Enter(
+      delay: Ov2Motion.heroDelay,
+      duration: Ov2Motion.hero,
+      translateY: 0,
+      scaleFrom: Ov2Motion.heroScale,
+      child: Padding(
+        padding: EdgeInsets.only(bottom: m(19)),
+        child: SizedBox.square(
+          dimension: m(130),
+          child: Center(
+            child: Image.asset(
+              asset,
+              width: m(130) * artScale,
+              height: m(130) * artScale,
+              fit: BoxFit.contain,
+              filterQuality: FilterQuality.medium,
+              gaplessPlayback: true,
+              errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+            ),
           ),
         ),
       ),
@@ -820,13 +909,29 @@ class Ov2Title extends StatelessWidget {
 
 abstract final class Ov2Assets {
   static const _dir = 'assets/images/onboarding_v2';
-  static const logo = '$_dir/banana_logo_icon.webp';
-  static const landingHeroes =
-      '$_dir/onboarding_landing_heroes.webp';
-  static const teacher = '$_dir/teacher_b_avatar.webp';
-  static const mic = '$_dir/mic_permission_hero.webp';
-  static const placement = '$_dir/placement_test_hero.webp';
-  static const result = '$_dir/placement_result_hero.webp';
-  static const bell = '$_dir/notification_bell_hero.webp';
-  static const letsGo = '$_dir/onboarding_lets_go_v2.webp';
+  static const logo = 'assets/images/streak/v4/brand-banana.webp';
+  static const landingHeroes = '$_dir/welcome_heroes.webp';
+  static const mic = '$_dir/mic_icon.webp';
+  static const placement = '$_dir/level_test_icon.webp';
+  static const bell = '$_dir/bell_icon.webp';
+  static const letsGo = '$_dir/ready_heroes.webp';
+
+  /// Badge for a placement band; null when the band is unknown.
+  static String? levelBadge(String band) => switch (band) {
+        'Seed' => '$_dir/level_seed.webp',
+        'Seed+' => '$_dir/level_seed_plus.webp',
+        'Seed++' => '$_dir/level_seed_plus_plus.webp',
+        'A1' => '$_dir/level_a1.webp',
+        'A1+' => '$_dir/level_a1_plus.webp',
+        'A2' => '$_dir/level_a2.webp',
+        'A2+' => '$_dir/level_a2_plus.webp',
+        'B1' => '$_dir/level_b1.webp',
+        _ => null,
+      };
+
+  static String source(String id) => switch (id) {
+        'friend_line' => '$_dir/source_friend.webp',
+        'app_store' => '$_dir/source_store.webp',
+        _ => '$_dir/source_$id.webp',
+      };
 }

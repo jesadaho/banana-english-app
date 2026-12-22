@@ -34,11 +34,16 @@ Future<void> _pump(
   await tester.pump(const Duration(seconds: 3));
 }
 
+/// The band is shown as its badge picture.
+Finder _badge(String band) => find.byWidgetPredicate(
+      (w) => w is Image && w.semanticLabel == band,
+    );
+
 void main() {
   testWidgets('result card shows Top X% of Banana English testers',
       (tester) async {
     await _pump(tester, 81);
-    expect(find.text('Seed+'), findsOneWidget);
+    expect(_badge('Seed+'), findsOneWidget);
     expect(find.text('Top 19%'), findsOneWidget);
     expect(find.text('ของผู้เข้าสอบ Banana English'), findsOneWidget);
   });
@@ -50,7 +55,7 @@ void main() {
 
   testWidgets('Seed result hides Top % even when a rank exists', (tester) async {
     await _pump(tester, 10, band: 'Seed');
-    expect(find.text('Seed'), findsOneWidget);
+    expect(_badge('Seed'), findsOneWidget);
     expect(find.textContaining('Top'), findsNothing);
   });
 }
