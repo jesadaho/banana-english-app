@@ -2,6 +2,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/providers/app_providers.dart';
+import '../../../domain/entities/entities.dart';
+import '../../../features/ui_v2/presentation/ui_v2_game_celebration.dart';
 import '../domain/describe_it_item.dart';
 import '../domain/describe_it_topics.dart';
 import 'describe_it_repository.dart';
@@ -40,13 +42,13 @@ class ApiDescribeItRepository implements DescribeItRepository {
   }
 
   @override
-  Future<void> completePool(
+  Future<MiniGameRewardResult?> completePool(
     String poolId, {
     int? correctCount,
     int? totalCount,
     int? hintsUsed,
   }) async {
-    await _dio.post<void>(
+    final response = await _dio.post<Map<String, dynamic>>(
       '/describe-it/pools/$poolId/complete',
       data: {
         if (correctCount != null) 'correctCount': correctCount,
@@ -54,6 +56,7 @@ class ApiDescribeItRepository implements DescribeItRepository {
         if (hintsUsed != null) 'hintsUsed': hintsUsed,
       },
     );
+    return miniGameRewardFromJson(response.data);
   }
 }
 

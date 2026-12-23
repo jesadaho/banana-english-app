@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/reveal_hold.dart';
 import '../../../core/config/content_locale.dart';
 import '../../../core/feedback/correct_success_feedback.dart';
 import '../../../core/minigame_miss_queue.dart';
@@ -58,6 +59,13 @@ class _InOnAtPlayScreenState extends ConsumerState<InOnAtPlayScreen> {
   bool _loaded = false;
   bool _finishing = false;
   Timer? _advanceTimer;
+  final _revealHold = RevealHold();
+
+  /// The current item was missed once and is being tried again.
+  bool _secondTry = false;
+
+  /// What was heard on that miss, until the mic opens again.
+  String? _missHeard;
   MicSessionFlow? _micSession;
   int _discoveredBefore = 0;
 
@@ -87,6 +95,7 @@ class _InOnAtPlayScreenState extends ConsumerState<InOnAtPlayScreen> {
 
   @override
   void dispose() {
+    _revealHold.cancel();
     _advanceTimer?.cancel();
     unawaited(_sfx.dispose());
     super.dispose();
@@ -132,6 +141,7 @@ class _InOnAtPlayScreenState extends ConsumerState<InOnAtPlayScreen> {
     logMicPressed(ref, 'in_on_at');
     setState(() {
       _status = _Status.preparing;
+      _missHeard = null;
       _transcript = null;
     });
     final flow = _mic;
@@ -304,6 +314,7 @@ class _InOnAtPlayScreenState extends ConsumerState<InOnAtPlayScreen> {
   void _onCorrect(String transcript) {
     _record(success: true);
     setState(() {
+      _missHeard = null;
       _transcript = transcript;
       _heardPrep = _current.answer;
       _status = _Status.success;
@@ -316,6 +327,22 @@ class _InOnAtPlayScreenState extends ConsumerState<InOnAtPlayScreen> {
   void _onWrong(String transcript, String? heardPrep) {
     playWrongWarningHaptic();
     _record(success: false, heardPrep: heardPrep);
+    // First miss: try again with no answer shown and no heart lost. The round
+    // still counts as missed, so Perfect means right the first time.
+    if (!_secondTry) {
+      setState(() {
+        _secondTry = true;
+        _missHeard = transcript;
+        _tapBuilt = '';
+        _transcript = secondTryMessage(
+          english: ContentLocaleResolver.isEnglish(
+            ref.read(contentLocaleProvider),
+          ),
+        );
+        _status = _Status.retry;
+      });
+      return;
+    }
     final nextLives = (_lives - 1).clamp(0, InOnAtContent.maxLives);
     if (nextLives > 0) {
       appendMissedItemForRetry(
@@ -327,18 +354,24 @@ class _InOnAtPlayScreenState extends ConsumerState<InOnAtPlayScreen> {
     }
     setState(() {
       _lives = nextLives;
+      _missHeard = null;
       _transcript = transcript;
       _heardPrep = heardPrep;
       _status = _Status.reveal;
     });
-    unawaited(_speakAnswer());
-    _schedule(_wrongDelay, () {
-      if (nextLives <= 0) {
-        unawaited(_finish(markComplete: true));
-      } else {
-        _advance();
-      }
-    });
+    _advanceTimer?.cancel();
+    _revealHold.start(
+      speech: _speakAnswer(),
+      minimum: _wrongDelay,
+      then: () {
+        if (!mounted) return;
+        if (nextLives <= 0) {
+          unawaited(_finish(markComplete: true));
+        } else {
+          _advance();
+        }
+      },
+    );
   }
 
   void _schedule(Duration delay, VoidCallback action) {
@@ -355,6 +388,8 @@ class _InOnAtPlayScreenState extends ConsumerState<InOnAtPlayScreen> {
     }
     setState(() {
       _index += 1;
+      _secondTry = false;
+      _missHeard = null;
       _tapBuilt = '';
       _transcript = null;
       _heardPrep = null;
@@ -365,6 +400,7 @@ class _InOnAtPlayScreenState extends ConsumerState<InOnAtPlayScreen> {
   Future<void> _finish({required bool markComplete}) async {
     if (_finishing) return;
     _finishing = true;
+    _revealHold.cancel();
     _advanceTimer?.cancel();
     await ref.read(ttsServiceProvider).stop();
 
@@ -438,7 +474,10 @@ class _InOnAtPlayScreenState extends ConsumerState<InOnAtPlayScreen> {
     final step = (_index + 1).clamp(1, InOnAtContent.dealCount);
     final topic = InOnAtContent.topicById(widget.topicId);
 
-    return Scaffold(
+    return RevealTapArea(
+      hold: _revealHold,
+      active: _status == _Status.reveal,
+      child: Scaffold(
       backgroundColor: AppColors.creamBackground,
       body: SafeArea(
         child: Column(
@@ -475,6 +514,10 @@ class _InOnAtPlayScreenState extends ConsumerState<InOnAtPlayScreen> {
                       onSpeak: () =>
                           unawaited(answered ? _speakAnswer() : _speakWord()),
                     ),
+                    if ((_missHeard ?? '').trim().isNotEmpty) ...[
+                      const SizedBox(height: AppSpacing.md),
+                      _HeardPill(text: _missHeard!.trim(), success: false),
+                    ],
                     if (answered && (_transcript ?? '').trim().isNotEmpty) ...[
                       const SizedBox(height: AppSpacing.md),
                       _HeardPill(
@@ -509,7 +552,7 @@ class _InOnAtPlayScreenState extends ConsumerState<InOnAtPlayScreen> {
                 children: [
                   if (_tapMode) ...[
                     TapAnswerBoard(
-                      key: ValueKey('in-on-at-tap-$_index-${item.id}'),
+                      key: ValueKey('in-on-at-tap-$_index-${item.id}-$_secondTry'),
                       chips: _chipsFor(item),
                       enabled: !_busy,
                       onChanged: (text) => setState(() {
@@ -568,6 +611,7 @@ class _InOnAtPlayScreenState extends ConsumerState<InOnAtPlayScreen> {
                     switch (_status) {
                       _Status.evaluating => en ? 'Checking...' : 'กำลังตรวจ...',
                       _Status.listening => en ? 'Listening...' : 'กำลังฟัง...',
+                      _Status.reveal => tapToContinueLabel(english: en),
                       _ => ContentLocaleResolver.sayItTapToSpeak(locale),
                     },
                     style: AppTheme.thai(
@@ -582,6 +626,7 @@ class _InOnAtPlayScreenState extends ConsumerState<InOnAtPlayScreen> {
           ],
         ),
       ),
+    ),
     );
   }
 }
@@ -837,8 +882,9 @@ class _PromptCard extends StatelessWidget {
                         softError!,
                         textAlign: TextAlign.center,
                         style: AppTheme.thai(
-                          fontSize: 13,
-                          color: AppColors.mutedGray,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.charcoal,
                         ),
                       ),
                     ],

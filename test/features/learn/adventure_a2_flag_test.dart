@@ -115,7 +115,7 @@ void main() {
     );
     expect(
       conversationCutsceneAfterIntro(
-        simulationId: 'foundation_first_conversation',
+        simulationId: 'conversation_without_a_clip',
         cutsceneUrl: null,
         isDailyMission: false,
       ),

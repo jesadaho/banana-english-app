@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/reveal_hold.dart';
 import '../../../core/config/content_locale.dart';
 import '../../../core/feedback/correct_success_feedback.dart';
 import '../../../core/providers/app_providers.dart';
@@ -25,8 +26,15 @@ import '../../../domain/entities/entities.dart'
 import '../../emoji_speak/domain/emoji_speak_match.dart';
 import '../../home/presentation/widgets/out_of_bananas_sheet.dart';
 import '../../learn/data/foundation_path_providers.dart';
+import '../../learn/domain/foundation_path.dart';
 import '../../learn/learn_navigation.dart';
 import '../../minigames/presentation/minigame_result_view.dart';
+import '../../ui_v2/domain/ui_v2_game_result_copy.dart';
+import '../../ui_v2/domain/ui_version.dart';
+import '../../ui_v2/presentation/ui_v2_game_celebration.dart';
+import '../../ui_v2/presentation/ui_v2_game_flow.dart';
+import '../../ui_v2/presentation/ui_v2_game_result.dart';
+import '../../ui_v2/presentation/ui_v2_game_share.dart';
 import '../domain/listen_up_progress.dart';
 import 'listen_up_stage.dart';
 
@@ -100,6 +108,7 @@ class _ListenAnswerScreenState extends ConsumerState<ListenAnswerScreen> {
   final List<bool> _outcomes = [];
   MiniGameRewardResult? _rewards;
   Timer? _advanceTimer;
+  final _revealHold = RevealHold();
   bool _loading = true;
   String? _error;
   String _titleEn = '';
@@ -122,6 +131,31 @@ class _ListenAnswerScreenState extends ConsumerState<ListenAnswerScreen> {
   bool _done = false;
   String? _transcript;
   _Status _status = _Status.idle;
+  final Stopwatch _playClock = Stopwatch();
+  UiV2GameResultCopy? _v2Copy;
+  bool _leaving = false;
+  bool _rewardsSettled = false;
+
+  bool _useV2({bool watch = false}) => uiV2GameIntroApplies(
+        version: watch
+            ? ref.watch(uiVersionProvider)
+            : ref.read(uiVersionProvider),
+        itemId: widget.poolId,
+        kind: _isStory
+            ? FoundationNodeType.storyBites
+            : FoundationNodeType.listenUp,
+        path: uiV2OwningPath(
+          widget.poolId,
+          foundation: (watch
+                  ? ref.watch(foundationV2PathProvider)
+                  : ref.read(foundationV2PathProvider))
+              .valueOrNull,
+          adventure: (watch
+                  ? ref.watch(adventureA2PathProvider)
+                  : ref.read(adventureA2PathProvider))
+              .valueOrNull,
+        ),
+      );
 
   MicSessionFlow? _micSession;
   MicSessionFlow get _micFlow => _micSession ??= miniGameMicFlow(ref);
@@ -136,6 +170,7 @@ class _ListenAnswerScreenState extends ConsumerState<ListenAnswerScreen> {
   void initState() {
     super.initState();
     _container = ProviderScope.containerOf(context, listen: false);
+    _playClock.start();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_load());
       warmUpMiniGameMic(ref);
@@ -145,6 +180,7 @@ class _ListenAnswerScreenState extends ConsumerState<ListenAnswerScreen> {
   @override
   void dispose() {
     _advanceTimer?.cancel();
+    _revealHold.cancel();
     unawaited(_sfxPlayer.dispose());
     unawaited(_bgmPlayer.dispose());
     unawaited(_container.read(audioPlaybackServiceProvider).stop());
@@ -412,19 +448,28 @@ class _ListenAnswerScreenState extends ConsumerState<ListenAnswerScreen> {
       playWrongWarningHaptic();
     }
     if (_status == _Status.wrong) return;
-    unawaited(ref.read(ttsServiceProvider).speak(_current.answerEn));
+    final speech = ref.read(ttsServiceProvider).speak(_current.answerEn);
     final after = _status;
+    void done() {
+      if (mounted && _status == after) unawaited(_next());
+    }
+
     _advanceTimer?.cancel();
-    _advanceTimer = Timer(
-      passed ? _correctFeedbackDelay : _revealFeedbackDelay,
-      () {
-        if (mounted && _status == after) unawaited(_next());
-      },
-    );
+    if (!passed) {
+      _revealHold.start(
+        speech: speech,
+        then: done,
+        minimum: _revealFeedbackDelay,
+      );
+      return;
+    }
+    unawaited(speech);
+    _advanceTimer = Timer(_correctFeedbackDelay, done);
   }
 
   Future<void> _next() async {
     _advanceTimer?.cancel();
+    _revealHold.cancel();
     if (_index + 1 >= _questions.length) {
       await _finish();
       return;
@@ -450,11 +495,13 @@ class _ListenAnswerScreenState extends ConsumerState<ListenAnswerScreen> {
             hintsUsed: _hintsUsed,
           );
       if (mounted) setState(() => _rewards = rewards);
+      await rememberUiV2GameBadges(ref);
       await refreshLearnPaths(ref);
       ref.invalidate(userProfileProvider);
     } catch (e) {
       debugPrint('Listen & answer complete failed: $e');
     }
+    if (mounted) setState(() => _rewardsSettled = true);
     if (!_isStory && _questions.isNotEmpty && _correct == _questions.length) {
       await ref
           .read(listenUpPerfectProvider.notifier)
@@ -465,7 +512,95 @@ class _ListenAnswerScreenState extends ConsumerState<ListenAnswerScreen> {
       _finishing = false;
       _done = true;
     });
-    unawaited(_playResultBgm());
+    if (!_useV2()) unawaited(_playResultBgm());
+  }
+
+  Future<void> _playV2DingOnce() async {
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    if (!mounted) return;
+    try {
+      await _bgmPlayer.setReleaseMode(ReleaseMode.release);
+      await _bgmPlayer.play(AssetSource('audio/lesson_result_ding.wav'));
+    } catch (e) {
+      debugPrint('Listen result ding failed: $e');
+    }
+  }
+
+  Future<void> _continueV2() async {
+    if (_leaving) return;
+    setState(() => _leaving = true);
+    if (!mounted) return;
+    continueAfterUiV2Game(
+      context,
+      ref,
+      contentId: widget.poolId,
+      streak: _rewards?.streak,
+      nextRoute: learnPathRouteAfter(widget.poolId) ?? '/train',
+    );
+  }
+
+  Widget _buildV2(ContentLocale locale) {
+    final en = ContentLocaleResolver.isEnglish(locale);
+    final total = _questions.length;
+    final unit = en ? 'questions' : 'ข้อ';
+    final copy = _v2Copy ??= takeUiV2GameResultCopy(
+      prefs: ref.read(sharedPreferencesProvider),
+      tier: uiV2GameTierFor(correct: _correct, total: total),
+      locale: locale,
+      unit: unit,
+    );
+    final gameName = _isStory ? 'Story Talk' : 'Listen Up';
+    return UiV2GameCelebrationGate(
+      celebrate: true,
+      locale: locale,
+      correct: _correct,
+      total: total,
+      rewards: uiV2GameCelebrationRewards(_rewards),
+      rewardsSettled: _rewardsSettled,
+      onResultShown: () => unawaited(_playV2DingOnce()),
+      result: Scaffold(
+      backgroundColor: const Color(0xFFFFFCF8),
+      body: UiV2GameResultBody(
+        locale: locale,
+        gameName: gameName,
+        unit: unit,
+        correct: _correct,
+        total: total,
+        elapsedSec: _playClock.elapsed.inSeconds,
+        copy: copy,
+        misses: [
+          for (var i = 0; i < _questions.length; i++)
+            if (!(i < _outcomes.length && _outcomes[i]))
+              UiV2GameMiss(
+                text: _questions[i].answerEn,
+                translation: _questions[i].promptTh ?? _questions[i].prompt,
+              ),
+        ],
+        leaving: _leaving,
+        onContinue: _continueV2,
+        onReplay: () => context.go(
+          _isStory
+              ? '/learn/story-bites/${widget.poolId}'
+              : '/learn/listen-up/${widget.poolId}/intro',
+        ),
+        onSpeak: (text) => unawaited(ref.read(ttsServiceProvider).speak(text)),
+        onShare: (origin) => unawaited(
+          shareUiV2GameResult(
+            context: context,
+            locale: locale,
+            sharePositionOrigin: origin,
+            data: UiV2GameShareData(
+              copy: copy,
+              gameName: gameName,
+              correct: _correct,
+              total: total,
+              english: en,
+            ),
+          ),
+        ),
+      ),
+    ),
+    );
   }
 
   Future<void> _playResultBgm() async {
@@ -490,6 +625,9 @@ class _ListenAnswerScreenState extends ConsumerState<ListenAnswerScreen> {
   }
 
   Widget _buildResult(bool en) {
+    if (_useV2(watch: true)) {
+      return _buildV2(ref.watch(contentLocaleProvider));
+    }
     final textStyle = en ? AppTheme.latin : AppTheme.thai;
     final total = _questions.length;
     final perfect = !_isStory &&
@@ -535,7 +673,7 @@ class _ListenAnswerScreenState extends ConsumerState<ListenAnswerScreen> {
     final en =
         ContentLocaleResolver.isEnglish(ref.watch(contentLocaleProvider));
     final title = en || _titleTh.isEmpty ? _titleEn : _titleTh;
-    final fallbackTitle = _isStory ? 'Story Bites' : 'Listen Up';
+    final fallbackTitle = _isStory ? 'Story Talk' : 'Listen Up';
     final page = _done
         ? KeyedSubtree(
             key: const ValueKey('listen-result'),

@@ -155,7 +155,7 @@ class MinigamePlayIntroSpec {
       gameName: 'Listen Up · Easy',
       gameIconAsset: listenUpIconAsset,
       gameEmoji: '🎧',
-      bannerAsset: listenUpBannerAsset,
+      bannerAsset: listenUpIntroArtAsset,
       titleEn: titleEn,
       titleTh: titleTh,
       questionCount: 6,
@@ -166,6 +166,7 @@ class MinigamePlayIntroSpec {
 
   static const listenUpBannerAsset =
       'assets/images/listen_up/header_banner.jpg';
+  static const listenUpIntroArtAsset = 'assets/images/listen_up/intro_art.jpg';
   static const listenUpIconAsset = 'assets/images/listen_up/game_icon.webp';
 
   static MinigamePlayIntroSpec _listenUp(String poolId) {
@@ -191,7 +192,7 @@ class MinigamePlayIntroSpec {
       gameName: 'Listen Up',
       gameIconAsset: listenUpIconAsset,
       gameEmoji: '👂',
-      bannerAsset: listenUpBannerAsset,
+      bannerAsset: listenUpIntroArtAsset,
       titleEn: titleEn,
       titleTh: titleTh,
       questionCount: 5,
@@ -267,7 +268,7 @@ class MinigamePlayIntroSpec {
       gameName: 'Emoji Speak',
       gameIconAsset: 'assets/images/emoji_speak/game_icon.webp',
       gameEmoji: '😊',
-      bannerAsset: 'assets/images/emoji_speak/header_banner.jpg',
+      bannerAsset: 'assets/images/emoji_speak/intro_art.jpg',
       titleEn: titleEn,
       titleTh: titleTh,
       questionCount: EmojiSpeakPools.dealCountFor(poolId),
@@ -351,7 +352,9 @@ class MinigamePlayIntroSpec {
       gameName: 'See & Say',
       gameIconAsset: DescribeItPools.iconAsset,
       gameEmoji: DescribeItPools.emoji,
-      bannerAsset: DescribeItPools.headerBannerAsset,
+      bannerAsset: fromFoundation
+          ? DescribeItPools.introArtAsset
+          : DescribeItPools.headerBannerAsset,
       titleEn: titleEn,
       titleTh: titleTh,
       questionCount: DescribeItPools.dealCountFor(poolId),

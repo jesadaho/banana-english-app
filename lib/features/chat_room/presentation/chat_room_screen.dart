@@ -31,6 +31,14 @@ import '../../learn/domain/lesson_teaching_language.dart';
 
 import '../../learn/data/foundation_path_providers.dart';
 import '../../learn/learn_navigation.dart';
+import '../../conversation_films/conversation_film.dart';
+import '../../conversation_films/conversation_film_room.dart';
+import '../../conversation_films/conversation_film_screen.dart';
+import '../../conversation_films/film_chat.dart';
+import '../../conversation_films/film_chat_hint.dart';
+import '../../conversation_films/film_chat_room.dart';
+import '../../conversation_films/film_stage.dart';
+import '../domain/conversation_hints.dart';
 import '../../ui_v2/domain/ui_v2_lesson_stats.dart';
 import '../../ui_v2/domain/ui_version.dart';
 import '../../ui_v2/presentation/ui_v2_teacher_room.dart';
@@ -89,6 +97,12 @@ class ChatRoomScreen extends ConsumerStatefulWidget {
 class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
   bool _navigatedToReport = false;
 
+  /// Max (1.5), Teacher Minnie (8.8) and Teacher John (16.13) are drawn live,
+  /// carried over from the scene before the chat.
+  late final _film =
+      ConversationFilm.forSimulation(simulationIdFromChatKey(widget.topicId)) ??
+          ConversationFilm.forScenario(scenarioIdFromChatKey(widget.topicId));
+
   /// Debug preview of onboarding (basics → hello chat): the server renames
   /// the user from the spoken name when the intro ends; put this one back.
   String? _previewOriginalName;
@@ -118,6 +132,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
   void initState() {
     super.initState();
     _bgm; // ignore: unnecessary_statements
+    if (_film != null) ConversationFilm.retain();
     if (isLessonChatKey(widget.topicId)) {
       _lessonSpeechScoped = true;
       _lessonSpeechScope.state = _lessonSpeechScope.state + 1;
@@ -149,6 +164,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
 
   @override
   void dispose() {
+    if (_film != null) ConversationFilm.release();
     if (_usesChatBgm) {
       unawaited(_stopChatBgm());
     }
@@ -214,13 +230,20 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
     final isScenario = isScenarioChatKey(widget.topicId);
     final isLesson = isLessonChatKey(widget.topicId);
     final lessonIdForUi = lessonIdFromChatKey(widget.topicId);
-    final uiV2Lesson = isLesson &&
-        lessonIdForUi != null &&
-        uiV2LessonApplies(
-          version: ref.watch(uiVersionProvider),
-          lessonId: lessonIdForUi,
-          path: ref.watch(foundationV2PathProvider).valueOrNull,
-        );
+    // The onboarding hello with Teacher B uses the same v2 room as lessons.
+    final uiV2Lesson = isIntro
+        ? ref.watch(uiVersionProvider) == UiVersion.v2
+        : isLesson &&
+            lessonIdForUi != null &&
+            uiV2LessonApplies(
+              version: ref.watch(uiVersionProvider),
+              lessonId: lessonIdForUi,
+              path: uiV2OwningPath(
+                lessonIdForUi,
+                foundation: ref.watch(foundationV2PathProvider).valueOrNull,
+                adventure: ref.watch(adventureA2PathProvider).valueOrNull,
+              ),
+            );
     final isPlacement = isScenario &&
         scenarioIdFromChatKey(widget.topicId) ==
             OnboardingV2Routes.placementScenarioId;
@@ -438,9 +461,8 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
               captureUiV2LessonStats(
             lessonId: lessonId,
             history: next.conversationHistory,
-            elapsedSec: lessonElapsed > 0
-                ? lessonElapsed
-                : notifier.lessonElapsedSec,
+            elapsedSec:
+                lessonElapsed > 0 ? lessonElapsed : notifier.lessonElapsedSec,
             spokenFallback: notifier.lessonSpokenTurnCount,
             assessmentTiers: notifier.lessonAssessmentTiers,
           );
@@ -495,6 +517,10 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
       unawaited(_endAndPrefetchReport(notifier, sessionId));
     });
 
+    final film = _film;
+    if (chatState.isLoading && film != null) {
+      return ConversationFilmLoading(film: film);
+    }
     if (chatState.isLoading) {
       return Scaffold(
         body: SafeArea(
@@ -587,6 +613,10 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
       onPopInvokedWithResult: (didPop, _) {
         if (didPop || chatState.isEndingSession || chatState.isFetchingReport)
           return;
+        if (_film != null && chatState.sessionId != null) {
+          unawaited(_confirmFilmLeave(notifier));
+          return;
+        }
         _leaveChatRoom(isIntro);
       },
       child: Scaffold(
@@ -594,6 +624,16 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
             uiV2Lesson ? const Color(0xFFFFFBF3) : AppColors.chatPageBackground,
         body: Stack(
           children: [
+            if (film != null)
+              Positioned.fill(
+                child: FilmPhoneFrame(
+                  builder: (context) => Stack(
+                    fit: StackFit.expand,
+                    children: _filmRoom(context, film, chatState, notifier),
+                  ),
+                ),
+              )
+            else
             SafeArea(
               child: Column(
                 children: [
@@ -614,7 +654,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
                             );
                           }
                         : null,
-                    missionTitle: uiV2Lesson
+                    missionTitle: uiV2Lesson && !isIntro
                         ? _uiV2LessonTitle(lessonIdForUi)
                         : _missionTitle(
                             isIntro: isIntro,
@@ -638,7 +678,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
                         ? '${chatState.completedCheckpointCount}/${chatState.checkpointStates.length}'
                         : null,
                     isEndingSession: chatState.isEndingSession,
-                    endSessionLabel: isLesson
+                    endSessionLabel: isLesson || uiV2Lesson
                         ? (uiV2Lesson
                             ? ContentLocaleResolver.uiV2Leave(
                                 ref.read(contentLocaleProvider),
@@ -885,42 +925,6 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
                                     ? teacherHeroBackgroundAsset
                                     : null,
                                 animatedTeacher: uiV2Lesson
-                                    ? Consumer(
-                                        builder: (context, ref, _) {
-                                          final sync = ref.watch(
-                                            mouthSyncControllerProvider(
-                                              widget.topicId,
-                                            ),
-                                          );
-                                          ChatTurn? teacherTurn;
-                                          for (final turn in chatState
-                                              .conversationHistory.reversed) {
-                                            if (turn.speaker ==
-                                                ChatSpeaker.ai) {
-                                              teacherTurn = turn;
-                                              break;
-                                            }
-                                          }
-                                          return UiV2TeacherRoom(
-                                            characterState:
-                                                chatState.characterState,
-                                            mouth: sync.snapshot.mouth,
-                                            teacherTextEn:
-                                                teacherTurn?.textEn ?? '',
-                                            teacherTextTh: teacherTurn?.textTh,
-                                            expectsUserSpeech:
-                                                chatState.expectsUserSpeech,
-                                            assessmentTiers: ref
-                                                .read(
-                                                  chatRoomProvider(
-                                                    widget.topicId,
-                                                  ).notifier,
-                                                )
-                                                .lessonAssessmentTiers,
-                                          );
-                                        },
-                                      )
-                                    : showTeacherAvatar
                                         ? Consumer(
                                             builder: (context, ref, _) {
                                               final sync = ref.watch(
@@ -928,13 +932,54 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
                                                   widget.topicId,
                                                 ),
                                               );
-                                              return TeacherBananaAvatar(
-                                                controller: sync,
-                                                teacher: talkingTeacher,
+                                              ChatTurn? teacherTurn;
+                                              for (final turn in chatState
+                                                  .conversationHistory
+                                                  .reversed) {
+                                                if (turn.speaker ==
+                                                    ChatSpeaker.ai) {
+                                                  teacherTurn = turn;
+                                                  break;
+                                                }
+                                              }
+                                              return UiV2TeacherRoom(
+                                                characterState:
+                                                    chatState.characterState,
+                                                mouth: sync.snapshot.mouth,
+                                                teacherTextEn:
+                                                    teacherTurn?.textEn ?? '',
+                                                teacherTextTh:
+                                                    teacherTurn?.textTh,
+                                                expectsUserSpeech:
+                                                    chatState.expectsUserSpeech,
+                                                assessmentTiers: isIntro
+                                                    ? _introAnswerTiers(
+                                                        chatState)
+                                                    : ref
+                                                        .read(
+                                                          chatRoomProvider(
+                                                            widget.topicId,
+                                                          ).notifier,
+                                                        )
+                                                        .lessonAssessmentTiers,
                                               );
                                             },
                                           )
-                                        : null,
+                                        : showTeacherAvatar
+                                            ? Consumer(
+                                                builder: (context, ref, _) {
+                                                  final sync = ref.watch(
+                                                    mouthSyncControllerProvider(
+                                                      widget.topicId,
+                                                    ),
+                                                  );
+                                                  return TeacherBananaAvatar(
+                                                    controller: sync,
+                                                    teacher: talkingTeacher,
+                                                  );
+                                                },
+                                              )
+                                            : null,
                                 mouthSyncDebug: showTeacherAvatar &&
                                         showDebugLogs
                                     ? Consumer(
@@ -1159,6 +1204,180 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
     );
   }
 
+  /// The film's character on the whole screen, with its own chat over it. A
+  /// question's picture card moves the character aside.
+  List<Widget> _filmRoom(
+    BuildContext context,
+    ConversationFilm film,
+    ChatRoomState chatState,
+    ChatRoomNotifier notifier,
+  ) {
+    final media = MediaQuery.of(context);
+    return [
+      FilmChatPicture(
+        child: ChatSceneSection(
+          fullBleed: true,
+          v2: true,
+          visual: chatState.turnVisual,
+          onReturnToTeacher: notifier.returnToTeacherVisual,
+          isSpeaking:
+              chatState.characterState == ChatCharacterState.speaking,
+          isPreparingTts:
+              chatState.characterState == ChatCharacterState.preparingSpeech,
+          animatedTeacher: Consumer(
+            builder: (context, ref, _) => ConversationFilmRoom(
+              film: film,
+              screen: media.size,
+              characterState: chatState.characterState,
+              mouth: ref
+                  .watch(mouthSyncControllerProvider(widget.topicId))
+                  .snapshot
+                  .mouth,
+              replyText: chatState.currentTurn?.textEn ?? '',
+              finished: chatState.simulationSessionComplete,
+            ),
+          ),
+        ),
+      ),
+      Positioned.fill(
+        child: FilmChatRoom(
+          chat: chatState,
+          goals: _filmGoals(chatState),
+          cueTh: _filmCueTh(chatState, notifier),
+          closingLabel: isSimulationChatKey(widget.topicId)
+              ? 'ไปดูผลภารกิจ'
+              : 'ดูผลสรุป',
+          onLeave: () => unawaited(_confirmFilmLeave(notifier)),
+          onReplay: notifier.replayCurrentTurn,
+          hint: _filmHintAt == chatState.conversationHistory.length
+              ? _filmHint
+              : null,
+          onHints: () => unawaited(_nextFilmHint(notifier)),
+          onSubtitles: notifier.toggleTranslation,
+          onMicStart: notifier.startListening,
+          onMicEnd: notifier.stopListening,
+          onContinue: notifier.continueWithoutSpeaking,
+          onClose: notifier.endLessonNow,
+          onSelectChoice: notifier.selectEmojiChoice,
+          onGoals: chatState.simulationConfig == null ||
+                  chatState.isEndingSession
+              ? null
+              : () => _showMissionSheet(context, chatState),
+        ),
+      ),
+    ];
+  }
+
+  FilmChatHint? _filmHint;
+
+  /// How long the talk was when the hint was asked for: the next line ends it.
+  int _filmHintAt = -1;
+  bool _filmHintLoading = false;
+
+  /// First the words out of order, then the sentence.
+  Future<void> _nextFilmHint(ChatRoomNotifier notifier) async {
+    if (_filmHintLoading) return;
+    final chat = ref.read(chatRoomProvider(widget.topicId));
+    final at = chat.conversationHistory.length;
+    if (_filmHintAt == at && _filmHint != null) {
+      setState(() => _filmHint = _filmHint!.whole);
+      return;
+    }
+    ref.read(analyticsServiceProvider).log(AnalyticsEvents.hintClicked);
+    _filmHintLoading = true;
+    final sentence = await _filmAnswer(chat, notifier);
+    _filmHintLoading = false;
+    if (!mounted ||
+        ref.read(chatRoomProvider(widget.topicId)).conversationHistory.length !=
+            at) {
+      return;
+    }
+    if (sentence == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('โหลดคำใบ้ไม่ได้ ลองอีกครั้งนะ')),
+      );
+      return;
+    }
+    setState(() {
+      _filmHint = FilmChatHint.first(sentence);
+      _filmHintAt = at;
+    });
+  }
+
+  /// A sentence that answers the question now asked.
+  Future<String?> _filmAnswer(
+    ChatRoomState chat,
+    ChatRoomNotifier notifier,
+  ) async {
+    final sim = chat.simulationConfig;
+    if (sim != null) {
+      final lines = conversationExpectedHints(sim, chat.checkpointStates);
+      return lines.isEmpty ? null : lines.last.sentenceEn;
+    }
+    final scenario = chat.scenarioConfig;
+    if (scenario == null) return null;
+    if (scenario.hasIntroBeat && chat.simulationCurrentTurn == 0) {
+      return 'Yes, I am ready.';
+    }
+    // Only the server knows which question is open: a missed one is not asked
+    // again. Its hint ids start with the goal's id.
+    final hints = (await notifier.loadHints()).hints;
+    for (final hint in hints) {
+      final goal = scenario.successCriteria
+          .indexWhere((id) => hint.id.startsWith('${id}_'));
+      if (goal < 0 || goal >= scenario.goalHints.length) continue;
+      final model = scenario.goalHints[goal].modelEn.trim();
+      if (model.isNotEmpty) return model;
+    }
+    return null;
+  }
+
+  List<bool> _filmGoals(ChatRoomState chatState) {
+    final scenario = chatState.scenarioConfig;
+    final keys = scenario?.successCriteria ??
+        chatState.simulationConfig?.successCriteria ??
+        const <String>[];
+    return [
+      if (scenario?.hasIntroBeat ?? false) chatState.simulationCurrentTurn > 0,
+      for (final key in keys) chatState.checkpointStates[key] == true,
+    ];
+  }
+
+  /// Thai cue for what to say. The interviews are tests, where naming the
+  /// answer would give it away: there only the first question gets one.
+  String? _filmCueTh(ChatRoomState chatState, ChatRoomNotifier notifier) {
+    final scenario = chatState.scenarioConfig;
+    if (scenario != null) {
+      if (chatState.simulationCurrentTurn > 0) return null;
+      return scenario.hasIntroBeat
+          ? 'ตอบว่าพร้อมแล้ว'
+          : scenario.goalsTh.firstOrNull;
+    }
+    final sim = chatState.simulationConfig;
+    if (sim == null) return null;
+    final authored = notifier.nextGoalCueTh;
+    if (authored != null) return authored;
+    final next = sim.successCriteria
+        .indexWhere((key) => chatState.checkpointStates[key] != true);
+    return next < 0 || next >= sim.goalsTh.length ? null : sim.goalsTh[next];
+  }
+
+  Future<void> _confirmFilmLeave(ChatRoomNotifier notifier) async {
+    // The talk is over already: on to its summary.
+    bool over() {
+      final chat = ref.read(chatRoomProvider(widget.topicId));
+      return chat.isClosingTurn || chat.simulationSessionComplete;
+    }
+
+    if (over()) {
+      notifier.endLessonNow();
+      return;
+    }
+    if (!await confirmFilmChatLeave(context) || !mounted || over()) return;
+    // No summary and nothing sent: the node stays open on the path.
+    _leaveChatRoom(false);
+  }
+
   Future<void> _endAndPrefetchIntroReport(
     ChatRoomNotifier notifier,
     String sessionId,
@@ -1286,6 +1505,11 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
     String sessionId,
   ) async {
     notifier.setFetchingReport(true);
+    // The closing scene plays while the report is being made.
+    final film = _film;
+    final ending = film != null && film.ending
+        ? showConversationFilmEnding(context, film)
+        : null;
     try {
       await notifier.endSession();
 
@@ -1297,6 +1521,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
       } catch (_) {
         // Result screen will retry if prefetch fails.
       }
+      await ending;
 
       if (!context.mounted) return;
       goFeedbackPromptOrResult(
@@ -1388,6 +1613,13 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
     return (compressed <= 0 ? 1 : compressed).clamp(1, progressMax);
   }
 
+  /// The hello is never scored: every spoken answer gets a happy Teacher B.
+  List<String> _introAnswerTiers(ChatRoomState chatState) => [
+        for (final turn in chatState.conversationHistory)
+          if (turn.speaker == ChatSpeaker.user && turn.textEn.trim().isNotEmpty)
+            'correct',
+      ];
+
   String _uiV2LessonTitle(String? lessonId) {
     final locale = ref.read(contentLocaleProvider);
     if (lessonId == null) return '👋';
@@ -1476,6 +1708,9 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
       }
       return AppConstants.scenarioRooftopBgAsset;
     }
+    if (isIntro && ref.read(uiVersionProvider) == UiVersion.v2) {
+      return 'assets/images/ui_v2/classroom-idle.png';
+    }
     if (isFreeTalk || isIntro) return AppConstants.freeTalkHeroBgAsset;
     if (isLesson) {
       final lessonId = lessonIdFromChatKey(widget.topicId);
@@ -1483,7 +1718,11 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
           uiV2LessonApplies(
             version: ref.read(uiVersionProvider),
             lessonId: lessonId,
-            path: ref.read(foundationV2PathProvider).valueOrNull,
+            path: uiV2OwningPath(
+              lessonId,
+              foundation: ref.read(foundationV2PathProvider).valueOrNull,
+              adventure: ref.read(adventureA2PathProvider).valueOrNull,
+            ),
           )) {
         return 'assets/images/ui_v2/classroom-idle.png';
       }
@@ -1502,7 +1741,11 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
     required bool isLesson,
     required ChatRoomState chatState,
   }) {
-    if (isIntro) return AppConstants.onboardingBannerAsset;
+    if (isIntro) {
+      return ref.read(uiVersionProvider) == UiVersion.v2
+          ? 'assets/images/ui_v2/classroom-idle.png'
+          : AppConstants.onboardingBannerAsset;
+    }
     if (widget.topicId == AppConstants.freeTalkTopicId) {
       return AppConstants.freeTalkCoverAsset;
     }
@@ -1512,7 +1755,11 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
           uiV2LessonApplies(
             version: ref.read(uiVersionProvider),
             lessonId: lessonId,
-            path: ref.read(foundationV2PathProvider).valueOrNull,
+            path: uiV2OwningPath(
+              lessonId,
+              foundation: ref.read(foundationV2PathProvider).valueOrNull,
+              adventure: ref.read(adventureA2PathProvider).valueOrNull,
+            ),
           )) {
         return 'assets/images/ui_v2/classroom-idle.png';
       }
@@ -1585,9 +1832,19 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
       }
       // Block BGM restart from late TTS onComplete, then stop and abandon.
       notifier.suppressChatBgm();
-      if (_usesChatBgm) await _stopChatBgm();
-      await notifier.abandonSession();
-      if (_usesChatBgm) await _stopChatBgm();
+      Future<void> quiet() async {
+        if (_usesChatBgm) await _stopChatBgm();
+        await notifier.abandonSession();
+        if (_usesChatBgm) await _stopChatBgm();
+      }
+
+      // Sound that never answers must not keep the learner in the room.
+      if (_film != null) {
+        await quiet().timeout(const Duration(seconds: 1), onTimeout: () {});
+        if (!mounted) return;
+      } else {
+        await quiet();
+      }
       ref.invalidate(chatRoomProvider(widget.topicId));
       if (!context.mounted) return;
       if (isIntro) {
@@ -1612,6 +1869,10 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
         return;
       }
       if (isSimulation) {
+        if (_film != null) {
+          goLearnBasics(context);
+          return;
+        }
         context.go('/missions');
         return;
       }

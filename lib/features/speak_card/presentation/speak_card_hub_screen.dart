@@ -103,7 +103,8 @@ class SpeakCardHubScreen extends ConsumerWidget {
                           if (p.groupTh == group) p,
                       ],
                       completedFor: (id) => progress[id]?.length ?? 0,
-                      onTap: (p) => showWordCardsConfirmSheet(context, ref, pack: p),
+                      onTap: (p) =>
+                          showWordCardsConfirmSheet(context, ref, pack: p),
                     ),
                   ],
                 ],

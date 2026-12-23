@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/config/api_config.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/services/feature_flags_remote_config.dart';
+import '../../story_talk/domain/story_talk.dart' show storyTalkIds;
 import '../domain/foundation_path.dart';
 import '../domain/foundation_path_version.dart';
 
@@ -54,9 +55,10 @@ class LearnPathSource {
         // Add `word_cards` to show the chapter Word Cards review nodes
         // (API ready). Off for now: Word Cards ships in Games first.
         // `listen_drill`: Listen Up (easy) before each A1 conversation.
+        // `story_bites` (Story Talk): short animated scene with spoken answers (after 4.5).
         // `object_pronouns`: optional me / him / her / them sets (Ch 7, 10, 11).
         capabilities: version == FoundationPathVersion.v7
-            ? 'say_it_guided,describe_it,interactive_scenario,listen_drill,in_on_at,object_pronouns'
+            ? 'say_it_guided,describe_it,interactive_scenario,listen_drill,in_on_at,object_pronouns,story_bites'
             : null,
       );
 
@@ -97,11 +99,15 @@ class ApiLearnPathRepository implements LearnPathRepository {
     this._dio,
     this._prefs, {
     required this.source,
+    this.alwaysFetch = false,
   });
 
   final Dio _dio;
   final SharedPreferences _prefs;
   final LearnPathSource source;
+
+  /// Staging and local: new nodes show on the next open, not the next day.
+  final bool alwaysFetch;
 
   String get _cacheKey => source.cacheKey;
 
@@ -113,7 +119,8 @@ class ApiLearnPathRepository implements LearnPathRepository {
     final now = DateTime.now();
     final m = now.month.toString().padLeft(2, '0');
     final d = now.day.toString().padLeft(2, '0');
-    return '${now.year}-$m-$d';
+    // A build that can open more stories does not wait for tomorrow to ask.
+    return '${now.year}-$m-$d ${storyTalkIds.join(',')}';
   }
 
   FoundationPath? _readCachedPath() {
@@ -132,7 +139,12 @@ class ApiLearnPathRepository implements LearnPathRepository {
 
   Future<void> _writeCache(Map<String, dynamic> data) async {
     await _prefs.setString(_cacheKey, jsonEncode(data));
-    await _prefs.setString(_fetchedDayKey, _todayKey());
+    if (alwaysFetch) {
+      // Never passes for today's production path after switching servers.
+      await _prefs.remove(_fetchedDayKey);
+    } else {
+      await _prefs.setString(_fetchedDayKey, _todayKey());
+    }
   }
 
   @override
@@ -158,7 +170,7 @@ class ApiLearnPathRepository implements LearnPathRepository {
   Future<FoundationPath> getFoundationV2({bool forceRefresh = false}) async {
     // Debug always hits the network so catalog edits show up after a restart,
     // instead of serving yesterday's node types until the next calendar day.
-    if (!forceRefresh && !kDebugMode && _isFreshToday) {
+    if (!forceRefresh && !kDebugMode && !alwaysFetch && _isFreshToday) {
       final cached = _readCachedPath();
       if (cached != null) return cached;
     }
@@ -197,6 +209,7 @@ final learnPathRepositoryProvider = Provider<LearnPathRepository>((ref) {
         flags: flags,
       ),
     ),
+    alwaysFetch: environment != ApiEnvironment.production,
   );
 });
 
@@ -222,11 +235,12 @@ final foundationV2PathProvider =
 });
 
 final adventureA2RepositoryProvider = Provider<LearnPathRepository>((ref) {
-  ref.watch(apiEnvironmentProvider);
+  final environment = ref.watch(apiEnvironmentProvider);
   return ApiLearnPathRepository(
     ref.watch(dioProvider),
     ref.watch(sharedPreferencesProvider),
     source: LearnPathSource.adventureA2,
+    alwaysFetch: environment != ApiEnvironment.production,
   );
 });
 

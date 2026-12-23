@@ -9,6 +9,7 @@ import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../domain/entities/entities.dart';
 import '../../../../domain/simulation_display.dart';
+import '../../../conversation_films/conversation_film.dart';
 
 class MissionBottomSheet extends ConsumerStatefulWidget {
   const MissionBottomSheet({
@@ -219,6 +220,22 @@ class _MissionBottomSheetState extends ConsumerState<MissionBottomSheet> {
               ),
             ],
             const SizedBox(height: AppSpacing.sm),
+            // Its start popup has no room for the tip.
+            if (ConversationFilm.forSimulation(
+                    widget.simulation.simulationId) !=
+                null) ...[
+              Text(
+                ContentLocaleResolver.missionIntroTip(locale),
+                style: (ContentLocaleResolver.isEnglish(locale)
+                    ? AppTheme.latin
+                    : AppTheme.thai)(
+                  fontSize: 14,
+                  height: 1.45,
+                  color: AppColors.landingBrown,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+            ],
           ],
         ),
       ),

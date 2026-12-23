@@ -190,7 +190,7 @@ void drawFriendOutfit(
     case 'john':
       _john(g, j, body, skin);
     case 'max':
-      _max(g, j, body, skin);
+      _max(g, pose, j, body, skin);
     case 'torto':
       _torto(g, pose, j, body, skin);
     default:
@@ -650,24 +650,26 @@ void _john(FilmGfx g, CastJoints j, BodyAt body, Color skin) {
   }
 }
 
-void _max(FilmGfx g, CastJoints j, BodyAt body, Color skin) {
-  cloth(
-      g,
-      body,
-      const [
-        [1082, 494],
-        [1120, 486],
-        [1196, 496],
-        [1228, 536],
-        [1234, 620],
-        [1218, 664],
-        [1124, 672],
-        [1030, 664],
-        [1016, 620],
-        [1022, 536],
-        [1052, 496]
-      ],
-      const Color(0xFF8A5738));
+void _max(FilmGfx g, CastPose pose, CastJoints j, BodyAt body, Color skin) {
+  if (pose.pack) {
+    cloth(
+        g,
+        body,
+        const [
+          [1082, 494],
+          [1120, 486],
+          [1196, 496],
+          [1228, 536],
+          [1234, 620],
+          [1218, 664],
+          [1124, 672],
+          [1030, 664],
+          [1016, 620],
+          [1022, 536],
+          [1052, 496]
+        ],
+        const Color(0xFF8A5738));
+  }
   for (final key in ['L', 'R']) {
     final side = key == 'L' ? -1.0 : 1.0;
     sneaker(g, j.legs[key]!.ank, j.legs[key]!.r, side, const Color(0xFFFFFAF6),

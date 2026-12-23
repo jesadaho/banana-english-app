@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/reveal_hold.dart';
 import '../../../core/feedback/correct_success_feedback.dart';
 import '../../../core/services/groq_stt_service.dart';
 import '../../../core/services/mic_session_flow.dart';
@@ -56,6 +57,7 @@ class _WordChoiceScreenState extends ConsumerState<WordChoiceScreen> {
   WordChoiceAnswerTier? _lastSuccessTier;
   bool _sttSoftRetry = false;
   Timer? _successAdvanceTimer;
+  final _revealHold = RevealHold();
   bool _finishing = false;
   bool _loaded = false;
 
@@ -77,6 +79,7 @@ class _WordChoiceScreenState extends ConsumerState<WordChoiceScreen> {
   @override
   void dispose() {
     _successAdvanceTimer?.cancel();
+    _revealHold.cancel();
     unawaited(_sfxPlayer.dispose());
     super.dispose();
   }
@@ -141,6 +144,7 @@ class _WordChoiceScreenState extends ConsumerState<WordChoiceScreen> {
     if (_finishing) return;
     _finishing = true;
     _successAdvanceTimer?.cancel();
+    _revealHold.cancel();
     await ref.read(ttsServiceProvider).stop();
 
     if (markComplete) {
@@ -292,8 +296,10 @@ class _WordChoiceScreenState extends ConsumerState<WordChoiceScreen> {
         _status = _SpeakStatus.reveal;
         _sttSoftRetry = false;
       });
-      unawaited(ref.read(ttsServiceProvider).speak(_answer));
-      _scheduleAdvance(after: _SpeakStatus.reveal, delayMs: 1600);
+      _scheduleAdvance(
+        after: _SpeakStatus.reveal,
+        speech: ref.read(ttsServiceProvider).speak(_answer),
+      );
       return;
     }
 
@@ -308,12 +314,20 @@ class _WordChoiceScreenState extends ConsumerState<WordChoiceScreen> {
   void _scheduleAdvance({
     required _SpeakStatus after,
     int delayMs = 1100,
+    Future<void>? speech,
   }) {
     _successAdvanceTimer?.cancel();
-    _successAdvanceTimer = Timer(Duration(milliseconds: delayMs), () {
+    _revealHold.cancel();
+    void done() {
       if (!mounted || _status != after) return;
       _advanceToNext(markCompleteIfLast: true);
-    });
+    }
+
+    if (speech != null) {
+      _revealHold.start(speech: speech, then: done);
+      return;
+    }
+    _successAdvanceTimer = Timer(Duration(milliseconds: delayMs), done);
   }
 
   void _advanceToNext({required bool markCompleteIfLast}) {
@@ -344,6 +358,7 @@ class _WordChoiceScreenState extends ConsumerState<WordChoiceScreen> {
 
   void _nextItem() {
     _successAdvanceTimer?.cancel();
+    _revealHold.cancel();
     if (_isLast) {
       unawaited(_finishGame(markComplete: false));
       return;

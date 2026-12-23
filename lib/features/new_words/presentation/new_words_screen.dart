@@ -11,6 +11,7 @@ import '../../../core/feedback/correct_success_feedback.dart';
 import '../../../core/minigame_miss_queue.dart';
 import '../../../core/config/content_locale.dart';
 import '../../../core/providers/app_providers.dart';
+import '../../../core/reveal_hold.dart';
 import '../../../core/spoken_count.dart';
 import '../../../core/stt_word_log.dart';
 import '../../../core/services/groq_stt_service.dart';
@@ -94,6 +95,13 @@ class _NewWordsScreenState extends ConsumerState<NewWordsScreen>
   _SpeakStatus _status = _SpeakStatus.idle;
   String? _transcript;
   Timer? _successAdvanceTimer;
+  final _revealHold = RevealHold();
+
+  /// The current recall word was missed once and is being tried again.
+  bool _secondTry = false;
+
+  /// What was heard on that miss, until the mic opens again.
+  String? _missHeard;
   bool _finishing = false;
   bool _hintVisible = false;
   int _hintsLeft = _maxHints;
@@ -176,6 +184,7 @@ class _NewWordsScreenState extends ConsumerState<NewWordsScreen>
       _recordRound(EmojiSpeakRoundOutcome.success);
       setState(() {
         _transcript = built;
+        _missHeard = null;
         _status = _SpeakStatus.success;
       });
       unawaited(_playSuccessSfx());
@@ -223,6 +232,7 @@ class _NewWordsScreenState extends ConsumerState<NewWordsScreen>
   @override
   void dispose() {
     _successAdvanceTimer?.cancel();
+    _revealHold.cancel();
     _bridge.dispose();
     unawaited(_sfxPlayer.dispose());
     unawaited(_container.read(ttsServiceProvider).stop());
@@ -325,6 +335,7 @@ class _NewWordsScreenState extends ConsumerState<NewWordsScreen>
     if (_finishing) return;
     _finishing = true;
     _successAdvanceTimer?.cancel();
+    _revealHold.cancel();
     _ttsGen++;
     await ref.read(ttsServiceProvider).stop();
     if (!mounted) return;
@@ -363,7 +374,12 @@ class _NewWordsScreenState extends ConsumerState<NewWordsScreen>
     unawaited(_finishGame(markComplete: false, abandoned: true));
   }
 
-  Widget _withLearnBackGuard(Widget child) {
+  Widget _withLearnBackGuard(Widget body) {
+    final child = RevealTapArea(
+      hold: _revealHold,
+      active: _status == _SpeakStatus.reveal,
+      child: body,
+    );
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -385,6 +401,7 @@ class _NewWordsScreenState extends ConsumerState<NewWordsScreen>
     unawaited(ref.read(ttsServiceProvider).stop());
     setState(() {
       _status = _SpeakStatus.preparing;
+      _missHeard = null;
       _transcript = null;
     });
 
@@ -467,6 +484,7 @@ class _NewWordsScreenState extends ConsumerState<NewWordsScreen>
         _recordRound(EmojiSpeakRoundOutcome.success);
         setState(() {
           _transcript = transcript;
+          _missHeard = null;
           _status = _SpeakStatus.success;
         });
         unawaited(_playSuccessSfx());
@@ -515,27 +533,55 @@ class _NewWordsScreenState extends ConsumerState<NewWordsScreen>
       return;
     }
 
+    // First miss: try again with no answer shown. The round still counts as
+    // missed, so Perfect means right the first time.
+    if (!_secondTry) {
+      _recordRound(EmojiSpeakRoundOutcome.revealed);
+      setState(() {
+        _secondTry = true;
+        _missHeard = transcript ?? '';
+        _transcript = secondTryMessage(
+          english: ContentLocaleResolver.isEnglish(
+            ref.read(contentLocaleProvider),
+          ),
+        );
+        _status = _SpeakStatus.retry;
+      });
+      return;
+    }
+
     _recordRound(EmojiSpeakRoundOutcome.revealed);
     _requeueCurrentMiss();
     setState(() {
       _transcript = transcript;
+      _missHeard = null;
       _status = _SpeakStatus.reveal;
     });
-    unawaited(ref.read(ttsServiceProvider).speak(_current.answer));
-    _scheduleAdvance(after: _SpeakStatus.reveal, delayMs: 1600);
+    _scheduleAdvance(
+      after: _SpeakStatus.reveal,
+      speech: ref.read(ttsServiceProvider).speak(_current.answer),
+    );
   }
 
   void _scheduleAdvance({
     required _SpeakStatus after,
     int delayMs = 1100,
+    Future<void>? speech,
   }) {
     final wait =
         _isTeach && _isLast && after == _SpeakStatus.success ? 300 : delayMs;
     _successAdvanceTimer?.cancel();
-    _successAdvanceTimer = Timer(Duration(milliseconds: wait), () {
+    _revealHold.cancel();
+    void done() {
       if (!mounted || _status != after) return;
       _advanceToNext(markCompleteIfLast: true);
-    });
+    }
+
+    if (speech != null) {
+      _revealHold.start(speech: speech, then: done);
+      return;
+    }
+    _successAdvanceTimer = Timer(Duration(milliseconds: wait), done);
   }
 
   void _finishListReview() {
@@ -579,6 +625,8 @@ class _NewWordsScreenState extends ConsumerState<NewWordsScreen>
     _phase = _Phase.recognise;
     _items = shuffled;
     _currentIndex = 0;
+    _secondTry = false;
+    _missHeard = null;
     _requeuedKeys.clear();
     _status = _SpeakStatus.idle;
     _transcript = null;
@@ -596,6 +644,7 @@ class _NewWordsScreenState extends ConsumerState<NewWordsScreen>
   void _skipTeachWord() {
     if (!_canSkipTeachWord) return;
     _successAdvanceTimer?.cancel();
+    _revealHold.cancel();
     unawaited(ref.read(ttsServiceProvider).stop());
     _advanceToNext(markCompleteIfLast: true);
   }
@@ -616,6 +665,8 @@ class _NewWordsScreenState extends ConsumerState<NewWordsScreen>
       }
       setState(() {
         _currentIndex++;
+      _secondTry = false;
+      _missHeard = null;
         _status = _SpeakStatus.idle;
         _transcript = null;
         _hintVisible = false;
@@ -629,6 +680,8 @@ class _NewWordsScreenState extends ConsumerState<NewWordsScreen>
     }
     setState(() {
       _currentIndex++;
+      _secondTry = false;
+      _missHeard = null;
       _status = _SpeakStatus.idle;
       _transcript = null;
       _hintVisible = false;
@@ -869,6 +922,15 @@ class _NewWordsScreenState extends ConsumerState<NewWordsScreen>
                         ),
                       ),
                     ],
+                    if ((_missHeard ?? '').trim().isNotEmpty) ...[
+                      const SizedBox(height: AppSpacing.md),
+                      Center(
+                        child: _HeardPill(
+                          text: _missHeard!.trim(),
+                          success: false,
+                        ),
+                      ),
+                    ],
                     if ((_status == _SpeakStatus.success ||
                             _status == _SpeakStatus.reveal) &&
                         (_transcript ?? '').trim().isNotEmpty &&
@@ -1025,7 +1087,10 @@ class _NewWordsScreenState extends ConsumerState<NewWordsScreen>
                                             ? (en
                                                 ? 'Listening...'
                                                 : 'กำลังฟัง...')
-                                            : ContentLocaleResolver
+                                            : _status == _SpeakStatus.reveal
+                                                ? tapToContinueLabel(
+                                                    english: en)
+                                                : ContentLocaleResolver
                                                 .sayItTapToSpeak(
                                                 locale,
                                               ),
@@ -1511,8 +1576,9 @@ class _PromptCard extends StatelessWidget {
             softError!,
             textAlign: TextAlign.center,
             style: textStyle(
-              fontSize: 13,
-              color: AppColors.mutedGray,
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: AppColors.charcoal,
             ),
           ),
         ],

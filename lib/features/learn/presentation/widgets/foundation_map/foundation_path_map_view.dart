@@ -21,6 +21,7 @@ import '../../../../in_on_at/domain/in_on_at_content.dart';
 import '../../../../in_on_at/presentation/in_on_at_start.dart';
 import '../../../../say_it_in_english/domain/say_it_topics.dart';
 import '../../../data/foundation_path_providers.dart';
+import '../../../../story_talk/domain/story_talk.dart';
 import '../../../domain/foundation_path.dart';
 import '../../../domain/foundation_v5_content.dart';
 import '../../../domain/learn_chapters.dart';
@@ -778,9 +779,11 @@ class FoundationPathMapViewState extends ConsumerState<FoundationPathMapView>
         return DescribeItPools.bananaCost;
       case FoundationNodeType.sayIt:
         return SayItTopics.bananaCost;
+      case FoundationNodeType.storyBites:
+        // Story Talk quotes the unlock price on its own intro, including free replays.
+        return storyTalkIds.contains(node.poolId ?? node.id) ? null : 1;
       case FoundationNodeType.listenUp:
       case FoundationNodeType.listenDrill:
-      case FoundationNodeType.storyBites:
       case FoundationNodeType.infoTask:
         return 1;
       case FoundationNodeType.interactiveScenario:

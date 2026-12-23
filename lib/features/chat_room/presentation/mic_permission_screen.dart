@@ -18,6 +18,9 @@ import '../../ui_v2/presentation/ui_v2_mic_permission.dart';
 class MicPermissionScreen extends ConsumerStatefulWidget {
   const MicPermissionScreen({super.key, required this.nextRoute});
 
+  /// As [nextRoute]: go back to the page that asked, with true.
+  static const returnToCaller = 'back';
+
   final String nextRoute;
 
   @override
@@ -49,11 +52,19 @@ class _MicPermissionScreenState extends ConsumerState<MicPermissionScreen>
     }
   }
 
+  void _goOn() {
+    if (widget.nextRoute == MicPermissionScreen.returnToCaller) {
+      if (ModalRoute.of(context)?.isCurrent ?? false) context.pop(true);
+      return;
+    }
+    context.go(widget.nextRoute);
+  }
+
   Future<void> _recheckPermission() async {
     final recorder = ref.read(audioRecordingServiceProvider);
     final granted = await recorder.hasPermission();
     if (granted && mounted) {
-      context.go(widget.nextRoute);
+      _goOn();
     }
   }
 
@@ -67,7 +78,7 @@ class _MicPermissionScreenState extends ConsumerState<MicPermissionScreen>
     if (!mounted) return;
 
     if (granted) {
-      context.go(widget.nextRoute);
+      _goOn();
     } else {
       setState(() {
         _permanentlyDenied = true;
@@ -87,7 +98,11 @@ class _MicPermissionScreenState extends ConsumerState<MicPermissionScreen>
         uiV2LessonApplies(
           version: ref.watch(uiVersionProvider),
           lessonId: lessonId,
-          path: ref.watch(foundationV2PathProvider).valueOrNull,
+          path: uiV2OwningPath(
+            lessonId,
+            foundation: ref.watch(foundationV2PathProvider).valueOrNull,
+            adventure: ref.watch(adventureA2PathProvider).valueOrNull,
+          ),
         );
 
     if (useV2) {

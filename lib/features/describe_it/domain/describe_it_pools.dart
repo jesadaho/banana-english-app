@@ -5,6 +5,7 @@ abstract final class DescribeItPools {
   static const iconAsset = 'assets/images/describe_it/game_icon.webp';
   static const headerBannerAsset =
       'assets/images/describe_it/header_banner.jpg';
+  static const introArtAsset = 'assets/images/describe_it/intro_art.jpg';
   static const tagEn = 'SEE';
   static const emoji = '🖼️';
   static const titleEn = 'See & Say';

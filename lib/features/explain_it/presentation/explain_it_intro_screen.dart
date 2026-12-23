@@ -283,11 +283,8 @@ class _RankPill extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final rank = ref
-        .watch(explainItChallengeLeaderboardProvider)
-        .valueOrNull
-        ?.me
-        ?.rank;
+    final rank =
+        ref.watch(explainItChallengeLeaderboardProvider).valueOrNull?.me?.rank;
     final medal = switch (rank) {
       1 => '🥇',
       2 => '🥈',
@@ -526,8 +523,7 @@ class _TopicGrid extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         const gap = 12.0;
-        final columns =
-            constraints.maxWidth < 300 ||
+        final columns = constraints.maxWidth < 300 ||
                 MediaQuery.textScalerOf(context).scale(14) > 20
             ? 1
             : 2;

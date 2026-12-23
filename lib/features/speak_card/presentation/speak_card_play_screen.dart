@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/reveal_hold.dart';
 import '../../../core/config/content_locale.dart';
 import '../../../core/feedback/correct_success_feedback.dart';
 import '../../../core/providers/app_providers.dart';
@@ -94,6 +95,7 @@ class _SpeakCardPlayScreenState extends ConsumerState<SpeakCardPlayScreen> {
   String? _sttError;
   int _speakToken = 0;
   Timer? _advanceTimer;
+  final _revealHold = RevealHold();
 
   bool get _endless => widget.mode == SpeakCardMode.endless;
 
@@ -193,6 +195,7 @@ class _SpeakCardPlayScreenState extends ConsumerState<SpeakCardPlayScreen> {
   @override
   void dispose() {
     _advanceTimer?.cancel();
+    _revealHold.cancel();
     _speakToken++;
     unawaited(_sfxPlayer.dispose());
     unawaited(_container.read(ttsServiceProvider).stop());
@@ -386,8 +389,13 @@ class _SpeakCardPlayScreenState extends ConsumerState<SpeakCardPlayScreen> {
       _phase = _Phase.reveal;
       if (_endless) _lives -= 1;
     });
-    unawaited(ref.read(ttsServiceProvider).speak(card.answer));
-    _advanceAfter(2000);
+    final speech = ref.read(ttsServiceProvider).speak(card.answer);
+    if (_endless) {
+      unawaited(speech);
+      _advanceAfter(2000);
+      return;
+    }
+    _revealHold.start(speech: speech, then: () => unawaited(_nextTurn()));
   }
 
   void _advanceAfter(int ms) {

@@ -33,7 +33,11 @@ class UiV2LessonIntroBody extends ConsumerWidget {
     final locale = ref.watch(contentLocaleProvider);
     final profile = ref.watch(homeProfileProvider);
     final progress = ref.watch(lessonProgressProvider).valueOrNull;
-    final path = ref.watch(foundationV2PathProvider).valueOrNull;
+    final path = uiV2OwningPath(
+      lessonId,
+      foundation: ref.watch(foundationV2PathProvider).valueOrNull,
+      adventure: ref.watch(adventureA2PathProvider).valueOrNull,
+    );
     final quote = ref.watch(lessonQuoteProvider(lessonId)).valueOrNull;
     final en = ContentLocaleResolver.isEnglish(locale);
     final textStyle = en ? AppTheme.latin : AppTheme.thai;

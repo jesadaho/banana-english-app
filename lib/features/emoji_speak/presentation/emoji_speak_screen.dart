@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/reveal_hold.dart';
 import '../../../core/feedback/correct_success_feedback.dart';
 import '../../../core/minigame_miss_queue.dart';
 import '../../../core/config/content_locale.dart';
@@ -73,8 +74,13 @@ class _EmojiSpeakScreenState extends ConsumerState<EmojiSpeakScreen>
   _SpeakStatus _status = _SpeakStatus.idle;
   String? _transcript;
   Timer? _successAdvanceTimer;
+  final _revealHold = RevealHold();
+
+  /// The current word was missed once and is being tried again.
+  bool _secondTry = false;
   Timer? _roundTimer;
   bool _finishing = false;
+  final Stopwatch _playClock = Stopwatch()..start();
   bool _sttSoftRetry = false;
 
   List<EmojiSpeakItem> _items = [];
@@ -176,6 +182,7 @@ class _EmojiSpeakScreenState extends ConsumerState<EmojiSpeakScreen>
   @override
   void dispose() {
     _successAdvanceTimer?.cancel();
+    _revealHold.cancel();
     _roundTimer?.cancel();
     _countdown.removeListener(_syncPulse);
     _countdown.dispose();
@@ -279,10 +286,9 @@ class _EmojiSpeakScreenState extends ConsumerState<EmojiSpeakScreen>
       _status = _SpeakStatus.timeoutFlash;
       _transcript = null;
     });
-    unawaited(ref.read(ttsServiceProvider).speak(_current.answer));
     _scheduleAdvance(
       after: _SpeakStatus.timeoutFlash,
-      delayMs: 1600,
+      speech: ref.read(ttsServiceProvider).speak(_current.answer),
       endIfNoLives: nextLives <= 0,
     );
   }
@@ -303,6 +309,7 @@ class _EmojiSpeakScreenState extends ConsumerState<EmojiSpeakScreen>
     if (_finishing) return;
     _finishing = true;
     _successAdvanceTimer?.cancel();
+    _revealHold.cancel();
     _stopRoundTimer();
     await ref.read(ttsServiceProvider).stop();
 
@@ -311,6 +318,7 @@ class _EmojiSpeakScreenState extends ConsumerState<EmojiSpeakScreen>
         poolId: widget.poolId,
         rounds: List<EmojiSpeakRoundResult>.from(_rounds),
         fromWorldMap: widget.fromWorldMap,
+        elapsedSec: _playClock.elapsed.inSeconds,
       );
       await ref
           .read(emojiSpeakCompletedProvider.notifier)
@@ -349,7 +357,13 @@ class _EmojiSpeakScreenState extends ConsumerState<EmojiSpeakScreen>
     unawaited(_finishGame(markComplete: false));
   }
 
-  Widget _withLearnBackGuard(Widget child) {
+  Widget _withLearnBackGuard(Widget body) {
+    final child = RevealTapArea(
+      hold: _revealHold,
+      active: _status == _SpeakStatus.reveal ||
+          _status == _SpeakStatus.timeoutFlash,
+      child: body,
+    );
     if (widget.fromWorldMap) return child;
     return PopScope(
       canPop: false,
@@ -481,6 +495,19 @@ class _EmojiSpeakScreenState extends ConsumerState<EmojiSpeakScreen>
 
   void _handleMiss({String? transcript}) {
     playWrongWarningHaptic();
+    // First miss: a fresh countdown with no answer shown and no heart lost.
+    // The round still counts as missed, so Perfect means right the first time.
+    if (!_secondTry) {
+      _recordRound(EmojiSpeakRoundOutcome.revealed);
+      setState(() {
+        _secondTry = true;
+        _transcript = transcript;
+        _status = _SpeakStatus.idle;
+        _sttSoftRetry = false;
+      });
+      _startRoundTimer();
+      return;
+    }
     final nextLives = (_lives - 1).clamp(0, _startingLives);
     final outOfLives = nextLives <= 0;
     _recordRound(EmojiSpeakRoundOutcome.revealed);
@@ -491,10 +518,9 @@ class _EmojiSpeakScreenState extends ConsumerState<EmojiSpeakScreen>
       _status = _SpeakStatus.reveal;
       _sttSoftRetry = false;
     });
-    unawaited(ref.read(ttsServiceProvider).speak(_current.answer));
     _scheduleAdvance(
       after: _SpeakStatus.reveal,
-      delayMs: 1600,
+      speech: ref.read(ttsServiceProvider).speak(_current.answer),
       endIfNoLives: outOfLives,
     );
   }
@@ -503,16 +529,24 @@ class _EmojiSpeakScreenState extends ConsumerState<EmojiSpeakScreen>
     required _SpeakStatus after,
     int delayMs = 1100,
     bool endIfNoLives = false,
+    Future<void>? speech,
   }) {
     _successAdvanceTimer?.cancel();
-    _successAdvanceTimer = Timer(Duration(milliseconds: delayMs), () {
+    _revealHold.cancel();
+    void done() {
       if (!mounted || _status != after) return;
       if (endIfNoLives || _lives <= 0) {
         unawaited(_finishGame(markComplete: false));
         return;
       }
       _advanceToNext(markCompleteIfLast: true);
-    });
+    }
+
+    if (speech != null) {
+      _revealHold.start(speech: speech, then: done);
+      return;
+    }
+    _successAdvanceTimer = Timer(Duration(milliseconds: delayMs), done);
   }
 
   void _advanceToNext({required bool markCompleteIfLast}) {
@@ -522,6 +556,7 @@ class _EmojiSpeakScreenState extends ConsumerState<EmojiSpeakScreen>
     }
     setState(() {
       _currentIndex++;
+      _secondTry = false;
       _status = _SpeakStatus.idle;
       _transcript = null;
       _sttSoftRetry = false;
@@ -552,6 +587,7 @@ class _EmojiSpeakScreenState extends ConsumerState<EmojiSpeakScreen>
 
   void _nextItem() {
     _successAdvanceTimer?.cancel();
+    _revealHold.cancel();
     _stopRoundTimer();
     if (_isLast) {
       unawaited(_finishGame(markComplete: false));
@@ -559,6 +595,7 @@ class _EmojiSpeakScreenState extends ConsumerState<EmojiSpeakScreen>
     }
     setState(() {
       _currentIndex++;
+      _secondTry = false;
       _status = _SpeakStatus.idle;
       _transcript = null;
       _sttSoftRetry = false;
@@ -657,6 +694,21 @@ class _EmojiSpeakScreenState extends ConsumerState<EmojiSpeakScreen>
                                       color: _timerRed,
                                     ),
                                   )
+                                : _secondTry && !showAnswer
+                                    ? Text(
+                                        secondTryMessage(
+                                          english:
+                                              ContentLocaleResolver.isEnglish(
+                                            locale,
+                                          ),
+                                        ),
+                                        textAlign: TextAlign.center,
+                                        style: AppTheme.thai(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.charcoal,
+                                        ),
+                                      )
                                 : (_showPromptTh(item)
                                     ? Text(
                                         item.promptTh!,
@@ -789,6 +841,8 @@ class _EmojiSpeakScreenState extends ConsumerState<EmojiSpeakScreen>
                                 if (_transcript != null &&
                                     (_status == _SpeakStatus.success ||
                                         _status == _SpeakStatus.reveal ||
+                                        (_secondTry &&
+                                            _status == _SpeakStatus.idle) ||
                                         (_status == _SpeakStatus.retry &&
                                             !_sttSoftRetry))) ...[
                                   const SizedBox(height: 8),
@@ -1001,7 +1055,10 @@ class _EmojiSpeakScreenState extends ConsumerState<EmojiSpeakScreen>
           Text(
             _status == _SpeakStatus.listening
                 ? 'Listening...'
-                : 'Tap and speak',
+                : _status == _SpeakStatus.reveal ||
+                        _status == _SpeakStatus.timeoutFlash
+                    ? tapToContinueLabel(english: en)
+                    : 'Tap and speak',
             style: AppTheme.latin(
               fontSize: 15,
               fontWeight: FontWeight.w500,

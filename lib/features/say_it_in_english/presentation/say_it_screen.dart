@@ -9,6 +9,7 @@ import '../../../core/feedback/correct_success_feedback.dart';
 import '../../../core/minigame_miss_queue.dart';
 import '../../../core/config/content_locale.dart';
 import '../../../core/providers/app_providers.dart';
+import '../../../core/reveal_hold.dart';
 import '../../../core/spoken_count.dart';
 import '../../../core/services/groq_stt_service.dart';
 import '../../../core/services/mic_session_flow.dart';
@@ -90,6 +91,13 @@ class _SayItScreenState extends ConsumerState<SayItScreen> {
   _SayItStatus _status = _SayItStatus.idle;
   String? _transcript;
   Timer? _advanceTimer;
+  final _revealHold = RevealHold();
+
+  /// The current item was missed once and is being tried again.
+  bool _secondTry = false;
+
+  /// What was heard on that miss, until the mic opens again.
+  String? _missHeard;
   bool _finishing = false;
 
   List<SayItItem> _items = [];
@@ -188,6 +196,7 @@ class _SayItScreenState extends ConsumerState<SayItScreen> {
       unawaited(_markDiscovered(_current.id));
       setState(() {
         _transcript = built;
+        _missHeard = null;
         _status = _SayItStatus.success;
       });
       unawaited(_playSuccessSfx());
@@ -215,6 +224,7 @@ class _SayItScreenState extends ConsumerState<SayItScreen> {
   @override
   void dispose() {
     _advanceTimer?.cancel();
+    _revealHold.cancel();
     unawaited(_sfxPlayer.dispose());
     super.dispose();
   }
@@ -305,6 +315,7 @@ class _SayItScreenState extends ConsumerState<SayItScreen> {
     if (_finishing) return;
     _finishing = true;
     _advanceTimer?.cancel();
+    _revealHold.cancel();
     await ref.read(ttsServiceProvider).stop();
 
     if (markComplete) {
@@ -371,7 +382,12 @@ class _SayItScreenState extends ConsumerState<SayItScreen> {
       widget.fromFoundation ||
       SayItTopics.isFoundationTopic(widget.topicId);
 
-  Widget _withBackGuard(Widget child) {
+  Widget _withBackGuard(Widget body) {
+    final child = RevealTapArea(
+      hold: _revealHold,
+      active: _status == _SayItStatus.reveal,
+      child: body,
+    );
     if (!_exitToFoundation) return child;
     return PopScope(
       canPop: false,
@@ -395,12 +411,21 @@ class _SayItScreenState extends ConsumerState<SayItScreen> {
     });
   }
 
-  void _scheduleFinish() {
+  /// Says the answer and moves on when the voice is done.
+  void _holdReveal({required bool finish}) {
     _advanceTimer?.cancel();
-    _advanceTimer = Timer(_wrongFeedbackDelay, () {
-      if (!mounted) return;
-      unawaited(_finishGame(markComplete: true));
-    });
+    _revealHold.start(
+      speech: ref.read(ttsServiceProvider).speak(_current.answerEn),
+      minimum: _wrongFeedbackDelay,
+      then: () {
+        if (!mounted || _status != _SayItStatus.reveal) return;
+        if (finish) {
+          unawaited(_finishGame(markComplete: true));
+        } else {
+          _advance();
+        }
+      },
+    );
   }
 
   void _advance() {
@@ -410,6 +435,8 @@ class _SayItScreenState extends ConsumerState<SayItScreen> {
     }
     setState(() {
       _currentIndex += 1;
+      _secondTry = false;
+      _missHeard = null;
       _hintVisible = false;
       _transcript = null;
       _status = _SayItStatus.idle;
@@ -444,17 +471,10 @@ class _SayItScreenState extends ConsumerState<SayItScreen> {
     setState(() {
       _lives = nextLives.clamp(0, _maxLives);
       _transcript = null;
+      _missHeard = null;
       _status = _SayItStatus.reveal;
     });
-    unawaited(ref.read(ttsServiceProvider).speak(_current.answerEn));
-    if (nextLives <= 0) {
-      _scheduleFinish();
-      return;
-    }
-    _scheduleAdvance(
-      after: _SayItStatus.reveal,
-      delay: _wrongFeedbackDelay,
-    );
+    _holdReveal(finish: nextLives <= 0);
   }
 
   Future<void> _startListening() async {
@@ -467,6 +487,7 @@ class _SayItScreenState extends ConsumerState<SayItScreen> {
 
     setState(() {
       _status = _SayItStatus.preparing;
+      _missHeard = null;
       _transcript = null;
     });
 
@@ -536,6 +557,7 @@ class _SayItScreenState extends ConsumerState<SayItScreen> {
         unawaited(_markDiscovered(_current.id));
         setState(() {
           _transcript = transcript;
+          _missHeard = null;
           _status = _SayItStatus.success;
         });
         unawaited(_playSuccessSfx());
@@ -575,6 +597,24 @@ class _SayItScreenState extends ConsumerState<SayItScreen> {
 
   void _handleMiss({required String transcript}) {
     playWrongWarningHaptic();
+    // First miss: try again with no answer shown and no heart lost. The round
+    // still counts as missed, so Perfect means right the first time.
+    if (!widget.isSkipQuiz && !_secondTry) {
+      _recordRound(success: false);
+      setState(() {
+        _secondTry = true;
+        _missHeard = transcript;
+        _missedIds.add(_current.id);
+        _tapBuilt = '';
+        _transcript = secondTryMessage(
+          english: ContentLocaleResolver.isEnglish(
+            ref.read(contentLocaleProvider),
+          ),
+        );
+        _status = _SayItStatus.retry;
+      });
+      return;
+    }
     final nextLives = widget.isSkipQuiz ? _lives : _lives - 1;
 
     _recordRound(success: false);
@@ -585,18 +625,10 @@ class _SayItScreenState extends ConsumerState<SayItScreen> {
     setState(() {
       _lives = nextLives.clamp(0, _maxLives);
       _transcript = transcript;
+      _missHeard = null;
       _status = _SayItStatus.reveal;
     });
-    unawaited(ref.read(ttsServiceProvider).speak(_current.answerEn));
-
-    if (!widget.isSkipQuiz && nextLives <= 0) {
-      _scheduleFinish();
-      return;
-    }
-    _scheduleAdvance(
-      after: _SayItStatus.reveal,
-      delay: _wrongFeedbackDelay,
-    );
+    _holdReveal(finish: !widget.isSkipQuiz && nextLives <= 0);
   }
 
   @override
@@ -697,6 +729,15 @@ class _SayItScreenState extends ConsumerState<SayItScreen> {
                           onWord: _busy ? null : _speakBankWord,
                         ),
                       ],
+                      if ((_missHeard ?? '').trim().isNotEmpty) ...[
+                        const SizedBox(height: AppSpacing.md),
+                        Center(
+                          child: _HeardPill(
+                            text: _missHeard!.trim(),
+                            success: false,
+                          ),
+                        ),
+                      ],
                       if ((_status == _SayItStatus.success ||
                               _status == _SayItStatus.reveal) &&
                           (_transcript ?? '').trim().isNotEmpty) ...[
@@ -723,7 +764,7 @@ class _SayItScreenState extends ConsumerState<SayItScreen> {
                   children: [
                     if (_tapMode) ...[
                       TapAnswerBoard(
-                        key: ValueKey('say-it-tap-$_currentIndex-${_current.id}'),
+                        key: ValueKey('say-it-tap-$_currentIndex-${_current.id}-$_secondTry'),
                         chips: _chipsFor(_current),
                         enabled: !_busy,
                         onChanged: (text) => setState(() {
@@ -837,7 +878,9 @@ class _SayItScreenState extends ConsumerState<SayItScreen> {
                           ? (en ? 'Checking...' : 'กำลังตรวจ...')
                           : _status == _SayItStatus.listening
                               ? (en ? 'Listening...' : 'กำลังฟัง...')
-                              : ContentLocaleResolver.sayItTapToSpeak(locale),
+                              : _status == _SayItStatus.reveal
+                                  ? tapToContinueLabel(english: en)
+                                  : ContentLocaleResolver.sayItTapToSpeak(locale),
                       style: textStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w400,
@@ -1158,8 +1201,9 @@ class _PromptCard extends StatelessWidget {
                   softError!,
                   textAlign: TextAlign.center,
                   style: textStyle(
-                    fontSize: 13,
-                    color: AppColors.mutedGray,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.charcoal,
                   ),
                 ),
               ],

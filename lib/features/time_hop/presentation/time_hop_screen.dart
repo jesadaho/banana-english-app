@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/reveal_hold.dart';
 import '../../../core/config/content_locale.dart';
 import '../../../core/feedback/correct_success_feedback.dart';
 import '../../../core/providers/app_providers.dart';
@@ -99,6 +100,7 @@ class _TimeHopScreenState extends ConsumerState<TimeHopScreen> {
 
   MiniGameRewardResult? _rewards;
   Timer? _advance;
+  final _revealHold = RevealHold();
 
   TimeHopQuestion get _q => _questions[_index];
   TimeHopSlot get _slot => _q.slots[_step];
@@ -117,6 +119,7 @@ class _TimeHopScreenState extends ConsumerState<TimeHopScreen> {
 
   @override
   void dispose() {
+    _revealHold.cancel();
     _advance?.cancel();
     _qScroll.dispose();
     unawaited(_sfx.dispose());
@@ -291,20 +294,21 @@ class _TimeHopScreenState extends ConsumerState<TimeHopScreen> {
       _lives = (_lives - 1).clamp(0, _maxLives);
     }
     _questionFailed = true;
-    unawaited(ref
+    final speech = ref
         .read(ttsServiceProvider)
-        .speak(_q.verb.answerFor(_slot, _q.subject)));
+        .speak(_q.verb.answerFor(_slot, _q.subject));
     setState(() {
       _lastCorrect = false;
       _answered[_slot] = _q.verb.answerFor(_slot, _q.subject);
       _slotOk[_slot] = false;
     });
-    _scheduleNext(slow: true);
+    _advance?.cancel();
+    _revealHold.start(speech: speech, then: _next);
   }
 
-  void _scheduleNext({bool slow = false}) {
+  void _scheduleNext() {
     _advance?.cancel();
-    _advance = Timer(Duration(milliseconds: slow ? 2200 : 850), _next);
+    _advance = Timer(const Duration(milliseconds: 850), _next);
   }
 
   void _next() {

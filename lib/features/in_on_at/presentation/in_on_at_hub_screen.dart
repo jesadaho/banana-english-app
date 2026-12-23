@@ -220,8 +220,8 @@ class _TopicCard extends StatelessWidget {
     };
     final status = locked
         ? (english
-              ? 'Finish Time and Place to unlock'
-              : 'เล่นจบเวลาและสถานที่เพื่อปลดล็อก')
+            ? 'Finish Time and Place to unlock'
+            : 'เล่นจบเวลาและสถานที่เพื่อปลดล็อก')
         : (english ? 'Seen $count / $total' : 'เจอแล้ว $count / $total');
     return Material(
       color: Colors.white,

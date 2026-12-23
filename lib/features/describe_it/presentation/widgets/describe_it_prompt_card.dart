@@ -531,8 +531,9 @@ class DescribeItPromptCard extends StatelessWidget {
               softError!,
               textAlign: TextAlign.center,
               style: AppTheme.thai(
-                fontSize: 13,
-                color: AppColors.mutedGray,
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: AppColors.charcoal,
               ),
             ),
           ],

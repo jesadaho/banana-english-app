@@ -34,6 +34,7 @@ class CastPose {
     this.glint = 0,
     this.sign = 0,
     this.signText = '10',
+    this.pack = true,
   })  : armL = armL ?? const [.24, -.12, 0],
         armR = armR ?? const [.24, -.12, 0],
         footL = footL ?? const [0, 0, 0],
@@ -48,6 +49,9 @@ class CastPose {
   /// Copy only: 0 = arms down, 1 = a wooden sign held up at the chest.
   double sign;
   String signText;
+
+  /// Max only: his backpack.
+  bool pack;
 }
 
 class _Cast {

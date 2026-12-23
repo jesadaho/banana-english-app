@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../learn/learn_navigation.dart';
+import '../../../core/reveal_hold.dart';
 import '../../../core/feedback/correct_success_feedback.dart';
 import '../../../core/minigame_miss_queue.dart';
 import '../../../core/config/content_locale.dart';
@@ -69,7 +70,15 @@ class _DescribeItScreenState extends ConsumerState<DescribeItScreen> {
   _DescribeItStatus _status = _DescribeItStatus.idle;
   String? _transcript;
   Timer? _advanceTimer;
+  final _revealHold = RevealHold();
+
+  /// The current picture was missed once and is being tried again.
+  bool _secondTry = false;
+
+  /// What was heard on that miss, until the mic opens again.
+  String? _missHeard;
   bool _finishing = false;
+  final Stopwatch _playClock = Stopwatch();
 
   List<DescribeItItem> _items = [];
   final Set<String> _requeuedKeys = {};
@@ -162,6 +171,7 @@ class _DescribeItScreenState extends ConsumerState<DescribeItScreen> {
       _recordRound(success: true);
       setState(() {
         _transcript = built;
+        _missHeard = null;
         _status = _DescribeItStatus.success;
       });
       unawaited(_playSuccessSfx());
@@ -177,6 +187,7 @@ class _DescribeItScreenState extends ConsumerState<DescribeItScreen> {
   @override
   void initState() {
     super.initState();
+    _playClock.start();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_loadDeal());
       warmUpMiniGameMic(ref);
@@ -186,6 +197,7 @@ class _DescribeItScreenState extends ConsumerState<DescribeItScreen> {
   @override
   void dispose() {
     _advanceTimer?.cancel();
+    _revealHold.cancel();
     unawaited(_sfxPlayer.dispose());
     super.dispose();
   }
@@ -263,6 +275,7 @@ class _DescribeItScreenState extends ConsumerState<DescribeItScreen> {
     if (_finishing) return;
     _finishing = true;
     _advanceTimer?.cancel();
+    _revealHold.cancel();
     await ref.read(ttsServiceProvider).stop();
 
     if (markComplete) {
@@ -277,6 +290,7 @@ class _DescribeItScreenState extends ConsumerState<DescribeItScreen> {
           poolId: widget.poolId,
           rounds: List<DescribeItRoundResult>.from(_rounds),
           fromFoundation: widget.fromFoundation,
+          elapsedSec: _playClock.elapsed.inSeconds,
         ),
       );
       return;
@@ -296,7 +310,12 @@ class _DescribeItScreenState extends ConsumerState<DescribeItScreen> {
 
   void _leave() => unawaited(_finishGame(markComplete: false));
 
-  Widget _withBackGuard(Widget child) {
+  Widget _withBackGuard(Widget body) {
+    final child = RevealTapArea(
+      hold: _revealHold,
+      active: _status == _DescribeItStatus.reveal,
+      child: body,
+    );
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -332,6 +351,8 @@ class _DescribeItScreenState extends ConsumerState<DescribeItScreen> {
     }
     setState(() {
       _currentIndex += 1;
+      _secondTry = false;
+      _missHeard = null;
       _transcript = null;
       _status = _DescribeItStatus.idle;
     });
@@ -348,6 +369,7 @@ class _DescribeItScreenState extends ConsumerState<DescribeItScreen> {
 
     setState(() {
       _status = _DescribeItStatus.preparing;
+      _missHeard = null;
       _transcript = null;
     });
 
@@ -430,6 +452,7 @@ class _DescribeItScreenState extends ConsumerState<DescribeItScreen> {
         _recordRound(success: true);
         setState(() {
           _transcript = transcript;
+          _missHeard = null;
           _status = _DescribeItStatus.success;
         });
         unawaited(_playSuccessSfx());
@@ -468,6 +491,24 @@ class _DescribeItScreenState extends ConsumerState<DescribeItScreen> {
 
   void _handleMiss({required String transcript}) {
     playWrongWarningHaptic();
+    // First miss: try again with no answer shown and no heart lost. The round
+    // still counts as missed, so Perfect means right the first time.
+    if (!_secondTry) {
+      _recordRound(success: false);
+      setState(() {
+        _secondTry = true;
+        _missHeard = transcript;
+        _missedIds.add(_current.id);
+        _tapBuilt = '';
+        _transcript = secondTryMessage(
+          english: ContentLocaleResolver.isEnglish(
+            ref.read(contentLocaleProvider),
+          ),
+        );
+        _status = _DescribeItStatus.retry;
+      });
+      return;
+    }
     final nextLives = _lives - 1;
 
     _recordRound(success: false);
@@ -476,16 +517,21 @@ class _DescribeItScreenState extends ConsumerState<DescribeItScreen> {
     setState(() {
       _lives = nextLives.clamp(0, _maxLives);
       _transcript = transcript;
+      _missHeard = null;
       _status = _DescribeItStatus.reveal;
     });
-    unawaited(_speakRevealThen(() {
-      if (_status != _DescribeItStatus.reveal) return;
-      if (nextLives <= 0) {
-        unawaited(_finishGame(markComplete: true));
-        return;
-      }
-      _advance();
-    }));
+    _advanceTimer?.cancel();
+    _revealHold.start(
+      speech: ref.read(ttsServiceProvider).speak(_current.answerEn),
+      then: () {
+        if (!mounted || _status != _DescribeItStatus.reveal) return;
+        if (nextLives <= 0) {
+          unawaited(_finishGame(markComplete: true));
+          return;
+        }
+        _advance();
+      },
+    );
   }
 
   @override
@@ -594,6 +640,15 @@ class _DescribeItScreenState extends ConsumerState<DescribeItScreen> {
                   ),
                 ),
               ),
+              if ((_missHeard ?? '').trim().isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.md),
+                Center(
+                  child: _HeardPill(
+                    text: _missHeard!.trim(),
+                    success: false,
+                  ),
+                ),
+              ],
               if ((_status == _DescribeItStatus.success ||
                       _status == _DescribeItStatus.reveal) &&
                   (_transcript ?? '').trim().isNotEmpty) ...[
@@ -616,7 +671,7 @@ class _DescribeItScreenState extends ConsumerState<DescribeItScreen> {
                   children: [
                     if (_tapAllowed && _tapOn) ...[
                       TapAnswerBoard(
-                        key: ValueKey('see-say-tap-$_currentIndex-${_current.id}'),
+                        key: ValueKey('see-say-tap-$_currentIndex-${_current.id}-$_secondTry'),
                         chips: _chipsFor(_current),
                         enabled: !_busy,
                         onChanged: (text) => setState(() {
@@ -684,7 +739,9 @@ class _DescribeItScreenState extends ConsumerState<DescribeItScreen> {
                           ? (en ? 'Checking...' : 'กำลังตรวจ...')
                           : _status == _DescribeItStatus.listening
                               ? (en ? 'Listening...' : 'กำลังฟัง...')
-                              : ContentLocaleResolver.sayItTapToSpeak(locale),
+                              : _status == _DescribeItStatus.reveal
+                                  ? tapToContinueLabel(english: en)
+                                  : ContentLocaleResolver.sayItTapToSpeak(locale),
                       style: textStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w400,

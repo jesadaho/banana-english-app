@@ -18,6 +18,7 @@ import '../../minigames/presentation/minigame_result_view.dart';
 import '../../learn/domain/foundation_path.dart';
 import '../../ui_v2/domain/ui_v2_game_result_copy.dart';
 import '../../ui_v2/domain/ui_version.dart';
+import '../../ui_v2/presentation/ui_v2_game_celebration.dart';
 import '../../ui_v2/presentation/ui_v2_game_flow.dart';
 import '../../ui_v2/presentation/ui_v2_game_result.dart';
 import '../../ui_v2/presentation/ui_v2_game_share.dart';
@@ -49,24 +50,34 @@ class _EmojiSpeakResultScreenState
   bool _claiming = false;
   MiniGameRewardResult? _rewards;
   Future<void>? _claim;
+  bool _rewardsSettled = false;
   UiV2GameResultCopy? _v2Copy;
   bool _leaving = false;
 
-  /// v2 page: New Words on the Foundation path only.
-  bool _useV2({bool watch = false}) =>
-      _isNewWords &&
-      !_args.fromWorldMap &&
-      uiV2GameIntroApplies(
-        version: watch
-            ? ref.watch(uiVersionProvider)
-            : ref.read(uiVersionProvider),
-        itemId: widget.poolId,
-        kind: FoundationNodeType.newWords,
-        path: (watch
-                ? ref.watch(foundationV2PathProvider)
-                : ref.read(foundationV2PathProvider))
-            .valueOrNull,
-      );
+  /// v2 page: path New Words and path Emoji Speak. World map stays on the old result.
+  bool _useV2({bool watch = false}) {
+    if (_args.fromWorldMap) return false;
+    final path = uiV2OwningPath(
+      widget.poolId,
+      foundation: (watch
+              ? ref.watch(foundationV2PathProvider)
+              : ref.read(foundationV2PathProvider))
+          .valueOrNull,
+      adventure: (watch
+              ? ref.watch(adventureA2PathProvider)
+              : ref.read(adventureA2PathProvider))
+          .valueOrNull,
+    );
+    return uiV2GameIntroApplies(
+      version:
+          watch ? ref.watch(uiVersionProvider) : ref.read(uiVersionProvider),
+      itemId: widget.poolId,
+      kind: _isNewWords
+          ? FoundationNodeType.newWords
+          : FoundationNodeType.emojiSpeak,
+      path: path,
+    );
+  }
 
   EmojiSpeakResultArgs get _args =>
       widget.args ??
@@ -80,7 +91,11 @@ class _EmojiSpeakResultScreenState
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      unawaited(_useV2() ? _playV2DingOnce() : _playBgmOnce());
+      if (!_useV2() || _isNewWords) {
+        // No celebration film before New Words, so the result keeps the
+        // old result music instead of a lone ding.
+        unawaited(_playBgmOnce());
+      }
       _claim = _claimRewards();
     });
   }
@@ -147,8 +162,16 @@ class _EmojiSpeakResultScreenState
       locale: locale,
       unit: unit,
     );
-    const gameName = 'New Words';
-    return Scaffold(
+    final gameName = _isNewWords ? 'New Words' : 'Emoji Speak';
+    return UiV2GameCelebrationGate(
+      celebrate: !_isNewWords,
+      locale: locale,
+      correct: correct,
+      total: total,
+      rewards: uiV2GameCelebrationRewards(_rewards),
+      rewardsSettled: _rewardsSettled,
+      onResultShown: _isNewWords ? null : () => unawaited(_playV2DingOnce()),
+      result: Scaffold(
       backgroundColor: const Color(0xFFFFFCF8),
       body: UiV2GameResultBody(
         locale: locale,
@@ -186,6 +209,7 @@ class _EmojiSpeakResultScreenState
           ),
         ),
       ),
+    ),
     );
   }
 
@@ -194,13 +218,14 @@ class _EmojiSpeakResultScreenState
     _claiming = true;
     if (_args.skipRewards || _isNewWordsDemo) {
       if (!mounted) return;
-      setState(
-        () => _rewards = const MiniGameRewardResult(
+      setState(() {
+        _rewards = const MiniGameRewardResult(
           xpEarned: 0,
           seedsEarned: 0,
           alreadyClaimed: true,
-        ),
-      );
+        );
+        _rewardsSettled = true;
+      });
       return;
     }
     try {
@@ -211,6 +236,7 @@ class _EmojiSpeakResultScreenState
           );
       if (!mounted) return;
       setState(() => _rewards = result);
+      await rememberUiV2GameBadges(ref);
       ref.invalidate(userProfileProvider);
       await refreshLearnPaths(ref);
     } catch (e) {
@@ -224,13 +250,16 @@ class _EmojiSpeakResultScreenState
         ),
       );
     }
+    if (mounted) setState(() => _rewardsSettled = true);
   }
 
   void _playAgain() {
     final replay = _args.replayRoute ??
         (NewWordsPools.hasPool(widget.poolId)
             ? '/learn/new-words/${widget.poolId}/intro'
-            : null);
+            : (!_args.fromWorldMap
+                ? '/learn/emoji-speak/${widget.poolId}/intro'
+                : null));
     if (replay != null && replay.isNotEmpty) {
       context.go(replay);
       return;

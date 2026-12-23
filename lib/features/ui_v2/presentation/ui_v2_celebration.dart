@@ -78,10 +78,18 @@ class _UiV2CelebrationState extends State<UiV2Celebration>
       vsync: this,
       duration: const Duration(milliseconds: 2400),
     )..repeat();
-    // The judges film peaks later (all three 10s, then the cheer).
-    final delay = _perfectFilm == UiV2BigFilm.judges
-        ? const Duration(milliseconds: 4800)
-        : UiV2Celebration.panelDelay(widget.level);
+  }
+
+  /// Counts from the film's first frame, so a slow sound load cannot bring the
+  /// panel up over the ending.
+  void _startPanelTimer() {
+    // Let "Perfect!" land and be read before the panel slides up.
+    final film = _perfectFilm;
+    final delay = film == null
+        ? UiV2Celebration.panelDelay(widget.level)
+        : Duration(
+            milliseconds: (uiV2PerfectWordAt(film) * 1000).round() + 1000);
+    _delayTimer?.cancel();
     _delayTimer = Timer(delay, () {
       if (!mounted) return;
       _delayPassed = true;
@@ -146,28 +154,13 @@ class _UiV2CelebrationState extends State<UiV2Celebration>
             castTurn: widget.castTurn,
             playSound: widget.playSound,
             perfectFilm: _perfectFilm,
+            onStart: _startPanelTimer,
           ),
           if (widget.level == UiV2CelebrationLevel.milestone)
             AnimatedBuilder(
               animation: _controller,
               builder: (context, _) => CustomPaint(
                 painter: _ConfettiPainter(progress: _controller.value),
-              ),
-            ),
-          if (widget.level == UiV2CelebrationLevel.perfect)
-            const Align(
-              alignment: Alignment(0, -0.7),
-              child: Text(
-                'Perfect!',
-                style: TextStyle(
-                  fontFamily: 'LilitaOne',
-                  fontSize: 64,
-                  height: 1,
-                  color: Color(0xFFFFE27A),
-                  shadows: [
-                    Shadow(color: Color(0xFF2E211B), offset: Offset(0, 5)),
-                  ],
-                ),
               ),
             ),
           Align(

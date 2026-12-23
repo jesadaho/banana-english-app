@@ -31,6 +31,7 @@ class ChatSceneSection extends StatelessWidget {
     this.visual,
     this.onReturnToTeacher,
     this.v2 = false,
+    this.fullBleed = false,
   });
 
   final String? bannerAsset;
@@ -72,6 +73,9 @@ class ChatSceneSection extends StatelessWidget {
 
   /// Foundation chapters 1–2 lesson room: studio classroom still, no teacher overlay.
   final bool v2;
+
+  /// The picture goes to the edges of the screen, behind the header.
+  final bool fullBleed;
 
   bool get _showRoleplayScene => roleplayIntro == null && roleplayNpc != null;
 
@@ -121,18 +125,25 @@ class ChatSceneSection extends StatelessWidget {
         animatedTeacher != null && !showRoleplayScene && !besideTeacherSplit;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+      padding: EdgeInsets.symmetric(horizontal: fullBleed ? 0 : AppSpacing.md),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(v2 ? 28 : 20),
+        borderRadius: BorderRadius.circular(fullBleed
+            ? 0
+            : v2
+                ? 28
+                : 20),
         child: Stack(
           fit: StackFit.expand,
           children: [
             _RemoteVisualSplitStage(
               imageUrl: showStageTeacher ? visual?.imageUrl : null,
+              fullBleed: fullBleed,
               teacherMaxHeight: placementTeacherMaxHeight,
               stage: Stack(
                 fit: StackFit.expand,
                 children: [
+                  // A film draws its own background.
+                  if (!fullBleed)
                   _SceneBackground(
                     assetPath: animatedTeacher != null ? null : bannerAsset,
                     coverSimulationId:
@@ -151,7 +162,8 @@ class ChatSceneSection extends StatelessWidget {
                             alignment: Alignment.bottomCenter,
                             child: animatedTeacher!,
                           ),
-                  if (showTeacherSpeaking)
+                  // Full bleed, the words below already say so.
+                  if (showTeacherSpeaking && !fullBleed)
                     Positioned(
                       left: 0,
                       right: 0,
@@ -273,11 +285,16 @@ class _RemoteVisualSplitStage extends StatefulWidget {
   const _RemoteVisualSplitStage({
     required this.stage,
     this.imageUrl,
+    this.fullBleed = false,
     this.teacherMaxHeight,
   });
 
   final Widget stage;
   final String? imageUrl;
+
+  /// The stage goes to the edges of the screen: beside a card it gets smaller
+  /// instead of being cut, so the whole face stays in view.
+  final bool fullBleed;
   final double? teacherMaxHeight;
 
   @override
@@ -369,9 +386,12 @@ class _RemoteVisualSplitStageState extends State<_RemoteVisualSplitStage>
             final split = _split.value;
             final teacherMaxHeight = widget.teacherMaxHeight;
             final hasSeparateCards = teacherMaxHeight != null;
-            final teacherFraction = hasSeparateCards
-                ? _tabletTeacherFraction
-                : _phoneTeacherFraction;
+            final teacherFraction = widget.fullBleed
+                ? .45
+                : hasSeparateCards
+                    ? _tabletTeacherFraction
+                    : _phoneTeacherFraction;
+            final stageScale = widget.fullBleed ? 1 - .44 * split : 1.0;
             final stageWidth = width * (1 - (1 - teacherFraction) * split);
             final stageHeight = teacherMaxHeight == null
                 ? height
@@ -390,9 +410,17 @@ class _RemoteVisualSplitStageState extends State<_RemoteVisualSplitStage>
                     child: ColoredBox(
                       color: AppColors.creamBackground,
                       child: Padding(
-                        padding: hasSeparateCards
-                            ? EdgeInsets.zero
-                            : const EdgeInsets.only(left: 20),
+                        padding: widget.fullBleed
+                            // Clear of the header above and the sheet below.
+                            ? EdgeInsets.fromLTRB(
+                                20,
+                                MediaQuery.viewPaddingOf(context).top + 76,
+                                0,
+                                28,
+                              )
+                            : hasSeparateCards
+                                ? EdgeInsets.zero
+                                : const EdgeInsets.only(left: 20),
                         child: Opacity(
                           opacity: _fade.value,
                           child: Align(
@@ -432,11 +460,18 @@ class _RemoteVisualSplitStageState extends State<_RemoteVisualSplitStage>
                             right: Radius.circular(20 * split),
                           ),
                     child: OverflowBox(
+                      alignment: widget.fullBleed
+                          ? Alignment.topCenter
+                          : Alignment.center,
                       minWidth: width,
                       maxWidth: width,
-                      minHeight: stageHeight,
-                      maxHeight: stageHeight,
-                      child: widget.stage,
+                      minHeight: stageHeight / stageScale,
+                      maxHeight: stageHeight / stageScale,
+                      child: Transform.scale(
+                        scale: stageScale,
+                        alignment: Alignment.topCenter,
+                        child: widget.stage,
+                      ),
                     ),
                   ),
                 ),
@@ -518,8 +553,12 @@ class _LessonTeachingProgressBar extends StatelessWidget {
                                 widthFactor:
                                     (safeStep / safeMax).clamp(0.0, 1.0),
                                 heightFactor: 1,
-                                child: const ColoredBox(
-                                  color: Color(0xFF4FB0F0),
+                                child: const DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: Color(0xFF4FB0F0),
+                                    borderRadius:
+                                        BorderRadius.all(Radius.circular(14)),
+                                  ),
                                 ),
                               ),
                             ),
@@ -529,6 +568,7 @@ class _LessonTeachingProgressBar extends StatelessWidget {
                             child: LinearProgressIndicator(
                               value: safeStep / safeMax,
                               minHeight: 10,
+                              borderRadius: BorderRadius.circular(999),
                               backgroundColor:
                                   AppColors.everydayEnglishSky.withValues(
                                 alpha: 0.22,

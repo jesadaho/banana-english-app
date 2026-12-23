@@ -176,6 +176,134 @@ void main() {
     expect(cover.lengthInBytes, greaterThan(0));
   });
 
+  test('v2 covers path practice nodes, including Adventure A2', () {
+    FoundationPath pathFor({
+      required String pathId,
+      required FoundationNodeType type,
+      required String contentId,
+      String? poolId,
+      String? lessonId,
+    }) {
+      return FoundationPath(
+        pathId: pathId,
+        version: 1,
+        progress: FoundationPathProgress(
+          completedNodeIds: const {},
+          currentNodeId: contentId,
+          completedCount: 0,
+          totalCount: 1,
+        ),
+        chapters: [
+          FoundationPathChapter(
+            id: 'u1',
+            number: 1,
+            emoji: '🙂',
+            titleEn: 'One',
+            titleTh: 'หนึ่ง',
+            items: [
+              FoundationPathNode(
+                id: contentId,
+                code: '1.1',
+                titleEn: 'Practice',
+                titleTh: 'ฝึก',
+                type: type,
+                countsTowardProgress: true,
+                optional: false,
+                comingSoon: false,
+                unlockAfterNodeIds: const [],
+                poolId: poolId,
+                lessonId: lessonId,
+              ),
+            ],
+          ),
+        ],
+      );
+    }
+
+    final emoji = pathFor(
+      pathId: 'foundation_v7',
+      type: FoundationNodeType.emojiSpeak,
+      contentId: 'fnd_v7_u03n02',
+      poolId: 'fnd_v7_u03n02',
+    );
+    final seeAndSay = pathFor(
+      pathId: 'foundation_v7',
+      type: FoundationNodeType.describeIt,
+      contentId: 'fnd_v7_u03n05',
+      poolId: 'fnd_v7_u03n05',
+    );
+    final listenUp = pathFor(
+      pathId: 'adventure_a2',
+      type: FoundationNodeType.listenUp,
+      contentId: 'a2_c01n08',
+      poolId: 'a2_c01n08',
+    );
+    final pronunciation = pathFor(
+      pathId: 'adventure_a2',
+      type: FoundationNodeType.pronunciation,
+      contentId: 'pron_final_s_1',
+      lessonId: 'pron_final_s_1',
+    );
+    final a2Lesson = pathFor(
+      pathId: 'adventure_a2',
+      type: FoundationNodeType.lesson,
+      contentId: 'a2_lesson',
+      lessonId: 'a2_lesson',
+    );
+
+    expect(
+      uiV2GameIntroApplies(
+        version: UiVersion.v2,
+        itemId: 'fnd_v7_u03n02',
+        kind: FoundationNodeType.emojiSpeak,
+        path: emoji,
+      ),
+      isTrue,
+    );
+    expect(
+      uiV2GameIntroApplies(
+        version: UiVersion.v2,
+        itemId: 'fnd_v7_u03n05',
+        kind: FoundationNodeType.describeIt,
+        path: seeAndSay,
+      ),
+      isTrue,
+    );
+    expect(
+      uiV2GameIntroApplies(
+        version: UiVersion.v2,
+        itemId: 'a2_c01n08',
+        kind: FoundationNodeType.listenUp,
+        path: listenUp,
+      ),
+      isTrue,
+    );
+    expect(
+      uiV2LessonApplies(
+        version: UiVersion.v2,
+        lessonId: 'pron_final_s_1',
+        path: pronunciation,
+      ),
+      isTrue,
+    );
+    expect(
+      uiV2LessonApplies(
+        version: UiVersion.v2,
+        lessonId: 'a2_lesson',
+        path: a2Lesson,
+      ),
+      isFalse,
+    );
+    expect(
+      uiV2OwningPath(
+        'a2_c01n08',
+        foundation: emoji,
+        adventure: listenUp,
+      ),
+      listenUp,
+    );
+  });
+
   test('v2 game intro covers a later Foundation say it node', () {
     final path = FoundationPath(
       pathId: 'foundation_v7',

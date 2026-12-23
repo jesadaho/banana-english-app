@@ -7,6 +7,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/analytics/analytics_events.dart';
+import '../../conversation_films/conversation_film.dart';
+import '../../conversation_opening/conversation_opening.dart';
 import '../../../core/analytics/analytics_service.dart';
 import '../../../core/analytics/lesson_session_tracker.dart';
 import '../../../core/analytics/mission_session_tracker.dart';
@@ -502,13 +504,30 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
     _freeTalkOutcomeLogged = false;
     _chatBgmAllowed = true;
     _sessionTimer?.cancel();
-    await _playbackService.stop(resetCloudTtsFallback: true);
+    final stopping = _playbackService.stop(resetCloudTtsFallback: true);
+    // A session already loaded opens the room at once; only its first line
+    // waits for the old sound to stop.
+    if (_ref.read(conversationPrefetchProvider).isReady(
+          _simulationId ?? _scenarioId ?? '',
+        )) {
+      _soundStopping = stopping;
+    } else {
+      await stopping;
+    }
     if (_disposed) return;
     state = ChatRoomState(
       showTranslation: _initialShowTranslation(topicId, _ref),
       isLoading: true,
     );
     await _init();
+  }
+
+  Future<void>? _soundStopping;
+
+  Future<void> _oldSoundStopped() async {
+    final stopping = _soundStopping;
+    _soundStopping = null;
+    await stopping;
   }
 
   /// Async TTS / timers may fire after [dispose]; ignore late state writes.
@@ -1222,7 +1241,8 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
       _isFreeTalk ||
       IntroScript.isIntroTopic(topicId) ||
       _isLesson ||
-      _isScenario;
+      _isScenario ||
+      ConversationFilm.forSimulation(_simulationId) != null;
 
   void _setupTeacherLipSync() {
     if (!_usesTeacherLipSync) return;
@@ -1536,10 +1556,13 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
         'api',
         'POST /sessions simulationId=$simulationId daily=$isDailyMission',
       );
-      final result = await _sessionRepo.startSimulation(
-        simulationId,
-        isDailyMission: isDailyMission,
-      );
+      final result = await (_ref
+              .read(conversationPrefetchProvider)
+              .take<StartSimulationResult>(simulationId) ??
+          _sessionRepo.startSimulation(
+            simulationId,
+            isDailyMission: isDailyMission,
+          ));
       _ref.read(pendingDailyMissionProvider.notifier).state = false;
       _ref.invalidate(userProfileProvider);
       final opening = result.opening;
@@ -1563,6 +1586,8 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
       );
 
       _onSessionReady(simulation: result.simulation);
+      await _oldSoundStopped();
+      if (_disposed) return;
       _speakSimulationTurn(opening);
     } catch (e) {
       _startedLaunchKey = null;
@@ -1595,15 +1620,18 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
     try {
       _debugInit('api', 'POST /sessions interactive_scenario=$scenarioId');
       final isPlacement = scenarioId == OnboardingV2Routes.placementScenarioId;
-      final result = await _sessionRepo.startInteractiveScenario(
-        scenarioId,
-        entrySource: isPlacement
-            ? (_placementEntrySource ?? 'onboarding')
-            : null,
-        learnerName: isPlacement
-            ? _ref.read(onboardingV2Provider).displayName
-            : null,
-      );
+      final result = await (_ref
+              .read(conversationPrefetchProvider)
+              .take<StartInteractiveScenarioResult>(scenarioId) ??
+          _sessionRepo.startInteractiveScenario(
+            scenarioId,
+            entrySource: isPlacement
+                ? (_placementEntrySource ?? 'onboarding')
+                : null,
+            learnerName: isPlacement
+                ? _ref.read(onboardingV2Provider).displayName
+                : null,
+          ));
       _ref.invalidate(userProfileProvider);
       final opening = result.opening;
       _debugInit(
@@ -1634,6 +1662,8 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
       );
 
       _onSessionReady(scenario: result.scenario);
+      await _oldSoundStopped();
+      if (_disposed) return;
       _speakSimulationTurn(opening, onComplete: _startChatBgmIfNeeded);
     } catch (e) {
       _startedLaunchKey = null;
@@ -3623,6 +3653,7 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
     // call [_startChatBgmIfNeeded] and restart music after Leave.
     await _ref.read(freeTalkBgmServiceProvider).stop();
     await _playbackService.stop(resetCloudTtsFallback: true);
+    if (!mounted) return;
     state = const ChatRoomState(isLoading: false);
   }
 

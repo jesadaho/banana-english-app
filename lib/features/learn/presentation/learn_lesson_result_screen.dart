@@ -83,7 +83,11 @@ class _LearnLessonResultScreenState
       final useV2 = uiV2LessonApplies(
         version: ref.read(uiVersionProvider),
         lessonId: widget.lessonId,
-        path: ref.read(foundationV2PathProvider).valueOrNull,
+        path: uiV2OwningPath(
+          widget.lessonId,
+          foundation: ref.read(foundationV2PathProvider).valueOrNull,
+          adventure: ref.read(adventureA2PathProvider).valueOrNull,
+        ),
       );
       // The v2 celebration film already has its own sound.
       if (skipCelebration && useV2) {
@@ -253,7 +257,11 @@ class _LearnLessonResultScreenState
     final useV2 = uiV2LessonApplies(
       version: ref.read(uiVersionProvider),
       lessonId: widget.lessonId,
-      path: ref.read(foundationV2PathProvider).valueOrNull,
+      path: uiV2OwningPath(
+        widget.lessonId,
+        foundation: ref.read(foundationV2PathProvider).valueOrNull,
+        adventure: ref.read(adventureA2PathProvider).valueOrNull,
+      ),
     );
     if (!useV2 || ref.read(pendingLessonBadgesProvider).isEmpty) {
       return returnRoute;
@@ -426,7 +434,11 @@ class _LearnLessonResultScreenState
     final emoji = briefing?.emoji ?? current?.emoji ?? '👋';
     final relatedMissionId =
         EverydayEnglishCourse.itemById(widget.lessonId)?.relatedMissionId;
-    final path = ref.watch(foundationV2PathProvider).valueOrNull;
+    final path = uiV2OwningPath(
+      widget.lessonId,
+      foundation: ref.watch(foundationV2PathProvider).valueOrNull,
+      adventure: ref.watch(adventureA2PathProvider).valueOrNull,
+    );
     final useV2 = uiV2LessonApplies(
       version: ref.watch(uiVersionProvider),
       lessonId: widget.lessonId,

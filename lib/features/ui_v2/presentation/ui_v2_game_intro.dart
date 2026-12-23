@@ -29,22 +29,83 @@ class UiV2GameIntroBody extends StatelessWidget {
   final VoidCallback? onPlay;
   final Widget? invite;
 
+  static ({
+    Color color,
+    Color pale,
+    String art,
+    String kicker,
+    String goal,
+    bool cover,
+  }) _lookFor(MinigamePlayKind kind, ContentLocale locale) {
+    switch (kind) {
+      case MinigamePlayKind.sayIt:
+        return (
+          color: const Color(0xFF438FD0),
+          pale: const Color(0xFFE4F4FF),
+          art: 'assets/images/ui_v2/say-it.png',
+          kicker: ContentLocaleResolver.uiV2SpeakPractice(locale),
+          goal: ContentLocaleResolver.uiV2SayItGoal(locale),
+          cover: true,
+        );
+      case MinigamePlayKind.newWords:
+        return (
+          color: const Color(0xFF299E8E),
+          pale: const Color(0xFFDAFAF4),
+          art: 'assets/images/ui_v2/new-words.png',
+          kicker: ContentLocaleResolver.uiV2VocabPractice(locale),
+          goal: ContentLocaleResolver.uiV2NewWordsGoal(locale),
+          cover: true,
+        );
+      case MinigamePlayKind.emojiSpeak:
+        return (
+          color: const Color(0xFFE0A020),
+          pale: const Color(0xFFFFF4CC),
+          art: 'assets/images/emoji_speak/intro_art.jpg',
+          kicker: ContentLocaleResolver.uiV2SpeakPractice(locale),
+          goal: ContentLocaleResolver.uiV2EmojiSpeakGoal(locale),
+          cover: true,
+        );
+      case MinigamePlayKind.describeIt:
+        return (
+          color: const Color(0xFFE85A7A),
+          pale: const Color(0xFFFFE4EC),
+          art: 'assets/images/describe_it/intro_art.jpg',
+          kicker: ContentLocaleResolver.uiV2SpeakPractice(locale),
+          goal: ContentLocaleResolver.uiV2SeeAndSayGoal(locale),
+          cover: true,
+        );
+      case MinigamePlayKind.listenUp:
+      case MinigamePlayKind.listenDrill:
+        return (
+          color: const Color(0xFF6B5BD2),
+          pale: const Color(0xFFEDE9FF),
+          art: MinigamePlayIntroSpec.listenUpIntroArtAsset,
+          kicker: ContentLocaleResolver.uiV2ListenPractice(locale),
+          goal: ContentLocaleResolver.uiV2ListenUpGoal(locale),
+          cover: true,
+        );
+      case MinigamePlayKind.timeHop:
+        return (
+          color: const Color(0xFF6B5BD2),
+          pale: const Color(0xFFEDE9FF),
+          art: 'assets/images/time_hop/intro_art.jpg',
+          kicker: ContentLocaleResolver.uiV2SpeakPractice(locale),
+          goal: ContentLocaleResolver.uiV2SayItGoal(locale),
+          cover: true,
+        );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final en = ContentLocaleResolver.isEnglish(locale);
     final textStyle = en ? AppTheme.latin : AppTheme.thai;
-    final sayIt = spec.kind == MinigamePlayKind.sayIt;
-    final color = sayIt ? const Color(0xFF438FD0) : const Color(0xFF299E8E);
-    final pale = sayIt ? const Color(0xFFE4F4FF) : const Color(0xFFDAFAF4);
-    final art = sayIt
-        ? 'assets/images/ui_v2/say-it.png'
-        : 'assets/images/ui_v2/new-words.png';
-    final kicker = sayIt
-        ? ContentLocaleResolver.uiV2SpeakPractice(locale)
-        : ContentLocaleResolver.uiV2VocabPractice(locale);
-    final goal = sayIt
-        ? ContentLocaleResolver.uiV2SayItGoal(locale)
-        : ContentLocaleResolver.uiV2NewWordsGoal(locale);
+    final look = _lookFor(spec.kind, locale);
+    final color = look.color;
+    final pale = look.pale;
+    final art = look.art;
+    final kicker = look.kicker;
+    final goal = look.goal;
     final minutes = spec.estimatedSeconds != null && spec.estimatedMinutes <= 0
         ? ContentLocaleResolver.learnEstimatedDuration(
             estimatedMinutes: spec.estimatedMinutes,
@@ -79,7 +140,7 @@ class UiV2GameIntroBody extends StatelessWidget {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(18, 34, 18, 0),
+              padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
               child: AspectRatio(
                 aspectRatio: 4 / 3,
                 child: DecoratedBox(
@@ -93,7 +154,11 @@ class UiV2GameIntroBody extends StatelessWidget {
                   ),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(24),
-                    child: Image.asset(art, fit: BoxFit.cover),
+                    child: look.cover
+                        ? Image.asset(art, fit: BoxFit.cover)
+                        : Center(
+                            child: Image.asset(art, width: 148, height: 148),
+                          ),
                   ),
                 ),
               ),

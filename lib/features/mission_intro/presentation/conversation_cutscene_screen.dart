@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../conversation_films/conversation_film.dart';
+import '../../conversation_films/conversation_film_screen.dart';
 import '../conversation_cutscene.dart';
 import '../../learn/domain/foundation_path.dart';
 import '../mission_start.dart';
@@ -27,6 +29,8 @@ class ConversationCutsceneScreen extends ConsumerStatefulWidget {
 
 class _ConversationCutsceneScreenState
     extends ConsumerState<ConversationCutsceneScreen> {
+  /// A drawn scene takes the place of the clip.
+  late final _film = ConversationFilm.forSimulation(widget.simulationId);
   VideoPlayerController? _controller;
   var _left = false;
   var _started = false;
@@ -34,6 +38,7 @@ class _ConversationCutsceneScreenState
   @override
   void initState() {
     super.initState();
+    if (_film != null) return;
     final fromPath = activeLearnPathFor(widget.simulationId)
         ?.nodeByContentId(widget.simulationId)
         ?.cutsceneUrl
@@ -105,6 +110,10 @@ class _ConversationCutsceneScreenState
 
   @override
   Widget build(BuildContext context) {
+    final film = _film;
+    if (film != null) {
+      return ConversationFilmScreen(film: film, onDone: _continue);
+    }
     final controller = _controller;
     final ready = controller != null && controller.value.isInitialized;
     return Scaffold(

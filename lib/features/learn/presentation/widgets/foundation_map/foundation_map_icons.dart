@@ -152,8 +152,14 @@ class FoundationMapTypeIcon extends StatelessWidget {
       );
     }
 
+    if (node.type == FoundationNodeType.storyBites) {
+      return CustomPaint(
+        size: Size.square(nodeSize * 0.57),
+        painter: StoryTalkIconPainter(color),
+      );
+    }
+
     final glyph = switch (node.type) {
-      FoundationNodeType.storyBites => Icons.movie_rounded,
       FoundationNodeType.explainIt => Icons.lightbulb_rounded,
       _ => null,
     };
@@ -426,6 +432,73 @@ class _StrokeIconPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _StrokeIconPainter oldDelegate) =>
       oldDelegate.kind != kind || oldDelegate.color != color;
+}
+
+/// A film clapperboard whose lower half forms a speech bubble.
+class StoryTalkIconPainter extends CustomPainter {
+  const StoryTalkIconPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty || !size.isFinite) return;
+    final fill = Paint()..color = color;
+
+    canvas.save();
+    canvas.scale(size.width / 48, size.height / 48);
+
+    final board = Path()
+      ..fillType = PathFillType.evenOdd
+      ..moveTo(10, 20)
+      ..lineTo(38, 20)
+      ..quadraticBezierTo(43, 20, 43, 25)
+      ..lineTo(43, 34)
+      ..quadraticBezierTo(43, 39, 38, 39)
+      ..lineTo(21, 39)
+      ..lineTo(13, 44)
+      ..quadraticBezierTo(11.5, 45, 12, 43)
+      ..lineTo(13, 39)
+      ..lineTo(10, 39)
+      ..quadraticBezierTo(5, 39, 5, 34)
+      ..lineTo(5, 25)
+      ..quadraticBezierTo(5, 20, 10, 20)
+      ..close();
+    for (final x in const [16.0, 24.0, 32.0]) {
+      board.addOval(
+        Rect.fromCircle(center: Offset(x, 29.5), radius: 2.05),
+      );
+    }
+    canvas.drawPath(board, fill);
+    canvas.drawCircle(const Offset(8, 20), 2.5, fill);
+
+    canvas.save();
+    canvas.translate(7, 19);
+    canvas.rotate(-.22);
+    final clapper = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(0, -8.5, 37, 8.5),
+          const Radius.circular(2.6),
+        ),
+      );
+    for (final x in const [8.0, 18.0, 28.0]) {
+      clapper
+        ..moveTo(x, -6.9)
+        ..lineTo(x + 3.2, -6.9)
+        ..lineTo(x - 0.8, -1.6)
+        ..lineTo(x - 4, -1.6)
+        ..close();
+    }
+    canvas.drawPath(clapper, fill);
+    canvas.restore();
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant StoryTalkIconPainter oldDelegate) =>
+      oldDelegate.color != color;
 }
 
 /// Three separated, rounded tiers: broad IN → narrower ON → AT tip.

@@ -10,6 +10,10 @@ import '../constants/session_routing.dart';
 import '../theme/app_colors.dart';
 import 'minigame_result_transition.dart';
 import '../../features/clips/clips_access.dart';
+import '../../features/conversation_films/conversation_film.dart';
+import '../../features/conversation_films/film_page.dart';
+import '../../features/conversation_opening/conversation_play_screen.dart';
+import '../../features/conversation_opening/conversation_start_popup.dart';
 import '../../features/time_hop/presentation/time_hop_screen.dart';
 import '../../features/subscription/presentation/pro_game_gate.dart';
 import '../../features/clips/domain/clip_models.dart';
@@ -121,13 +125,15 @@ import '../../features/in_on_at/presentation/in_on_at_hub_screen.dart';
 import '../../features/in_on_at/presentation/in_on_at_learn_screen.dart';
 import '../../features/in_on_at/presentation/in_on_at_play_screen.dart';
 import '../../features/in_on_at/presentation/in_on_at_result_screen.dart';
-import '../../features/in_on_at/presentation/in_on_at_start.dart' show inOnAtPathPassProvider;
+import '../../features/in_on_at/presentation/in_on_at_start.dart'
+    show inOnAtPathPassProvider;
 import '../../features/speak_card/domain/speak_card_rules.dart';
 import '../../features/speak_card/presentation/speak_card_hub_screen.dart';
 import '../../features/speak_card/presentation/speak_card_play_screen.dart';
 import '../../features/speak_card/presentation/speak_card_result_screen.dart';
 import '../../features/speak_card/presentation/word_cards_review_screen.dart';
 import '../../features/listen_drill/presentation/listen_drill_screen.dart';
+import '../../features/story_talk/presentation/story_talk_screen.dart';
 import '../../features/membership/domain/membership_catalog.dart';
 import '../../features/membership/presentation/debug_membership_cards_screen.dart';
 import '../../features/membership/presentation/early_bird_offer_screen.dart';
@@ -290,6 +296,7 @@ GoRouter createAppRouter(SharedPreferences prefs) {
           child: const Ov2LandingScreen(preview: true),
         ),
       ),
+
       /// Current flow (v2 screens + v3 notify after Teacher Bee).
       GoRoute(
         path: '/debug/onboarding-v3',
@@ -483,9 +490,8 @@ GoRouter createAppRouter(SharedPreferences prefs) {
             _ => q['plan'] != 'max',
           };
           return MembershipSalesScreen(
-            initialPlan: q['plan'] == 'max'
-                ? MembershipPlan.proMax
-                : MembershipPlan.pro,
+            initialPlan:
+                q['plan'] == 'max' ? MembershipPlan.proMax : MembershipPlan.pro,
             initialPeriod: initialPeriod,
             serverDefault: serverDefault,
             source: q['source'],
@@ -582,9 +588,37 @@ GoRouter createAppRouter(SharedPreferences prefs) {
       ),
       GoRoute(
         path: '/learn/scenario/:scenarioId',
-        builder: (context, state) {
+        pageBuilder: (context, state) {
           final scenarioId = state.pathParameters['scenarioId']!;
-          return ScenarioIntroScreen(scenarioId: scenarioId);
+          if (ConversationFilm.forScenario(scenarioId) case final film?) {
+            return conversationStartPopupPage(
+              pageKey: state.pageKey,
+              child: ConversationStartPopup.scenario(
+                  id: scenarioId, film: film),
+            );
+          }
+          return plainPage(state, ScenarioIntroScreen(scenarioId: scenarioId));
+        },
+      ),
+      GoRoute(
+        path: '/learn/scenario/:scenarioId/play',
+        redirect: (context, state) {
+          final scenarioId = state.pathParameters['scenarioId']!;
+          return ConversationFilm.forScenario(scenarioId) == null
+              ? '/learn/scenario/$scenarioId'
+              : null;
+        },
+        pageBuilder: (context, state) {
+          final scenarioId = state.pathParameters['scenarioId']!;
+          return fadeMinigameResultPage(
+            pageKey: state.pageKey,
+            child: ConversationPlayScreen(
+              id: scenarioId,
+              film: ConversationFilm.forScenario(scenarioId)!,
+              isScenario: true,
+              watch: state.uri.queryParameters['watch'] == '1',
+            ),
+          );
         },
       ),
       GoRoute(
@@ -634,6 +668,13 @@ GoRouter createAppRouter(SharedPreferences prefs) {
           child: ListenDrillScreen(
             poolId: state.pathParameters['poolId']!,
           ),
+        ),
+      ),
+      GoRoute(
+        path: '/learn/story-talk/:storyId',
+        pageBuilder: (context, state) => minigamePlayPage(
+          pageKey: state.pageKey,
+          child: StoryTalkScreen(storyId: state.pathParameters['storyId']!),
         ),
       ),
       GoRoute(
@@ -691,9 +732,9 @@ GoRouter createAppRouter(SharedPreferences prefs) {
                 ref.read(inOnAtPathPassProvider) ==
                 state.pathParameters['topicId'],
             child: InOnAtLearnScreen(
-          topicId: state.pathParameters['topicId']!,
-          preview: state.uri.queryParameters['preview'] == '1',
-        )),
+              topicId: state.pathParameters['topicId']!,
+              preview: state.uri.queryParameters['preview'] == '1',
+            )),
       ),
       GoRoute(
         path: '/games/in-on-at/:topicId',
@@ -718,9 +759,9 @@ GoRouter createAppRouter(SharedPreferences prefs) {
                     ref.read(inOnAtPathPassProvider) ==
                     state.pathParameters['topicId'],
                 child: InOnAtResultScreen(
-              topicId: state.pathParameters['topicId']!,
-              args: extra is InOnAtResultArgs ? extra : null,
-            )),
+                  topicId: state.pathParameters['topicId']!,
+                  args: extra is InOnAtResultArgs ? extra : null,
+                )),
           );
         },
       ),
@@ -1117,12 +1158,46 @@ GoRouter createAppRouter(SharedPreferences prefs) {
       ),
       GoRoute(
         path: '/mission/:simulationId',
-        builder: (context, state) {
+        pageBuilder: (context, state) {
           final simulationId = state.pathParameters['simulationId']!;
           final isDailyMission = state.uri.queryParameters['daily'] == '1';
-          return MissionIntroScreen(
-            simulationId: simulationId,
-            isDailyMission: isDailyMission,
+          if (ConversationFilm.forSimulation(simulationId) case final film?) {
+            return conversationStartPopupPage(
+              pageKey: state.pageKey,
+              child: ConversationStartPopup.simulation(
+                id: simulationId,
+                film: film,
+                isDailyMission: isDailyMission,
+              ),
+            );
+          }
+          return plainPage(
+            state,
+            MissionIntroScreen(
+              simulationId: simulationId,
+              isDailyMission: isDailyMission,
+            ),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/mission/:simulationId/play',
+        redirect: (context, state) {
+          final simulationId = state.pathParameters['simulationId']!;
+          return ConversationFilm.forSimulation(simulationId) == null
+              ? '/mission/$simulationId'
+              : null;
+        },
+        pageBuilder: (context, state) {
+          final simulationId = state.pathParameters['simulationId']!;
+          return fadeMinigameResultPage(
+            pageKey: state.pageKey,
+            child: ConversationPlayScreen(
+              id: simulationId,
+              film: ConversationFilm.forSimulation(simulationId)!,
+              isDailyMission: state.uri.queryParameters['daily'] == '1',
+              watch: state.uri.queryParameters['watch'] == '1',
+            ),
           );
         },
       ),
@@ -1245,14 +1320,18 @@ GoRouter createAppRouter(SharedPreferences prefs) {
       ),
       GoRoute(
         path: '/chat/simulation/:simulationId',
-        builder: (context, state) {
+        pageBuilder: (context, state) {
           final simulationId = state.pathParameters['simulationId']!;
           final chatKey = simulationChatKey(simulationId);
           final sessionKey = state.uri.queryParameters['t'] ?? 'default';
-          return ChatRoomScreen(
-            key: ValueKey('$chatKey-$sessionKey'),
-            topicId: chatKey,
-            launchKey: sessionKey,
+          return chatPageAfterFilm(
+            state,
+            ConversationFilm.forSimulation(simulationId),
+            ChatRoomScreen(
+              key: ValueKey('$chatKey-$sessionKey'),
+              topicId: chatKey,
+              launchKey: sessionKey,
+            ),
           );
         },
       ),
@@ -1271,19 +1350,24 @@ GoRouter createAppRouter(SharedPreferences prefs) {
       ),
       GoRoute(
         path: '/chat/scenario/:scenarioId',
-        builder: (context, state) {
+        pageBuilder: (context, state) {
           final scenarioId = state.pathParameters['scenarioId']!;
           final chatKey = scenarioChatKey(scenarioId);
           final sessionKey = state.uri.queryParameters['t'] ?? 'default';
           final from = state.uri.queryParameters['from'];
-          return ChatRoomScreen(
-            key: ValueKey('$chatKey-$sessionKey'),
-            topicId: chatKey,
-            launchKey: sessionKey,
-            fromOnboarding:
-                from == 'onboarding-v2' || from == 'growth' || from == 'debug',
-            fromGrowth: from == 'growth',
-            fromDebug: from == 'debug',
+          return chatPageAfterFilm(
+            state,
+            ConversationFilm.forScenario(scenarioId),
+            ChatRoomScreen(
+              key: ValueKey('$chatKey-$sessionKey'),
+              topicId: chatKey,
+              launchKey: sessionKey,
+              fromOnboarding: from == 'onboarding-v2' ||
+                  from == 'growth' ||
+                  from == 'debug',
+              fromGrowth: from == 'growth',
+              fromDebug: from == 'debug',
+            ),
           );
         },
       ),

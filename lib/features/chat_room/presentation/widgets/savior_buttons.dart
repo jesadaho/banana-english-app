@@ -16,6 +16,7 @@ class MicButton extends StatefulWidget {
     this.size = 88,
     this.color,
     this.inkBorder = false,
+    this.iconColor,
   });
 
   final ChatCharacterState state;
@@ -28,6 +29,9 @@ class MicButton extends StatefulWidget {
 
   /// UI v2: dark outline and a short ink shadow, matching the studio mic.
   final bool inkBorder;
+
+  /// Idle icon color; white while recording. Defaults to white.
+  final Color? iconColor;
 
   @override
   State<MicButton> createState() => _MicButtonState();
@@ -213,7 +217,9 @@ class _MicButtonState extends State<MicButton>
                 child: Icon(
                   isListening || isPreparing ? Icons.mic : Icons.mic_none,
                   size: widget.size * 0.44,
-                  color: AppColors.white,
+                  color: isListening
+                      ? AppColors.white
+                      : widget.iconColor ?? AppColors.white,
                 ),
               ),
             ),

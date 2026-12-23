@@ -31,6 +31,14 @@ UiV2BigFilm pickUiV2PerfectFilm([Random? random]) {
       options[(random ?? Random()).nextInt(options.length)];
 }
 
+/// When the film pays off: the teacher is fully grown, lands on the moon, or
+/// gets the last 10. "Perfect!" pops here, so it never gives the ending away.
+double uiV2PerfectWordAt(UiV2BigFilm film) => switch (film) {
+      UiV2BigFilm.giant => 2.2,
+      UiV2BigFilm.moon => 4.55,
+      UiV2BigFilm.judges => 4.2,
+    };
+
 /// Celebration films drawn in Flutter: Nice, Great, Perfect, and the moon.
 class FlutterCelebrationFilm extends StatefulWidget {
   const FlutterCelebrationFilm({
@@ -39,6 +47,7 @@ class FlutterCelebrationFilm extends StatefulWidget {
     required this.castTurn,
     this.playSound = true,
     this.perfectFilm,
+    this.onStart,
   });
 
   final UiV2CelebrationLevel level;
@@ -47,6 +56,9 @@ class FlutterCelebrationFilm extends StatefulWidget {
 
   /// Forces the Perfect film (previews); null picks one at random.
   final UiV2BigFilm? perfectFilm;
+
+  /// The first frame moves (the film waits briefly for its sound).
+  final VoidCallback? onStart;
 
   @override
   State<FlutterCelebrationFilm> createState() => _FlutterCelebrationFilmState();
@@ -86,24 +98,27 @@ class _FlutterCelebrationFilmState extends State<FlutterCelebrationFilm>
       }
     });
     final player = _player = widget.playSound ? AudioPlayer() : null;
-    if (player != null &&
-        (widget.level == UiV2CelebrationLevel.perfect ||
-            widget.level == UiV2CelebrationLevel.milestone)) {
-      _audioLeadTimer = Timer(const Duration(seconds: 1), _startAfterAudio);
+    if (player != null) {
+      final big = _bigFilm != null;
+      _audioLeadTimer =
+          Timer(Duration(milliseconds: big ? 1000 : 400), _startAfterAudio);
       // Each film keeps its own music.
       final sound = switch (_bigFilm) {
         UiV2BigFilm.moon => 'milestone',
         UiV2BigFilm.judges => 'judges',
-        _ => 'perfect',
+        UiV2BigFilm.giant => 'perfect',
+        null => widget.level.name,
       };
       unawaited(playCelebrationSound(player, level: sound)
           .whenComplete(_startAfterAudio));
     } else {
-      _ticker.start();
-      if (player != null) {
-        unawaited(playCelebrationSound(player, level: widget.level.name));
-      }
+      _start();
     }
+  }
+
+  void _start() {
+    _ticker.start();
+    widget.onStart?.call();
   }
 
   void _startAfterAudio() {
@@ -111,7 +126,7 @@ class _FlutterCelebrationFilmState extends State<FlutterCelebrationFilm>
     if (timer == null) return;
     timer.cancel();
     _audioLeadTimer = null;
-    _ticker.start();
+    _start();
   }
 
   @override
@@ -134,14 +149,55 @@ class _FlutterCelebrationFilmState extends State<FlutterCelebrationFilm>
 
   @override
   Widget build(BuildContext context) {
+    final seconds = _elapsed.inMilliseconds / 1000;
+    final film = _bigFilm;
     return CustomPaint(
       painter: _CelebrationPainter(
         level: widget.level,
         castTurn: widget.castTurn,
-        bigFilm: _bigFilm,
-        seconds: _elapsed.inMilliseconds / 1000,
+        bigFilm: film,
+        seconds: seconds,
       ),
-      child: const SizedBox.expand(),
+      child: SizedBox.expand(
+        child: widget.level == UiV2CelebrationLevel.perfect && film != null
+            ? _PerfectWord(since: seconds - uiV2PerfectWordAt(film))
+            : null,
+      ),
+    );
+  }
+}
+
+/// "Perfect!" slams in with a small overshoot, like the Nice and Great words.
+class _PerfectWord extends StatelessWidget {
+  const _PerfectWord({required this.since});
+
+  /// Seconds since the film paid off; negative while it is still building up.
+  final double since;
+
+  @override
+  Widget build(BuildContext context) {
+    if (since < 0) return const SizedBox.shrink();
+    final pop = Curves.easeOutBack.transform((since / .32).clamp(0.0, 1.0));
+    return Align(
+      alignment: const Alignment(0, -0.7),
+      child: Opacity(
+        opacity: (since / .1).clamp(0.0, 1.0),
+        child: Transform.scale(
+          scale: 2.1 - 1.1 * pop,
+          child: const Text(
+            'Perfect!',
+            style: TextStyle(
+              fontFamily: 'LilitaOne',
+              fontSize: 64,
+              height: 1,
+              color: Color(0xFFFFE27A),
+              shadows: [
+                Shadow(color: Color(0xFF2E211B), offset: Offset(0, 5)),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

@@ -1,4 +1,5 @@
 import '../../../domain/entities/entities.dart';
+import '../../story_talk/domain/story_talk.dart';
 import 'foundation_v5_content.dart';
 
 /// Node kinds served by GET /learn-path/foundation-v2.
@@ -15,6 +16,8 @@ enum FoundationNodeType {
   infoTask,
   interactiveScenario,
   listenUp,
+
+  /// Shown as Story Talk: a short scene, then three spoken answers.
   storyBites,
   explainIt,
   inOnAt,
@@ -187,7 +190,7 @@ class FoundationPathNode {
       case FoundationNodeType.listenDrill:
         return '🎧';
       case FoundationNodeType.storyBites:
-        return '🎬';
+        return '💬';
       case FoundationNodeType.explainIt:
         return '🧠';
       case FoundationNodeType.inOnAt:
@@ -718,7 +721,11 @@ class FoundationPath {
       case FoundationNodeType.listenUp:
         return '/learn/listen-up/${node.poolId ?? node.id}/intro';
       case FoundationNodeType.storyBites:
-        return '/learn/story-bites/${node.poolId ?? node.id}';
+        final story = node.poolId ?? node.id;
+        // Scenes drawn in the app; the rest play a clip.
+        return storyTalkIds.contains(story)
+            ? '/learn/story-talk/$story'
+            : '/learn/story-bites/$story';
       case FoundationNodeType.wordCards:
         return '/learn/word-cards/${node.poolId ?? node.id}';
       case FoundationNodeType.listenDrill:

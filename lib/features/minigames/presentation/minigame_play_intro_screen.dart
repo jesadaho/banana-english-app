@@ -179,13 +179,24 @@ class _MinigamePlayIntroScreenState
       MinigamePlayKind.timeHop => MinigameConfirmCopy.timeHopBlurb(locale),
     };
 
-    final path = ref.watch(foundationV2PathProvider).valueOrNull;
-    final gameKind = spec.kind == MinigamePlayKind.sayIt
-        ? FoundationNodeType.sayIt
-        : spec.kind == MinigamePlayKind.newWords
-            ? FoundationNodeType.newWords
-            : null;
+    final path = uiV2OwningPath(
+      widget.itemId,
+      foundation: ref.watch(foundationV2PathProvider).valueOrNull,
+      adventure: ref.watch(adventureA2PathProvider).valueOrNull,
+    );
+    final gameKind = switch (spec.kind) {
+      MinigamePlayKind.sayIt => FoundationNodeType.sayIt,
+      MinigamePlayKind.newWords => FoundationNodeType.newWords,
+      MinigamePlayKind.emojiSpeak => FoundationNodeType.emojiSpeak,
+      MinigamePlayKind.describeIt => FoundationNodeType.describeIt,
+      MinigamePlayKind.listenUp => FoundationNodeType.listenUp,
+      MinigamePlayKind.listenDrill => FoundationNodeType.listenDrill,
+      MinigamePlayKind.timeHop => null,
+    };
+    final pathGame =
+        spec.kind != MinigamePlayKind.describeIt || spec.fromFoundation;
     final useV2 = gameKind != null &&
+        pathGame &&
         uiV2GameIntroApplies(
           version: ref.watch(uiVersionProvider),
           itemId: widget.itemId,
@@ -217,16 +228,15 @@ class _MinigamePlayIntroScreenState
             canPlay: canPlay,
             onBack: _onBack,
             onPlay: canPlay ? _play : null,
-            invite:
-                !affordable && !_starting
-                    ? const Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          RewardedBananaCard(),
-                          InviteFriendsCard(),
-                        ],
-                      )
-                    : null,
+            invite: !affordable && !_starting
+                ? const Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      RewardedBananaCard(),
+                      InviteFriendsCard(),
+                    ],
+                  )
+                : null,
           ),
         ),
       );
@@ -273,12 +283,22 @@ class _MinigamePlayIntroScreenState
               else
                 Stack(
                   children: [
-                    MissionBanner(
-                      assetPath: spec.bannerAsset,
-                      fallbackEmoji: spec.gameEmoji,
-                      height: 200,
-                      borderRadius: 0,
-                    ),
+                    if (_usesIntroArt(spec))
+                      AspectRatio(
+                        aspectRatio: 4 / 3,
+                        child: Image.asset(
+                          spec.bannerAsset,
+                          fit: BoxFit.cover,
+                          width: double.infinity,
+                        ),
+                      )
+                    else
+                      MissionBanner(
+                        assetPath: spec.bannerAsset,
+                        fallbackEmoji: spec.gameEmoji,
+                        height: 200,
+                        borderRadius: 0,
+                      ),
                     Positioned(
                       top: AppSpacing.md,
                       left: AppSpacing.md,
@@ -637,5 +657,21 @@ class _BananaCostLeading extends StatelessWidget {
         ),
       ],
     );
+  }
+}
+
+/// Path games use the big art; See & Say from the Games tab keeps its banner.
+bool _usesIntroArt(MinigamePlayIntroSpec spec) {
+  switch (spec.kind) {
+    case MinigamePlayKind.describeIt:
+      return spec.fromFoundation;
+    case MinigamePlayKind.emojiSpeak:
+    case MinigamePlayKind.listenUp:
+    case MinigamePlayKind.listenDrill:
+      return true;
+    case MinigamePlayKind.sayIt:
+    case MinigamePlayKind.newWords:
+    case MinigamePlayKind.timeHop:
+      return false;
   }
 }

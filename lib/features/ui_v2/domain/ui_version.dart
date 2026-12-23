@@ -122,10 +122,14 @@ bool uiV2LessonApplies({
 }) {
   if (version != UiVersion.v2) return false;
   final resolved = path ?? activeLearnPathFor(lessonId);
-  if (resolved != null && _isFoundationPath(resolved)) {
+  if (resolved != null) {
     final node = resolved.nodeByContentId(lessonId);
     if (node != null) {
-      if (node.type != FoundationNodeType.lesson) return false;
+      final pronunciation = node.type == FoundationNodeType.pronunciation;
+      if (node.type != FoundationNodeType.lesson && !pronunciation) {
+        return false;
+      }
+      if (!pronunciation && !_isFoundationPath(resolved)) return false;
       return _chapterUsesUiV2(_chapterForContent(resolved, lessonId));
     }
   }
@@ -139,11 +143,9 @@ bool uiV2GameIntroApplies({
   FoundationPath? path,
 }) {
   if (version != UiVersion.v2) return false;
-  if (kind != FoundationNodeType.sayIt && kind != FoundationNodeType.newWords) {
-    return false;
-  }
+  if (!_uiV2GameKind(kind)) return false;
   final resolved = path ?? activeLearnPathFor(itemId);
-  if (resolved != null && _isFoundationPath(resolved)) {
+  if (resolved != null) {
     final node = resolved.nodeByContentId(itemId);
     if (node != null) {
       if (node.type != kind) return false;
@@ -153,7 +155,30 @@ bool uiV2GameIntroApplies({
   if (kind == FoundationNodeType.sayIt) {
     return uiV2FallbackSayItIds.contains(itemId);
   }
-  return uiV2FallbackNewWordsIds.contains(itemId);
+  if (kind == FoundationNodeType.newWords) {
+    return uiV2FallbackNewWordsIds.contains(itemId);
+  }
+  return false;
+}
+
+bool _uiV2GameKind(FoundationNodeType kind) =>
+    kind == FoundationNodeType.sayIt ||
+    kind == FoundationNodeType.newWords ||
+    kind == FoundationNodeType.emojiSpeak ||
+    kind == FoundationNodeType.describeIt ||
+    kind == FoundationNodeType.listenUp ||
+    kind == FoundationNodeType.listenDrill ||
+    kind == FoundationNodeType.storyBites;
+
+/// Path that owns [contentId]. Foundation wins when both maps contain it.
+FoundationPath? uiV2OwningPath(
+  String contentId, {
+  FoundationPath? foundation,
+  FoundationPath? adventure,
+}) {
+  if (foundation?.nodeByContentId(contentId) != null) return foundation;
+  if (adventure?.nodeByContentId(contentId) != null) return adventure;
+  return foundation ?? adventure;
 }
 
 String? lessonIdFromMicNextRoute(String nextRoute) {

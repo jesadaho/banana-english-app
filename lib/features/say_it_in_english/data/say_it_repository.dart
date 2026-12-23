@@ -1,3 +1,4 @@
+import '../../../domain/entities/entities.dart';
 import '../domain/say_it_item.dart';
 import '../domain/say_it_topics.dart';
 
@@ -12,7 +13,7 @@ abstract class SayItRepository {
   Future<void> startTopic(String topicId, {bool fromHub = false});
 
   /// Record path completion rewards (Foundation Say It nodes).
-  Future<void> completeTopic(
+  Future<MiniGameRewardResult?> completeTopic(
     String topicId, {
     int? correctCount,
     int? totalCount,

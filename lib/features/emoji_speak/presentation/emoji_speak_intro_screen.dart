@@ -64,7 +64,8 @@ class _EmojiSpeakIntroScreenState extends ConsumerState<EmojiSpeakIntroScreen> {
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(16),
             child: _WeeklyLeaderboardCard(
-              initialEvent: initialEvent,              locale: locale,
+              initialEvent: initialEvent,
+              locale: locale,
               english: en,
               textStyle: en ? AppTheme.latin : AppTheme.thai,
               purple: _purple,
@@ -158,13 +159,15 @@ class _EmojiSpeakIntroScreenState extends ConsumerState<EmojiSpeakIntroScreen> {
                   ActiveEventBanners(
                     gameKey: 'emoji_speak_endless',
                     onOpenBoard: () => _showBoard(event: true),
-                    onPlay: () => showEmojiSpeakEndlessConfirmSheet(context, ref),
+                    onPlay: () =>
+                        showEmojiSpeakEndlessConfirmSheet(context, ref),
                   ),
                   _Hero(
                     english: en,
                     best: best,
                     christmasEndsAt: christmasEndsAt,
-                    onPlay: () => showEmojiSpeakEndlessConfirmSheet(context, ref),
+                    onPlay: () =>
+                        showEmojiSpeakEndlessConfirmSheet(context, ref),
                   ),
                   for (final group in groups) ...[
                     _GroupHeader(
@@ -187,14 +190,13 @@ class _EmojiSpeakIntroScreenState extends ConsumerState<EmojiSpeakIntroScreen> {
                     LayoutBuilder(
                       builder: (context, constraints) {
                         const gap = 12.0;
-                        final columns =
-                            constraints.maxWidth < 300 ||
+                        final columns = constraints.maxWidth < 300 ||
                                 MediaQuery.textScalerOf(context).scale(14) > 20
                             ? 1
                             : 2;
                         final width =
                             (constraints.maxWidth - gap * (columns - 1)) /
-                            columns;
+                                columns;
                         return Wrap(
                           spacing: gap,
                           runSpacing: gap,
@@ -235,13 +237,12 @@ String _groupFor(String id) {
   return 'พื้นฐาน';
 }
 
-typedef _TextStyleBuilder =
-    TextStyle Function({
-      double? fontSize,
-      FontWeight? fontWeight,
-      Color? color,
-      double? height,
-    });
+typedef _TextStyleBuilder = TextStyle Function({
+  double? fontSize,
+  FontWeight? fontWeight,
+  Color? color,
+  double? height,
+});
 
 class _Hero extends StatelessWidget {
   const _Hero({
@@ -258,12 +259,32 @@ class _Hero extends StatelessWidget {
   final DateTime? christmasEndsAt;
 
   static const _thMonths = [
-    'ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.',
-    'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.',
+    'ม.ค.',
+    'ก.พ.',
+    'มี.ค.',
+    'เม.ย.',
+    'พ.ค.',
+    'มิ.ย.',
+    'ก.ค.',
+    'ส.ค.',
+    'ก.ย.',
+    'ต.ค.',
+    'พ.ย.',
+    'ธ.ค.',
   ];
   static const _enMonths = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
   ];
 
   String _until(DateTime ends) {
@@ -327,142 +348,144 @@ class _Hero extends StatelessWidget {
               ),
           ],
           Column(
-        children: [
-          Row(
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        'Emoji Speak',
-                        style: AppTheme.latin(
-                          fontSize: 30,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      english
-                          ? 'Look at the emoji.\nSay the word in English.'
-                          : 'ดูอีโมจิ แล้วพูด\nคำศัพท์เป็นภาษาอังกฤษ',
-                      style: style(
-                        fontSize: 14,
-                        height: 1.5,
-                        color: Colors.white,
-                      ),
-                    ),
-                    if (xmas) ...[
-                      const SizedBox(height: 10),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: gold,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          '${english ? '🎄 Christmas Edition' : '🎄 ฉบับคริสต์มาส'}'
-                          ' · ${_until(christmasEndsAt!)}',
-                          style: AppTheme.thai(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            color: night,
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            'Emoji Speak',
+                            style: AppTheme.latin(
+                              fontSize: 30,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
-                  ],
-                ),
+                        const SizedBox(height: 8),
+                        Text(
+                          english
+                              ? 'Look at the emoji.\nSay the word in English.'
+                              : 'ดูอีโมจิ แล้วพูด\nคำศัพท์เป็นภาษาอังกฤษ',
+                          style: style(
+                            fontSize: 14,
+                            height: 1.5,
+                            color: Colors.white,
+                          ),
+                        ),
+                        if (xmas) ...[
+                          const SizedBox(height: 10),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: gold,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              '${english ? '🎄 Christmas Edition' : '🎄 ฉบับคริสต์มาส'}'
+                              ' · ${_until(christmasEndsAt!)}',
+                              style: AppTheme.thai(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: night,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Image.asset(
+                    'assets/images/emoji_speak/game_icon.webp',
+                    width: 90,
+                    height: 90,
+                    fit: BoxFit.contain,
+                    excludeFromSemantics: true,
+                  ),
+                ],
               ),
-              const SizedBox(width: 12),
-              Image.asset(
-                'assets/images/emoji_speak/game_icon.webp',
-                width: 90,
-                height: 90,
-                fit: BoxFit.contain,
-                excludeFromSemantics: true,
+              const SizedBox(height: 18),
+              Material(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                child: InkWell(
+                  onTap: onPlay,
+                  borderRadius: BorderRadius.circular(16),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 42,
+                          height: 42,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: xmas
+                                ? const Color(0xFFE53935)
+                                : AppColors.bananaYellow,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: xmas
+                              ? Text('🎄', style: AppTheme.emoji(22))
+                              : const Icon(
+                                  Icons.all_inclusive_rounded,
+                                  color: _navy,
+                                ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                xmas
+                                    ? 'Christmas Challenge'
+                                    : 'Endless Challenge',
+                                style: style(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                  color: _navy,
+                                ),
+                              ),
+                              if (xmas || best > 0)
+                                Text(
+                                  [
+                                    if (xmas)
+                                      english
+                                          ? 'Scores count for the event'
+                                          : 'คะแนนนับเข้า event',
+                                    if (best > 0)
+                                      english
+                                          ? 'Best score $best'
+                                          : 'คะแนนสูงสุด $best',
+                                  ].join(' · '),
+                                  style: style(
+                                    fontSize: 12,
+                                    color: AppColors.mutedGray,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        Icon(
+                          Icons.play_arrow_rounded,
+                          color: xmas ? const Color(0xFFE53935) : _purple,
+                          size: 28,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 18),
-          Material(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            child: InkWell(
-              onTap: onPlay,
-              borderRadius: BorderRadius.circular(16),
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 42,
-                      height: 42,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: xmas
-                            ? const Color(0xFFE53935)
-                            : AppColors.bananaYellow,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: xmas
-                          ? Text('🎄', style: AppTheme.emoji(22))
-                          : const Icon(
-                              Icons.all_inclusive_rounded,
-                              color: _navy,
-                            ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            xmas ? 'Christmas Challenge' : 'Endless Challenge',
-                            style: style(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                              color: _navy,
-                            ),
-                          ),
-                          if (xmas || best > 0)
-                            Text(
-                              [
-                                if (xmas)
-                                  english
-                                      ? 'Scores count for the event'
-                                      : 'คะแนนนับเข้า event',
-                                if (best > 0)
-                                  english
-                                      ? 'Best score $best'
-                                      : 'คะแนนสูงสุด $best',
-                              ].join(' · '),
-                              style: style(
-                                fontSize: 12,
-                                color: AppColors.mutedGray,
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                    Icon(
-                      Icons.play_arrow_rounded,
-                      color: xmas ? const Color(0xFFE53935) : _purple,
-                      size: 28,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
         ],
       ),
     );
@@ -483,9 +506,8 @@ class _GroupHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = english ? AppTheme.latin : AppTheme.thai;
-    final label = english
-        ? '$done/$total completed'
-        : 'จบแล้ว $done/$total หมวด';
+    final label =
+        english ? '$done/$total completed' : 'จบแล้ว $done/$total หมวด';
     return Padding(
       padding: const EdgeInsets.fromLTRB(2, 24, 2, 12),
       child: Column(
@@ -545,18 +567,21 @@ class _PackCard extends ConsumerWidget {
     final catalog = ref.watch(emojiSpeakPracticeCatalogProvider);
     final keys = catalog.valueOrNull?[stage.poolId];
     final total = keys?.length;
-    final done = keys == null ? practiced.length : practiced.intersection(keys).length;
+    final done =
+        keys == null ? practiced.length : practiced.intersection(keys).length;
     final progressLabel = english
-        ? (total == null ? 'Practiced $done questions' : 'Practiced $done/$total questions')
+        ? (total == null
+            ? 'Practiced $done questions'
+            : 'Practiced $done/$total questions')
         : (total == null ? 'ฝึกแล้ว $done ข้อ' : 'ฝึกแล้ว $done/$total ข้อ');
     final style = english ? AppTheme.latin : AppTheme.thai;
     final status = locked
         ? (english ? 'Locked' : 'ยังไม่ปลดล็อก')
         : perfect
-        ? (english ? 'Perfect round' : 'เคยตอบถูกครบ')
-        : completed
-        ? (english ? 'Completed' : 'เล่นจบแล้ว')
-        : (english ? 'Ready to play' : 'พร้อมฝึก');
+            ? (english ? 'Perfect round' : 'เคยตอบถูกครบ')
+            : completed
+                ? (english ? 'Completed' : 'เล่นจบแล้ว')
+                : (english ? 'Ready to play' : 'พร้อมฝึก');
     return Material(
       color: Colors.white,
       borderRadius: BorderRadius.circular(18),
@@ -584,15 +609,15 @@ class _PackCard extends ConsumerWidget {
                       locked
                           ? Icons.lock_outline_rounded
                           : perfect
-                          ? Icons.star_rounded
-                          : completed
-                          ? Icons.check_circle_rounded
-                          : Icons.chevron_right_rounded,
+                              ? Icons.star_rounded
+                              : completed
+                                  ? Icons.check_circle_rounded
+                                  : Icons.chevron_right_rounded,
                       color: perfect && !locked
                           ? const Color(0xFFE4AC16)
                           : completed && !locked
-                          ? _purple
-                          : AppColors.mutedGray,
+                              ? _purple
+                              : AppColors.mutedGray,
                       size: 21,
                     ),
                   ],
@@ -631,9 +656,11 @@ class _PackCard extends ConsumerWidget {
                   const SizedBox(height: 5)
                 else
                   InkWell(
-                    onTap: () => ref.invalidate(emojiSpeakPracticeCatalogProvider),
-                    child: Text(english ? 'Retry progress' : 'โหลดข้อมูลอีกครั้ง',
-                      style: style(fontSize: 11, color: _purple)),
+                    onTap: () =>
+                        ref.invalidate(emojiSpeakPracticeCatalogProvider),
+                    child: Text(
+                        english ? 'Retry progress' : 'โหลดข้อมูลอีกครั้ง',
+                        style: style(fontSize: 11, color: _purple)),
                   ),
               ],
             ),

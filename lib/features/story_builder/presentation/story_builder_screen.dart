@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/reveal_hold.dart';
 import '../../../core/feedback/correct_success_feedback.dart';
 import '../../../core/services/groq_stt_service.dart';
 import '../../../core/services/mic_session_flow.dart';
@@ -52,6 +53,7 @@ class _StoryBuilderScreenState extends ConsumerState<StoryBuilderScreen> {
   String? _transcript;
   StoryBuilderAnswerTier? _lastSuccessTier;
   Timer? _successAdvanceTimer;
+  final _revealHold = RevealHold();
   bool _finishing = false;
   bool _sttSoftRetry = false;
 
@@ -74,6 +76,7 @@ class _StoryBuilderScreenState extends ConsumerState<StoryBuilderScreen> {
   @override
   void dispose() {
     _successAdvanceTimer?.cancel();
+    _revealHold.cancel();
     unawaited(_sfxPlayer.dispose());
     super.dispose();
   }
@@ -142,6 +145,7 @@ class _StoryBuilderScreenState extends ConsumerState<StoryBuilderScreen> {
     if (_finishing) return;
     _finishing = true;
     _successAdvanceTimer?.cancel();
+    _revealHold.cancel();
     await ref.read(ttsServiceProvider).stop();
 
     if (markComplete) {
@@ -282,8 +286,10 @@ class _StoryBuilderScreenState extends ConsumerState<StoryBuilderScreen> {
         _status = _StoryStatus.reveal;
         _sttSoftRetry = false;
       });
-      unawaited(ref.read(ttsServiceProvider).speak(_current.answerEn));
-      _scheduleAdvance(after: _StoryStatus.reveal, delayMs: 1600);
+      _scheduleAdvance(
+        after: _StoryStatus.reveal,
+        speech: ref.read(ttsServiceProvider).speak(_current.answerEn),
+      );
       return;
     }
 
@@ -298,12 +304,20 @@ class _StoryBuilderScreenState extends ConsumerState<StoryBuilderScreen> {
   void _scheduleAdvance({
     required _StoryStatus after,
     int delayMs = 1100,
+    Future<void>? speech,
   }) {
     _successAdvanceTimer?.cancel();
-    _successAdvanceTimer = Timer(Duration(milliseconds: delayMs), () {
+    _revealHold.cancel();
+    void done() {
       if (!mounted || _status != after) return;
       _advanceToNext(markCompleteIfLast: true);
-    });
+    }
+
+    if (speech != null) {
+      _revealHold.start(speech: speech, then: done);
+      return;
+    }
+    _successAdvanceTimer = Timer(Duration(milliseconds: delayMs), done);
   }
 
   void _advanceToNext({required bool markCompleteIfLast}) {
@@ -334,6 +348,7 @@ class _StoryBuilderScreenState extends ConsumerState<StoryBuilderScreen> {
 
   void _nextItem() {
     _successAdvanceTimer?.cancel();
+    _revealHold.cancel();
     if (_isLast) {
       unawaited(_finishGame(markComplete: false));
       return;

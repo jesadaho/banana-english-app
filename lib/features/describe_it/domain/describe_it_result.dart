@@ -22,11 +22,15 @@ class DescribeItResultArgs {
     required this.poolId,
     required this.rounds,
     this.fromFoundation = false,
+    this.elapsedSec,
   });
 
   final String poolId;
   final List<DescribeItRoundResult> rounds;
   final bool fromFoundation;
+
+  /// Seconds from the first picture to the end, for the v2 result.
+  final int? elapsedSec;
 
   int get correctCount => rounds.where((r) => r.success).length;
 

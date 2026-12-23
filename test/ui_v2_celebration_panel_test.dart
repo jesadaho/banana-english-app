@@ -1,6 +1,7 @@
 import 'package:banana_english/core/config/content_locale.dart';
 import 'package:banana_english/domain/entities/entities.dart';
 import 'package:banana_english/features/ui_v2/domain/ui_v2_lesson_stats.dart';
+import 'package:banana_english/features/ui_v2/presentation/flutter_celebration/flutter_celebration_film.dart';
 import 'package:banana_english/features/ui_v2/presentation/ui_v2_celebration.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -61,4 +62,34 @@ void main() {
     expect(_panelUp(tester), isTrue);
     expect(find.text('วันนี้รับรางวัลรอบทบทวนไปแล้วครับ'), findsOneWidget);
   });
+
+  for (final film in UiV2BigFilm.values) {
+    testWidgets('Perfect! waits for the ${film.name} payoff, then the panel',
+        (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: UiV2Celebration(
+            locale: ContentLocale.th,
+            level: UiV2CelebrationLevel.perfect,
+            perfectFilm: film,
+            rewards: _rewards(),
+            rewardsSettled: true,
+            playSound: false,
+            onContinue: () {},
+          ),
+        ),
+      ));
+      final at = (uiV2PerfectWordAt(film) * 1000).round();
+      await tester.pump();
+      expect(find.text('Perfect!'), findsNothing);
+      await tester.pump(Duration(milliseconds: at - 100));
+      expect(find.text('Perfect!'), findsNothing, reason: 'gives it away');
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('Perfect!'), findsOneWidget);
+      expect(_panelUp(tester), isFalse, reason: 'word lands first');
+      await tester.pump(const Duration(milliseconds: 1000));
+      await tester.pump();
+      expect(_panelUp(tester), isTrue);
+    });
+  }
 }

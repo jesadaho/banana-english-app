@@ -8,6 +8,7 @@ import '../../domain/repositories/repositories.dart';
 import '../../features/emoji_speak/domain/emoji_speak_pools.dart';
 import '../../features/home/domain/series_display.dart';
 import '../../features/shop/domain/banana_shop_catalog.dart';
+import '../../features/ui_v2/presentation/ui_v2_game_celebration.dart';
 import '../cache/session_opening_cache.dart';
 import '../models/models.dart';
 
@@ -529,13 +530,7 @@ class ApiMiniGameRepository implements MiniGameRepository {
         if (hintsUsed != null) 'hintsUsed': hintsUsed,
       },
     );
-    final data = response.data ?? const <String, dynamic>{};
-    return MiniGameRewardResult(
-      xpEarned: (data['xpEarned'] as num?)?.toInt() ?? 0,
-      seedsEarned: (data['seedsEarned'] as num?)?.toInt() ?? 0,
-      alreadyClaimed: data['alreadyClaimed'] as bool? ?? false,
-      streak: StreakActivity.fromJson(data),
-    );
+    return miniGameRewardFromJson(response.data);
   }
 
   @override

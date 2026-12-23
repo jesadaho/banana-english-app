@@ -80,7 +80,11 @@ class LearnLessonIntroScreen extends ConsumerWidget {
       );
     }
 
-    final path = ref.watch(foundationV2PathProvider).valueOrNull;
+    final path = uiV2OwningPath(
+      lessonId,
+      foundation: ref.watch(foundationV2PathProvider).valueOrNull,
+      adventure: ref.watch(adventureA2PathProvider).valueOrNull,
+    );
     final useV2 = uiV2LessonApplies(
       version: ref.watch(uiVersionProvider),
       lessonId: lessonId,

@@ -258,7 +258,7 @@ abstract final class FoundationPathLayout {
       case FoundationNodeType.listenDrill:
         return 'Listen Up · Easy';
       case FoundationNodeType.storyBites:
-        return 'Story Bites';
+        return 'Story Talk';
       case FoundationNodeType.explainIt:
         return 'Explain It';
       case FoundationNodeType.inOnAt:

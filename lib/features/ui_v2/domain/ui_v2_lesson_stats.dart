@@ -95,6 +95,19 @@ UiV2CelebrationLevel uiV2CelebrationLevel({
   return UiV2CelebrationLevel.normal;
 }
 
+/// Game celebration uses the same score cutoffs as a lesson.
+UiV2CelebrationLevel uiV2GameCelebrationLevel({
+  required int correct,
+  required int total,
+}) {
+  if (total <= 0) return UiV2CelebrationLevel.normal;
+  final accuracy = ((correct / total) * 100).round().clamp(0, 100);
+  return uiV2CelebrationLevel(
+    chapterLessonMilestone: false,
+    accuracyPercent: accuracy,
+  );
+}
+
 String formatUiV2Elapsed(int seconds) {
   final safe = seconds < 0 ? 0 : seconds;
   final minutes = safe ~/ 60;

@@ -145,6 +145,8 @@ flutter:
     - assets/images/whats_happen/
     - assets/images/onboarding_v2/
     - assets/audio/
+    - assets/audio/story_talk/
+    - assets/audio/conversation_films/
     - assets/mock/
   fonts:
     - family: IBMPlexSansThai
@@ -173,5 +175,7 @@ flutter:
     # Copy's sign on the v2 game result (file shipped with the web films).
     - family: Mitr
       fonts:
+        - asset: assets/ui_v2_web/studio/end-moon/fonts/Mitr-Medium.ttf
+          weight: 500
         - asset: assets/ui_v2_web/studio/end-moon/fonts/Mitr-SemiBold.ttf
           weight: 600

@@ -79,12 +79,13 @@ void main() {
       find.byType(FlutterCelebrationFilm),
     );
     expect(film.level, UiV2CelebrationLevel.perfect);
-    expect(find.text('Perfect!'), findsOneWidget);
+    expect(find.text('Perfect!'), findsNothing);
     expect(find.text('บทเรียนสำเร็จ!'), findsOneWidget);
-    // Panel waits for the film, then slides in.
-    for (var i = 0; i < 60; i++) {
+    // The word and the panel wait for the film (the moon lands last).
+    for (var i = 0; i < 80; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
+    expect(find.text('Perfect!'), findsOneWidget);
     await tester.tap(find.text('ไปต่อ'));
     expect(continued, isTrue);
   });
@@ -177,5 +178,52 @@ void main() {
     expect(find.text('Practice 1.3'), findsOneWidget);
     expect(find.text('Say It in English'), findsOneWidget);
     expect(find.text('เริ่มเล่น'), findsOneWidget);
+  });
+
+  testWidgets('v2 game intros show the new cover art', (tester) async {
+    await phone(tester);
+    Future<void> pump(
+        MinigamePlayKind kind, String itemId, String asset) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: UiV2GameIntroBody(
+            locale: ContentLocale.th,
+            spec: MinigamePlayIntroSpec.resolve(
+              kind: kind,
+              itemId: itemId,
+              fromFoundation: true,
+            ),
+            code: '1.3',
+            balance: 12,
+            playLabel: 'เริ่มเล่น',
+            canPlay: true,
+            onBack: () {},
+            onPlay: () {},
+          ),
+        ),
+      );
+      expect(find.image(AssetImage(asset)), findsOneWidget);
+    }
+
+    await pump(
+      MinigamePlayKind.emojiSpeak,
+      'ee_about_me',
+      'assets/images/emoji_speak/intro_art.jpg',
+    );
+    await pump(
+      MinigamePlayKind.describeIt,
+      'see_and_say',
+      'assets/images/describe_it/intro_art.jpg',
+    );
+    await pump(
+      MinigamePlayKind.listenUp,
+      'listen_up',
+      'assets/images/listen_up/intro_art.jpg',
+    );
+    await pump(
+      MinigamePlayKind.listenDrill,
+      'listen_drill',
+      'assets/images/listen_up/intro_art.jpg',
+    );
   });
 }

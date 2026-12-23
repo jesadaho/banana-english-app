@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/reveal_hold.dart';
 import '../../../core/feedback/correct_success_feedback.dart';
 import '../../../core/config/content_locale.dart';
 import '../../../core/providers/app_providers.dart';
@@ -61,6 +62,13 @@ class _ExplainItScreenState extends ConsumerState<ExplainItScreen> {
   String? _transcript;
   ExplainItScore? _lastScore;
   Timer? _advanceTimer;
+  final _revealHold = RevealHold();
+
+  /// The current item was missed once and is being tried again.
+  bool _secondTry = false;
+
+  /// What was heard on that miss, until the mic opens again.
+  String? _missHeard;
   bool _finishing = false;
 
   List<ExplainItItem> _items = [];
@@ -84,6 +92,7 @@ class _ExplainItScreenState extends ConsumerState<ExplainItScreen> {
   @override
   void dispose() {
     _advanceTimer?.cancel();
+    _revealHold.cancel();
     unawaited(_sfxPlayer.dispose());
     super.dispose();
   }
@@ -139,6 +148,7 @@ class _ExplainItScreenState extends ConsumerState<ExplainItScreen> {
     if (_finishing) return;
     _finishing = true;
     _advanceTimer?.cancel();
+    _revealHold.cancel();
     await ref.read(ttsServiceProvider).stop();
 
     if (markComplete) {
@@ -200,6 +210,8 @@ class _ExplainItScreenState extends ConsumerState<ExplainItScreen> {
     }
     setState(() {
       _currentIndex += 1;
+      _secondTry = false;
+      _missHeard = null;
       _hintVisible = false;
       _transcript = null;
       _lastScore = null;
@@ -222,6 +234,7 @@ class _ExplainItScreenState extends ConsumerState<ExplainItScreen> {
 
     setState(() {
       _status = _ExplainItStatus.preparing;
+      _missHeard = null;
       _transcript = null;
       _lastScore = null;
     });
@@ -285,6 +298,7 @@ class _ExplainItScreenState extends ConsumerState<ExplainItScreen> {
         setState(() {
           _transcript = transcript;
           _lastScore = score;
+          _missHeard = null;
           _status = _ExplainItStatus.success;
         });
         unawaited(_playSuccessSfx());
@@ -320,19 +334,41 @@ class _ExplainItScreenState extends ConsumerState<ExplainItScreen> {
     playWrongWarningHaptic();
 
     _recordRound(score: score, transcript: transcript);
+    // First miss: try again with no example shown. The first score is the one
+    // that counts. Challenge has a leaderboard, so it stays one try.
+    if (!_secondTry && !ExplainItTopics.isChallenge(widget.topicId)) {
+      final locale = ref.read(contentLocaleProvider);
+      final message = secondTryMessage(
+        english: ContentLocaleResolver.isEnglish(locale),
+      );
+      setState(() {
+        _secondTry = true;
+        _missHeard = transcript;
+        _transcript = score.saidTargetWord
+            ? '${ContentLocaleResolver.explainItSaidTargetWord(locale)}\n$message'
+            : message;
+        _lastScore = score;
+        _status = _ExplainItStatus.retry;
+      });
+      return;
+    }
     unawaited(_markDiscovered(_current.id));
     setState(() {
       _transcript = transcript;
       _lastScore = score;
+      _missHeard = null;
       _status = _ExplainItStatus.reveal;
     });
-    unawaited(
-      ref.read(ttsServiceProvider).speak(_current.exampleDescriptionEn),
-    );
-
-    _scheduleAdvance(
-      after: _ExplainItStatus.reveal,
-      delay: _wrongFeedbackDelay,
+    _advanceTimer?.cancel();
+    _revealHold.start(
+      speech: ref
+          .read(ttsServiceProvider)
+          .speak(_current.exampleDescriptionEn),
+      minimum: _wrongFeedbackDelay,
+      then: () {
+        if (!mounted || _status != _ExplainItStatus.reveal) return;
+        _advance();
+      },
     );
   }
 
@@ -370,7 +406,10 @@ class _ExplainItScreenState extends ConsumerState<ExplainItScreen> {
     final total = _items.length;
     final step = _currentIndex + 1;
 
-    return Scaffold(
+    return RevealTapArea(
+      hold: _revealHold,
+      active: _status == _ExplainItStatus.reveal,
+      child: Scaffold(
       backgroundColor: AppColors.creamBackground,
       body: SafeArea(
         child: Column(
@@ -439,6 +478,15 @@ class _ExplainItScreenState extends ConsumerState<ExplainItScreen> {
                         textStyle: textStyle,
                       ),
                     ),
+                    if ((_missHeard ?? '').trim().isNotEmpty) ...[
+                      const SizedBox(height: AppSpacing.md),
+                      Center(
+                        child: _HeardPill(
+                          text: _missHeard!.trim(),
+                          success: false,
+                        ),
+                      ),
+                    ],
                     if ((_status == _ExplainItStatus.success ||
                             _status == _ExplainItStatus.reveal) &&
                         (_transcript ?? '').trim().isNotEmpty) ...[
@@ -532,7 +580,9 @@ class _ExplainItScreenState extends ConsumerState<ExplainItScreen> {
                         ? ContentLocaleResolver.explainItChecking(locale)
                         : _status == _ExplainItStatus.listening
                             ? (en ? 'Listening...' : 'กำลังฟัง...')
-                            : ContentLocaleResolver.explainItTapToSpeak(locale),
+                            : _status == _ExplainItStatus.reveal
+                                ? tapToContinueLabel(english: en)
+                                : ContentLocaleResolver.explainItTapToSpeak(locale),
                     style: textStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w400,
@@ -545,6 +595,7 @@ class _ExplainItScreenState extends ConsumerState<ExplainItScreen> {
           ],
         ),
       ),
+    ),
     );
   }
 }
@@ -878,8 +929,9 @@ class _TargetCard extends StatelessWidget {
               softError!,
               textAlign: TextAlign.center,
               style: textStyle(
-                fontSize: 13,
-                color: AppColors.mutedGray,
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: AppColors.charcoal,
               ),
             ),
           ],

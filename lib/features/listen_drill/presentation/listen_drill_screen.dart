@@ -23,9 +23,15 @@ import '../../clips/presentation/clip_dictation_view.dart';
 import '../../clips/presentation/clips_style.dart';
 import '../../listen_answer/presentation/listen_up_stage.dart';
 import '../../learn/data/foundation_path_providers.dart';
-import '../../learn/domain/foundation_path.dart' show activeLearnPathFor;
+import '../../learn/domain/foundation_path.dart';
 import '../../learn/learn_navigation.dart';
 import '../../minigames/presentation/minigame_result_view.dart';
+import '../../ui_v2/domain/ui_v2_game_result_copy.dart';
+import '../../ui_v2/domain/ui_version.dart';
+import '../../ui_v2/presentation/ui_v2_game_celebration.dart';
+import '../../ui_v2/presentation/ui_v2_game_flow.dart';
+import '../../ui_v2/presentation/ui_v2_game_result.dart';
+import '../../ui_v2/presentation/ui_v2_game_share.dart';
 
 /// One sentence of a chapter Listen Up (easy) drill.
 class ListenDrillItem {
@@ -182,6 +188,29 @@ class _ListenDrillPlayState extends ConsumerState<_ListenDrillPlay> {
   bool _finishing = false;
   bool _done = false;
   MiniGameRewardResult? _rewards;
+  final Stopwatch _playClock = Stopwatch();
+  UiV2GameResultCopy? _v2Copy;
+  bool _leaving = false;
+  bool _rewardsSettled = false;
+
+  bool _useV2({bool watch = false}) => uiV2GameIntroApplies(
+        version: watch
+            ? ref.watch(uiVersionProvider)
+            : ref.read(uiVersionProvider),
+        itemId: widget.poolId,
+        kind: FoundationNodeType.listenDrill,
+        path: uiV2OwningPath(
+          widget.poolId,
+          foundation: (watch
+                  ? ref.watch(foundationV2PathProvider)
+                  : ref.read(foundationV2PathProvider))
+              .valueOrNull,
+          adventure: (watch
+                  ? ref.watch(adventureA2PathProvider)
+                  : ref.read(adventureA2PathProvider))
+              .valueOrNull,
+        ),
+      );
   final AudioPlayer _sfx = AudioPlayer();
   final AudioPlayer _bgm = AudioPlayer();
   Timer? _autoNext;
@@ -195,6 +224,7 @@ class _ListenDrillPlayState extends ConsumerState<_ListenDrillPlay> {
   void initState() {
     super.initState();
     _container = ProviderScope.containerOf(context, listen: false);
+    _playClock.start();
     _ex = _build(0);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_play());
@@ -376,6 +406,7 @@ class _ListenDrillPlayState extends ConsumerState<_ListenDrillPlay> {
             hintsUsed: _hintsUsed,
           );
       if (mounted) setState(() => _rewards = rewards);
+      await rememberUiV2GameBadges(ref);
       await refreshLearnPaths(ref);
       ref.invalidate(userProfileProvider);
     } catch (e) {
@@ -385,10 +416,92 @@ class _ListenDrillPlayState extends ConsumerState<_ListenDrillPlay> {
     setState(() {
       _finishing = false;
       _done = true;
+      _rewardsSettled = true;
     });
+    if (!_useV2()) {
+      try {
+        await _bgm.play(AssetSource('audio/intro_result_bgm.mp3'), volume: 0.85);
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _playV2DingOnce() async {
     try {
-      await _bgm.play(AssetSource('audio/intro_result_bgm.mp3'), volume: 0.85);
+      await _bgm.play(AssetSource('audio/lesson_result_ding.wav'));
     } catch (_) {}
+  }
+
+  Future<void> _continueV2() async {
+    if (_leaving) return;
+    setState(() => _leaving = true);
+    if (!mounted) return;
+    continueAfterUiV2Game(
+      context,
+      ref,
+      contentId: widget.poolId,
+      streak: _rewards?.streak,
+      nextRoute: learnPathRouteAfter(widget.poolId) ?? '/train',
+    );
+  }
+
+  Widget _buildV2(bool en) {
+    final locale = ref.watch(contentLocaleProvider);
+    final total = widget.items.length;
+    final unit = en ? 'sentences' : 'ประโยค';
+    final copy = _v2Copy ??= takeUiV2GameResultCopy(
+      prefs: ref.read(sharedPreferencesProvider),
+      tier: uiV2GameTierFor(correct: _correct, total: total),
+      locale: locale,
+      unit: unit,
+    );
+    const gameName = 'Listen Up';
+    return UiV2GameCelebrationGate(
+      celebrate: true,
+      locale: locale,
+      correct: _correct,
+      total: total,
+      rewards: uiV2GameCelebrationRewards(_rewards),
+      rewardsSettled: _rewardsSettled,
+      onResultShown: () => unawaited(_playV2DingOnce()),
+      result: Scaffold(
+      backgroundColor: const Color(0xFFFFFCF8),
+      body: UiV2GameResultBody(
+        locale: locale,
+        gameName: gameName,
+        unit: unit,
+        correct: _correct,
+        total: total,
+        elapsedSec: _playClock.elapsed.inSeconds,
+        copy: copy,
+        misses: [
+          for (var i = 0; i < total; i++)
+            if (!(_firstTry[i] ?? false))
+              UiV2GameMiss(
+                text: widget.items[i].text,
+                translation: widget.items[i].textTh,
+              ),
+        ],
+        leaving: _leaving,
+        onContinue: _continueV2,
+        onReplay: () => context.go('/learn/listen-drill/${widget.poolId}/intro'),
+        onSpeak: (text) => unawaited(ref.read(ttsServiceProvider).speak(text)),
+        onShare: (origin) => unawaited(
+          shareUiV2GameResult(
+            context: context,
+            locale: locale,
+            sharePositionOrigin: origin,
+            data: UiV2GameShareData(
+              copy: copy,
+              gameName: gameName,
+              correct: _correct,
+              total: total,
+              english: en,
+            ),
+          ),
+        ),
+      ),
+    ),
+    );
   }
 
   void _continueAfterResult() {
@@ -626,6 +739,7 @@ class _ListenDrillPlayState extends ConsumerState<_ListenDrillPlay> {
   }
 
   Widget _buildResult(bool en) {
+    if (_useV2(watch: true)) return _buildV2(en);
     final total = widget.items.length;
     final textStyle = en ? AppTheme.latin : AppTheme.thai;
     return MinigameResultView(

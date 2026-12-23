@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/reveal_hold.dart';
 import '../../../core/feedback/correct_success_feedback.dart';
 import '../../../core/services/groq_stt_service.dart';
 import '../../../core/services/mic_session_flow.dart';
@@ -79,6 +80,7 @@ class _VocabDrillScreenState extends ConsumerState<VocabDrillScreen> {
   bool _enteringMission = false;
   bool _sttSoftRetry = false;
   Timer? _successAdvanceTimer;
+  final _revealHold = RevealHold();
 
   /// Failed attempts this drill (any word). Zero = eligible for Perfect Drill.
   int _mistakeCount = 0;
@@ -101,6 +103,7 @@ class _VocabDrillScreenState extends ConsumerState<VocabDrillScreen> {
   @override
   void dispose() {
     _successAdvanceTimer?.cancel();
+    _revealHold.cancel();
     unawaited(_sfxPlayer.dispose());
     super.dispose();
   }
@@ -182,6 +185,7 @@ class _VocabDrillScreenState extends ConsumerState<VocabDrillScreen> {
   Future<void> _finishDrill() async {
     if (_enteringMission) return;
     _successAdvanceTimer?.cancel();
+    _revealHold.cancel();
     await ref.read(ttsServiceProvider).stop();
     if (!mounted) return;
 
@@ -396,8 +400,10 @@ class _VocabDrillScreenState extends ConsumerState<VocabDrillScreen> {
         _status = _DrillStatus.reveal;
         _sttSoftRetry = false;
       });
-      unawaited(_playWordForReveal());
-      _scheduleAdvance(after: _DrillStatus.reveal, delayMs: 1600);
+      _scheduleAdvance(
+        after: _DrillStatus.reveal,
+        speech: _playWordForReveal(),
+      );
       return;
     }
 
@@ -418,12 +424,20 @@ class _VocabDrillScreenState extends ConsumerState<VocabDrillScreen> {
   void _scheduleAdvance({
     required _DrillStatus after,
     int delayMs = 900,
+    Future<void>? speech,
   }) {
     _successAdvanceTimer?.cancel();
-    _successAdvanceTimer = Timer(Duration(milliseconds: delayMs), () {
+    _revealHold.cancel();
+    void done() {
       if (!mounted || _status != after) return;
       _advanceAfterSuccess();
-    });
+    }
+
+    if (speech != null) {
+      _revealHold.start(speech: speech, then: done);
+      return;
+    }
+    _successAdvanceTimer = Timer(Duration(milliseconds: delayMs), done);
   }
 
   void _advanceAfterSuccess() {
@@ -444,6 +458,7 @@ class _VocabDrillScreenState extends ConsumerState<VocabDrillScreen> {
 
   void _nextWord() {
     _successAdvanceTimer?.cancel();
+    _revealHold.cancel();
     if (_isLastWord) {
       unawaited(_finishDrill());
       return;

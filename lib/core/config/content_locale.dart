@@ -32,6 +32,15 @@ class ContentLocaleResolver {
       ? 'Tip: Stuck for words? Tap [Hint] anytime during the mission.'
       : 'ทิปส์: คิดคำไม่ออก? กดปุ่ม [คิดคำไม่ออก] ได้ตลอดเวลา';
 
+  static String openingStartLabel(ContentLocale locale) =>
+      isEnglish(locale) ? 'Start talking' : 'เริ่มคุย';
+
+  static String openingWatchAgain(ContentLocale locale) =>
+      isEnglish(locale) ? 'Watch the opening again' : 'ดูฉากเปิดอีกครั้ง';
+
+  static String openingWarmup(ContentLocale locale) =>
+      isEnglish(locale) ? 'Practice the words first' : 'ซ้อมออกเสียงก่อน';
+
   static String startMissionLabel(ContentLocale locale) =>
       isEnglish(locale) ? 'Start the mission!' : 'เริ่มภารกิจกันเลย!';
 
@@ -2244,6 +2253,25 @@ class ContentLocaleResolver {
   static String uiV2NewWordsGoal(ContentLocale locale) => isEnglish(locale)
       ? 'Meet new words, then try using them yourself'
       : 'รู้จักคำใหม่ แล้วลองใช้ด้วยตัวเอง';
+
+  static String uiV2ListenPractice(ContentLocale locale) =>
+      isEnglish(locale) ? 'Listening' : 'ฝึกฟัง';
+
+  static String uiV2EmojiSpeakGoal(ContentLocale locale) => isEnglish(locale)
+      ? 'Look at the emoji, then say the word'
+      : 'ดูอิโมจิ แล้วพูดคำนั้น';
+
+  static String uiV2SeeAndSayGoal(ContentLocale locale) => isEnglish(locale)
+      ? 'Look at the picture, then say what you see'
+      : 'ดูภาพ แล้วพูดสิ่งที่เห็น';
+
+  static String uiV2ListenUpGoal(ContentLocale locale) => isEnglish(locale)
+      ? 'Listen, then choose or say what you heard'
+      : 'ฟัง แล้วเลือกหรือพูดสิ่งที่ได้ยิน';
+
+  static String uiV2StoryBitesGoal(ContentLocale locale) => isEnglish(locale)
+      ? 'Listen to the story, then answer the questions'
+      : 'ฟังเรื่อง แล้วตอบคำถาม';
 
   static String uiV2Minutes(int minutes, ContentLocale locale) =>
       isEnglish(locale) ? '$minutes min' : '$minutes นาที';

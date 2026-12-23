@@ -4,6 +4,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/providers/app_providers.dart';
+import '../../../domain/entities/entities.dart';
+import '../../../features/ui_v2/presentation/ui_v2_game_celebration.dart';
 import '../domain/say_it_item.dart';
 import '../domain/say_it_pools.dart';
 import '../domain/say_it_topics.dart';
@@ -47,13 +49,13 @@ class ApiSayItRepository implements SayItRepository {
   }
 
   @override
-  Future<void> completeTopic(
+  Future<MiniGameRewardResult?> completeTopic(
     String topicId, {
     int? correctCount,
     int? totalCount,
     int? hintsUsed,
   }) async {
-    await _dio.post<void>(
+    final response = await _dio.post<Map<String, dynamic>>(
       '/say-it/topics/$topicId/complete',
       data: {
         if (correctCount != null) 'correctCount': correctCount,
@@ -61,6 +63,7 @@ class ApiSayItRepository implements SayItRepository {
         if (hintsUsed != null) 'hintsUsed': hintsUsed,
       },
     );
+    return miniGameRewardFromJson(response.data);
   }
 }
 
@@ -99,13 +102,14 @@ class LocalSayItRepository implements SayItRepository {
   }
 
   @override
-  Future<void> completeTopic(
+  Future<MiniGameRewardResult?> completeTopic(
     String topicId, {
     int? correctCount,
     int? totalCount,
     int? hintsUsed,
   }) async {
     // Local mock: no-op (path progress still needs API in real runs).
+    return null;
   }
 }
 
@@ -147,21 +151,21 @@ class SayItRepositoryWithFallback implements SayItRepository {
   }
 
   @override
-  Future<void> completeTopic(
+  Future<MiniGameRewardResult?> completeTopic(
     String topicId, {
     int? correctCount,
     int? totalCount,
     int? hintsUsed,
   }) async {
     try {
-      await _api.completeTopic(
+      return await _api.completeTopic(
         topicId,
         correctCount: correctCount,
         totalCount: totalCount,
         hintsUsed: hintsUsed,
       );
     } catch (_) {
-      await _local.completeTopic(
+      return _local.completeTopic(
         topicId,
         correctCount: correctCount,
         totalCount: totalCount,

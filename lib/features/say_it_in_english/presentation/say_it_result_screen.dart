@@ -16,6 +16,7 @@ import '../../minigames/presentation/minigame_result_view.dart';
 import '../../learn/domain/foundation_path.dart';
 import '../../ui_v2/domain/ui_v2_game_result_copy.dart';
 import '../../ui_v2/domain/ui_version.dart';
+import '../../ui_v2/presentation/ui_v2_game_celebration.dart';
 import '../../ui_v2/presentation/ui_v2_game_flow.dart';
 import '../../ui_v2/presentation/ui_v2_game_result.dart';
 import '../../ui_v2/presentation/ui_v2_game_share.dart';
@@ -44,6 +45,8 @@ class _SayItResultScreenState extends ConsumerState<SayItResultScreen> {
   final AudioPlayer _bgmPlayer = AudioPlayer();
   bool _bgmStarted = false;
   Future<StreakActivity?>? _streak;
+  MiniGameRewardResult? _pathReward;
+  bool _rewardsSettled = false;
   UiV2GameResultCopy? _v2Copy;
   bool _leaving = false;
 
@@ -53,10 +56,17 @@ class _SayItResultScreenState extends ConsumerState<SayItResultScreen> {
             : ref.read(uiVersionProvider),
         itemId: widget.topicId,
         kind: FoundationNodeType.sayIt,
-        path: (watch
-                ? ref.watch(foundationV2PathProvider)
-                : ref.read(foundationV2PathProvider))
-            .valueOrNull,
+        path: uiV2OwningPath(
+          widget.topicId,
+          foundation: (watch
+                  ? ref.watch(foundationV2PathProvider)
+                  : ref.read(foundationV2PathProvider))
+              .valueOrNull,
+          adventure: (watch
+                  ? ref.watch(adventureA2PathProvider)
+                  : ref.read(adventureA2PathProvider))
+              .valueOrNull,
+        ),
       );
 
   SayItResultArgs get _args =>
@@ -66,7 +76,7 @@ class _SayItResultScreenState extends ConsumerState<SayItResultScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      unawaited(_useV2() ? _playV2DingOnce() : _playBgmOnce());
+      if (!_useV2()) unawaited(_playBgmOnce());
       _streak = _recordStreak();
       unawaited(_completeFoundationPathNode());
       if (!SayItTopics.isFoundationTopic(widget.topicId)) {
@@ -126,7 +136,15 @@ class _SayItResultScreenState extends ConsumerState<SayItResultScreen> {
       unit: unit,
     );
     const gameName = 'Say It in English';
-    return Scaffold(
+    return UiV2GameCelebrationGate(
+      celebrate: true,
+      locale: locale,
+      correct: correct,
+      total: total,
+      rewards: uiV2GameCelebrationRewards(_pathReward),
+      rewardsSettled: _rewardsSettled,
+      onResultShown: () => unawaited(_playV2DingOnce()),
+      result: Scaffold(
       backgroundColor: const Color(0xFFFFFCF8),
       body: UiV2GameResultBody(
         locale: locale,
@@ -161,24 +179,31 @@ class _SayItResultScreenState extends ConsumerState<SayItResultScreen> {
           ),
         ),
       ),
+    ),
     );
   }
 
   Future<void> _completeFoundationPathNode() async {
-    if (!SayItTopics.isFoundationTopic(widget.topicId)) return;
+    if (!SayItTopics.isFoundationTopic(widget.topicId)) {
+      if (mounted) setState(() => _rewardsSettled = true);
+      return;
+    }
     try {
       final result = _args;
       final total =
           result.totalCount == 0 ? SayItPools.dealCount : result.totalCount;
-      await ref.read(sayItRepositoryProvider).completeTopic(
+      final reward = await ref.read(sayItRepositoryProvider).completeTopic(
             widget.topicId,
             correctCount: result.correctCount,
             totalCount: total,
             hintsUsed: result.hintsUsed,
           );
+      if (mounted) setState(() => _pathReward = reward);
+      await rememberUiV2GameBadges(ref);
       await refreshLearnPaths(ref);
       ref.invalidate(userProfileProvider);
     } catch (_) {}
+    if (mounted) setState(() => _rewardsSettled = true);
   }
 
   @override

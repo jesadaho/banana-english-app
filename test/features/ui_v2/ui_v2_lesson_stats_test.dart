@@ -3,6 +3,21 @@ import 'package:banana_english/features/ui_v2/domain/ui_v2_lesson_stats.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('game celebration uses the lesson score cutoffs', () {
+    expect(
+      uiV2GameCelebrationLevel(correct: 5, total: 5),
+      UiV2CelebrationLevel.perfect,
+    );
+    expect(
+      uiV2GameCelebrationLevel(correct: 4, total: 5),
+      UiV2CelebrationLevel.great,
+    );
+    expect(
+      uiV2GameCelebrationLevel(correct: 3, total: 5),
+      UiV2CelebrationLevel.normal,
+    );
+  });
+
   test('lesson stats count spoken turns and score assessment tiers', () {
     final stats = captureUiV2LessonStats(
       lessonId: 'greetings',
