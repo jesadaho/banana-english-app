@@ -8,6 +8,7 @@ import '../chat_room/presentation/widgets/guided_speaking_scaffold.dart';
 import '../chat_room/presentation/widgets/savior_buttons.dart';
 import '../chat_room/providers/chat_room_provider.dart';
 import 'film_chat.dart';
+import '../../core/widgets/mic_side_button.dart';
 import 'film_chat_hint.dart';
 
 const _sheet = Color(0xFFFFFBF5);
@@ -175,7 +176,7 @@ class FilmChatRoom extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: _SideButton(
+                child: MicSideButton(
                   icon: Icons.lightbulb_outline_rounded,
                   label: hint != null && !hint!.full ? 'ดูเฉลย' : 'คำใบ้',
                   hidden: listening,
@@ -198,7 +199,7 @@ class FilmChatRoom extends StatelessWidget {
                 ),
               ),
               Expanded(
-                child: _SideButton(
+                child: MicSideButton(
                   icon: chat.showTranslation
                       ? Icons.subtitles_rounded
                       : Icons.subtitles_off_outlined,
@@ -731,59 +732,6 @@ class _RoundButton extends StatelessWidget {
           foregroundColor: _ink,
           fixedSize: const Size(44, 44),
           padding: EdgeInsets.zero,
-        ),
-      );
-}
-
-class _SideButton extends StatelessWidget {
-  const _SideButton({
-    required this.icon,
-    required this.label,
-    required this.hidden,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-
-  /// Out of the way while the learner speaks.
-  final bool hidden;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) => IgnorePointer(
-        ignoring: hidden,
-        child: AnimatedOpacity(
-          duration: const Duration(milliseconds: 150),
-          opacity: hidden
-              ? 0
-              : onTap == null
-                  ? .4
-                  : 1,
-          child: InkWell(
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(16),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(icon, size: 26, color: _muted),
-                  const SizedBox(height: 3),
-                  Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTheme.thai(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                      color: _muted,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
         ),
       );
 }

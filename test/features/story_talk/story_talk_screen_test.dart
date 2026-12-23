@@ -80,9 +80,7 @@ class _Access implements StoryTalkAccessRepository {
         response: Response<void>(requestOptions: request, statusCode: status),
       );
     }
-    final paid = cost;
-    cost = 0;
-    return paid;
+    return cost;
   }
 }
 
@@ -180,10 +178,11 @@ void main() {
     expect(find.text('คุยกับ Max สำเร็จ!'), findsOneWidget);
     expect(find.text('+10 XP'), findsOneWidget);
     expect(games.calls, [('story_bites:flying_photo', 3, 1)]);
-    await tester.tap(find.text('ดูอีกครั้ง'));
+    await tester.tap(find.text('เล่นอีกครั้ง'));
     await run(tester, .8);
     expect(find.text('ข้าม'), findsOneWidget);
-    expect(access.starts, [('flying_photo', 1)]);
+    // Playing again costs a banana like the first time.
+    expect(access.starts, [('flying_photo', 1), ('flying_photo', 1)]);
     expect(tester.takeException(), isNull);
   });
 
@@ -238,7 +237,7 @@ void main() {
       await tester.tap(find.text('คำใบ้'));
       await run(tester, .2);
       expect(find.text('It is …'), findsOneWidget);
-      await tester.tap(find.text('คำใบ้'));
+      await tester.tap(find.text('ดูเฉลย'));
       await run(tester, .2);
       final time = tester
           .widgetList<Text>(find.textContaining('It is seven'))
@@ -267,7 +266,7 @@ void main() {
       expect(find.text('คุยกับ Max สำเร็จ!'), findsOneWidget);
       expect(games.calls, [('story_bites:wake_up', 3, 2)]);
 
-      await tester.tap(find.text('ดูอีกครั้ง'));
+      await tester.tap(find.text('เล่นอีกครั้ง'));
       await run(tester, .8);
       expect(find.text('ข้าม'), findsOneWidget);
       expect(tester.takeException(), isNull);

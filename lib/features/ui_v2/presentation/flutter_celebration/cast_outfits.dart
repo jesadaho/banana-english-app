@@ -7,14 +7,16 @@ import 'film_gfx.dart';
 
 typedef BodyAt = List<double> Function(double x, double y);
 
-void cloth(FilmGfx g, BodyAt body, List<List<num>> pts, Color color) {
+Path cloth(FilmGfx g, BodyAt body, List<List<num>> pts, Color color) {
+  final path = peoplePath([
+    for (final p in pts)
+      [...body(p[0].toDouble(), p[1].toDouble()), if (p.length > 2) p[2]],
+  ]);
   ink(g, () {
     g.fillStyle = color;
-    g.fill(peoplePath([
-      for (final p in pts)
-        [...body(p[0].toDouble(), p[1].toDouble()), if (p.length > 2) p[2]],
-    ]));
+    g.fill(path);
   });
+  return path;
 }
 
 void shade(FilmGfx g, BodyAt body, List<List<num>> clip, List<List<num>> pts,
@@ -86,12 +88,29 @@ void sneaker(
   g.restore();
 }
 
-void pantLeg(FilmGfx g, CastLeg leg, Color color,
-    {double top = 86, double bot = 82, double from = 0}) {
+void bareLeg(FilmGfx g, CastLeg leg, Color color,
+    {double top = 86, double bot = 82}) {
+  final shape = legShape(leg, top, bot);
   ink(g, () {
-    drawTube(g, leg.hip, leg.knee, top, (top + bot) / 2, color, capEnd: false);
-    drawTube(g, leg.knee, leg.ank, (top + bot) / 2, bot, color,
-        capStart: false, capEnd: false);
+    g.fillStyle = color;
+    g.fill(shape);
+  });
+}
+
+/// Hips and both legs as one garment: ink runs around it, never across it.
+/// [to] is how far down the legs it reaches.
+void trousers(FilmGfx g, CastJoints j, BodyAt body, List<List<num>> hips,
+    Color color,
+    {double top = 86, double bot = 82, double to = 1}) {
+  final shapes = [
+    for (final leg in j.legs.values) legShape(leg, top, bot, k1: to),
+    peoplePath([
+      for (final p in hips) body(p[0].toDouble(), p[1].toDouble()),
+    ]),
+  ];
+  ink(g, () {
+    g.fillStyle = color;
+    shapes.forEach(g.fill);
   });
 }
 
@@ -205,10 +224,10 @@ void _nina(
     final side = key == 'L' ? -1.0 : 1.0;
     sneaker(g, j.legs[key]!.ank, j.legs[key]!.r, side, const Color(0xFF40363F),
         const Color(0xFFFFF6F2));
-    pantLeg(g, j.legs[key]!, pant, top: 84, bot: 88);
   }
-  cloth(
+  trousers(
       g,
+      j,
       body,
       const [
         [1074, 640],
@@ -222,7 +241,9 @@ void _nina(
         [1038, 742],
         [1048, 690]
       ],
-      pant);
+      pant,
+      top: 84,
+      bot: 88);
   for (final key in ['L', 'R']) {
     final side = key == 'L' ? -1.0 : 1.0;
     final leg = j.legs[key]!;
@@ -306,7 +327,7 @@ void _minnie(FilmGfx g, CastJoints j, BodyAt body, Color skin) {
     sneaker(g, j.legs[key]!.ank, j.legs[key]!.r, side, const Color(0xFF6B5560),
         const Color(0xFF4B3A45),
         ankH: 42);
-    pantLeg(g, j.legs[key]!, skin, top: 72, bot: 62);
+    bareLeg(g, j.legs[key]!, skin, top: 72, bot: 62);
     final sockFrom = _alongLeg(j.legs[key]!, .72);
     ink(
         g,
@@ -377,7 +398,7 @@ void _minnie(FilmGfx g, CastJoints j, BodyAt body, Color skin) {
     g.ellipse(bead[0], bead[1], 3.7, 3.7, 0, 0, filmTau);
     g.fill();
   }
-  cloth(
+  j.addTop(cloth(
       g,
       body,
       const [
@@ -394,8 +415,8 @@ void _minnie(FilmGfx g, CastJoints j, BodyAt body, Color skin) {
         [434, 556],
         [430, 505]
       ],
-      const Color(0xFF8DB9F5));
-  cloth(
+      const Color(0xFF8DB9F5)));
+  j.addTop(cloth(
       g,
       body,
       const [
@@ -412,7 +433,7 @@ void _minnie(FilmGfx g, CastJoints j, BodyAt body, Color skin) {
         [482, 556],
         [478, 505]
       ],
-      const Color(0xFF8DB9F5));
+      const Color(0xFF8DB9F5)));
 }
 
 void _may(FilmGfx g, CastJoints j, BodyAt body, Color skin) {
@@ -438,7 +459,7 @@ void _may(FilmGfx g, CastJoints j, BodyAt body, Color skin) {
     sneaker(g, j.legs[key]!.ank, j.legs[key]!.r, side, const Color(0xFFFFFAF6),
         const Color(0xFFF9BFC8),
         ankH: 42);
-    pantLeg(g, j.legs[key]!, skin, top: 70, bot: 60, from: .2);
+    bareLeg(g, j.legs[key]!, skin, top: 70, bot: 60);
     final sockFrom = _alongLeg(j.legs[key]!, .8);
     ink(
         g,
@@ -493,7 +514,7 @@ void _may(FilmGfx g, CastJoints j, BodyAt body, Color skin) {
     [484.8, 481.2],
     [463.2, 474.0]
   ];
-  cloth(g, body, top, const Color(0xFFFFF3E2));
+  j.top = cloth(g, body, top, const Color(0xFFFFF3E2));
   shade(
       g,
       body,
@@ -557,10 +578,10 @@ void _john(FilmGfx g, CastJoints j, BodyAt body, Color skin) {
     final side = key == 'L' ? -1.0 : 1.0;
     sneaker(g, j.legs[key]!.ank, j.legs[key]!.r, side, const Color(0xFFFFFAF6),
         const Color(0xFFE4DFE4));
-    pantLeg(g, j.legs[key]!, const Color(0xFFD6B88C));
   }
-  cloth(
+  trousers(
       g,
+      j,
       body,
       const [
         [1060, 655],
@@ -625,7 +646,7 @@ void _john(FilmGfx g, CastJoints j, BodyAt body, Color skin) {
       [x(30), 600],
       [x(31), 530],
     ];
-    cloth(g, body, panel, const Color(0xFF33507F));
+    j.addTop(cloth(g, body, panel, const Color(0xFF33507F)));
     if (side > 0) {
       shade(
           g,
@@ -674,10 +695,10 @@ void _max(FilmGfx g, CastPose pose, CastJoints j, BodyAt body, Color skin) {
     final side = key == 'L' ? -1.0 : 1.0;
     sneaker(g, j.legs[key]!.ank, j.legs[key]!.r, side, const Color(0xFFFFFAF6),
         const Color(0xFFDCE3F2));
-    pantLeg(g, j.legs[key]!, const Color(0xFFDDBB90));
   }
-  cloth(
+  trousers(
       g,
+      j,
       body,
       const [
         [1060, 655],
@@ -707,7 +728,7 @@ void _max(FilmGfx g, CastPose pose, CastJoints j, BodyAt body, Color skin) {
     [1178, 488],
     [1152, 480]
   ];
-  cloth(g, body, top, const Color(0xFF3F74CC));
+  j.top = cloth(g, body, top, const Color(0xFF3F74CC));
   shade(
       g,
       body,
@@ -760,10 +781,10 @@ void _bogie(FilmGfx g, CastJoints j, BodyAt body, Color skin) {
     final side = key == 'L' ? -1.0 : 1.0;
     sneaker(g, j.legs[key]!.ank, j.legs[key]!.r, side, const Color(0xFFFFFAF6),
         const Color(0xFFE9DDE4));
-    pantLeg(g, j.legs[key]!, const Color(0xFF54505E));
   }
-  cloth(
+  trousers(
       g,
+      j,
       body,
       const [
         [1060, 655],
@@ -793,7 +814,7 @@ void _bogie(FilmGfx g, CastJoints j, BodyAt body, Color skin) {
     [1178, 488],
     [1152, 480]
   ];
-  cloth(g, body, top, const Color(0xFFFFF8F3));
+  j.top = cloth(g, body, top, const Color(0xFFFFF8F3));
   shade(
       g,
       body,
@@ -850,18 +871,11 @@ void _torto(FilmGfx g, CastPose pose, CastJoints j, BodyAt body, Color skin) {
     final side = key == 'L' ? -1.0 : 1.0;
     sneaker(g, j.legs[key]!.ank, j.legs[key]!.r, side, const Color(0xFF6B8A4A),
         const Color(0xFFFFF4E2));
-    pantLeg(g, j.legs[key]!, skin, top: 64, bot: 60);
-    final shortEnd = [
-      filmLerp(j.legs[key]!.hip[0], j.legs[key]!.knee[0], .48),
-      filmLerp(j.legs[key]!.hip[1], j.legs[key]!.knee[1], .48),
-    ];
-    ink(
-        g,
-        () => drawTube(
-            g, j.legs[key]!.hip, shortEnd, 86, 92, const Color(0xFFDDC199)));
+    bareLeg(g, j.legs[key]!, skin, top: 64, bot: 60);
   }
-  cloth(
+  trousers(
       g,
+      j,
       body,
       const [
         [1056, 655],
@@ -875,7 +889,9 @@ void _torto(FilmGfx g, CastPose pose, CastJoints j, BodyAt body, Color skin) {
         [1048, 742],
         [1045, 705]
       ],
-      const Color(0xFFDDC199));
+      const Color(0xFFDDC199),
+      bot: 92,
+      to: .48);
   cloth(
       g,
       body,
@@ -917,7 +933,7 @@ void _torto(FilmGfx g, CastPose pose, CastJoints j, BodyAt body, Color skin) {
       [x(38), 600],
       [x(36), 530],
     ];
-    cloth(g, body, panel, const Color(0xFF6B7344));
+    final front = cloth(g, body, panel, const Color(0xFF6B7344));
     if (side > 0) {
       shade(
           g,
@@ -932,7 +948,7 @@ void _torto(FilmGfx g, CastPose pose, CastJoints j, BodyAt body, Color skin) {
           ],
           const Color(0xFF525A33));
     }
-    cloth(
+    final lapel = cloth(
         g,
         body,
         [
@@ -943,6 +959,8 @@ void _torto(FilmGfx g, CastPose pose, CastJoints j, BodyAt body, Color skin) {
           [x(30), 520],
         ],
         const Color(0xFF8A9160));
+    // The lapel lies over the shoulder.
+    j.addTop(Path.combine(PathOperation.difference, front, lapel));
   }
   final bow = body(1125, 506);
   g.save();
@@ -1068,6 +1086,7 @@ void _drawDaisyCopyBody(FilmGfx g, CastJoints j, BodyAt body, double jig) {
       g.fillStyle = gr;
       g.fill(panel);
     });
+    j.addTop(panel);
     g.save();
     g.clip(panel);
     if (s > 0) {
@@ -1263,7 +1282,7 @@ void drawCopyBody(FilmGfx g, CastJoints j, BodyAt body,
       [222 + side * 58, 370],
       [222 + side * 48, 310],
     ];
-    cloth(g, body, panel, shirt);
+    j.addTop(cloth(g, body, panel, shirt));
     for (final flower in [
       [52.0, 326.0],
       [78.0, 372.0],

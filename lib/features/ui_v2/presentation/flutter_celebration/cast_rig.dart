@@ -114,6 +114,13 @@ class CastJoints {
   final Map<String, CastLeg> legs;
   final Map<String, CastArm> arms;
   final List<double> Function(double x, double y) body;
+
+  /// The garment the sleeves grow out of; no ink where they meet.
+  Path? top;
+
+  void addTop(Path panel) => top = Path()
+    ..addPath(top ?? Path(), Offset.zero)
+    ..addPath(panel, Offset.zero);
 }
 
 List<double> _rot(double x, double y, double a) =>
@@ -272,7 +279,14 @@ _Chain _chain(List<double> a, List<double> b, List<double> c, [double r = .4]) {
   return _Chain(p, [for (final v in s) len == 0 ? 0 : v / len]);
 }
 
-void _chainTube(FilmGfx g, _Chain ch, double Function(double k) w, Color color,
+/// A leg as one shape with a soft knee, from [k0] to [k1] of its length.
+Path legShape(CastLeg leg, double top, double bot,
+        {double k0 = 0, double k1 = 1}) =>
+    _chainShape(_chain(leg.hip, leg.knee, leg.ank),
+        (k) => filmLerp(top, bot, (k - k0) / (k1 - k0)),
+        k0: k0, k1: k1, capStart: k0 == 0);
+
+Path _chainShape(_Chain ch, double Function(double k) w,
     {double k0 = 0, double k1 = 1, bool capStart = true, bool capEnd = false}) {
   const n = 26;
   final l = <List<double>>[], r = <List<double>>[];
@@ -302,8 +316,7 @@ void _chainTube(FilmGfx g, _Chain ch, double Function(double k) w, Color color,
           ..addOval(
               Rect.fromCircle(center: Offset(q[0], q[1]), radius: w(k) / 2)));
   }
-  g.fillStyle = color;
-  g.fill(shape);
+  return shape;
 }
 
 void _armDraw(
@@ -316,32 +329,49 @@ void _armDraw(
   double upper = 42,
   double wrist = 34,
   double handR = 22,
+  Path? top,
 }) {
   final ch = _chain(arm.sh, arm.el, arm.wr);
   final start = sleeve != null ? math.min(sleeveLen, 1.0) * .6 : 0.0;
-  ink(
-      g,
-      () => _chainTube(g, ch, (k) => filmLerp(upper, wrist, k), skin,
-          k0: start, capStart: sleeve == null, capEnd: true));
+  final bare = _chainShape(ch, (k) => filmLerp(upper, wrist, k),
+      k0: start, capStart: sleeve == null, capEnd: true);
+  ink(g, () {
+    g.fillStyle = skin;
+    g.fill(bare);
+  });
   if (hand == 'open') {
     openHand(g, arm, skin, handR);
   } else {
-    g.save();
-    g.translate(arm.wr[0], arm.wr[1]);
-    g.fillStyle = skin;
-    g.beginPath();
-    g.ellipse(0, handR * .4, handR, handR * 1.15, 0, 0, filmTau);
-    g.fill();
-    g.restore();
+    ink(g, () {
+      g.fillStyle = skin;
+      g.fill(Path()
+        ..addOval(Rect.fromCenter(
+            center: Offset(arm.wr[0], arm.wr[1] + handR * .4),
+            width: handR * 2,
+            height: handR * 2.3)));
+    });
   }
-  if (sleeve != null) {
-    final along = sleeveLen <= 1 ? sleeveLen : 1.0;
-    ink(
-        g,
-        () => _chainTube(
-            g, ch, (k) => filmLerp(upper + 8, upper + 16, k / along), sleeve,
-            k1: along));
-  }
+  // The arm runs into the hand: no ring at the wrist.
+  g.fillStyle = skin;
+  g.fill(bare);
+  if (sleeve == null) return;
+  final along = sleeveLen <= 1 ? sleeveLen : 1.0;
+  final cloth = _chainShape(
+      ch, (k) => filmLerp(upper + 8, upper + 16, k / along),
+      k1: along);
+  ink(g, () {
+    g.fillStyle = sleeve;
+    g.fill(cloth);
+  });
+  if (top == null) return;
+  // The shoulder is part of the shirt: wipe the sleeve's ink off its front.
+  g.save();
+  g.clip(top);
+  g.fillStyle = sleeve;
+  g.fill(Path()
+    ..addOval(Rect.fromCircle(
+        center: Offset(arm.sh[0], arm.sh[1]), radius: (upper + 8) / 2 + 6)));
+  g.restore();
 }
 
 void _head(FilmGfx g, double t, CastPose o, CastJoints j, String name) {
@@ -416,7 +446,7 @@ void _friend(
   g.fillRect(neck[0] - 18, neck[1], 36, 28);
   drawFriendOutfit(g, name, t, o, j, j.body, c.skin);
   final sleeve = switch (name) {
-    'nina' => c.skin,
+    'nina' => null, // bare arms, no cuff
     'minnie' => const Color(0xFF8DB9F5),
     'may' => const Color(0xFFFFF3E2),
     'john' => const Color(0xFF33507F),
@@ -425,7 +455,6 @@ void _friend(
     _ => const Color(0xFFFFF8F3),
   };
   final sleeveLen = switch (name) {
-    'nina' => .85,
     'minnie' => .58,
     'may' => .9,
     'john' => .7,
@@ -443,9 +472,10 @@ void _friend(
       sleeve,
       sleeveLen,
       hand: hand,
-      upper: c.arm[2],
-      wrist: c.arm[3],
+      upper: c.arm[2] + (sleeve == null ? 8 : 0),
+      wrist: c.arm[3] + (sleeve == null ? 4 : 0),
       handR: c.arm[4],
+      top: j.top,
     );
   }
   _head(g, t, o, j, name);
@@ -511,6 +541,7 @@ void _copy(FilmGfx g, double t, CastPose o, _Cast c, CastJoints j,
         upper: c.arm[2],
         wrist: c.arm[3],
         handR: c.arm[4],
+        top: j.top,
       );
     }
   }

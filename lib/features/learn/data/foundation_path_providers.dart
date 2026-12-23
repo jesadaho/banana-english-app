@@ -106,8 +106,12 @@ class ApiLearnPathRepository implements LearnPathRepository {
   final SharedPreferences _prefs;
   final LearnPathSource source;
 
-  /// Staging and local: new nodes show on the next open, not the next day.
+  /// Staging and local: new nodes show the next time the app opens, not the
+  /// next day.
   final bool alwaysFetch;
+
+  /// Coming back to the map reuses it; finishing a node marks it stale.
+  bool _fetchedThisRun = false;
 
   String get _cacheKey => source.cacheKey;
 
@@ -138,6 +142,7 @@ class ApiLearnPathRepository implements LearnPathRepository {
   bool get _isFreshToday => _prefs.getString(_fetchedDayKey) == _todayKey();
 
   Future<void> _writeCache(Map<String, dynamic> data) async {
+    _fetchedThisRun = true;
     await _prefs.setString(_cacheKey, jsonEncode(data));
     if (alwaysFetch) {
       // Never passes for today's production path after switching servers.
@@ -149,12 +154,14 @@ class ApiLearnPathRepository implements LearnPathRepository {
 
   @override
   Future<void> clearCache() async {
+    _fetchedThisRun = false;
     await _prefs.remove(_cacheKey);
     await _prefs.remove(_fetchedDayKey);
   }
 
   @override
   Future<void> markCacheStale() async {
+    _fetchedThisRun = false;
     await _prefs.remove(_fetchedDayKey);
   }
 
@@ -168,9 +175,11 @@ class ApiLearnPathRepository implements LearnPathRepository {
 
   @override
   Future<FoundationPath> getFoundationV2({bool forceRefresh = false}) async {
-    // Debug always hits the network so catalog edits show up after a restart,
-    // instead of serving yesterday's node types until the next calendar day.
-    if (!forceRefresh && !kDebugMode && !alwaysFetch && _isFreshToday) {
+    // Debug hits the network once per run so catalog edits show up after a
+    // restart, instead of serving yesterday's node types until the next day.
+    final fresh =
+        kDebugMode || alwaysFetch ? _fetchedThisRun : _isFreshToday;
+    if (!forceRefresh && fresh) {
       final cached = _readCachedPath();
       if (cached != null) return cached;
     }

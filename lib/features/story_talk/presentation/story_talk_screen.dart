@@ -15,7 +15,7 @@ import '../../../core/services/mini_game_mic.dart';
 import '../../../core/spoken_count.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/widgets/ask_hint_button.dart';
+import '../../../core/widgets/mic_side_button.dart';
 import '../../../core/widgets/hold_to_speak_mic_button.dart';
 import '../../../domain/entities/entities.dart';
 import '../../home/presentation/widgets/out_of_bananas_sheet.dart';
@@ -36,7 +36,8 @@ enum _Mic { idle, preparing, listening, checking }
 ///
 /// The answer is never shown first; "Hint" gives the opening words, then the
 /// whole sentence. After two misses (or without a microphone) the learner
-/// can move on. Unlocking the story includes retries and future replays.
+/// can move on. Every start costs a banana, replays included;
+/// trying a sentence again does not.
 class StoryTalkScreen extends ConsumerStatefulWidget {
   const StoryTalkScreen({super.key, required this.storyId});
 
@@ -161,7 +162,7 @@ class _StoryTalkScreenState extends ConsumerState<StoryTalkScreen>
         _loadingAccess = false;
         _accessError = _en
             ? 'Could not check the story price.'
-            : 'ตรวจค่าปลดล็อกไม่สำเร็จ';
+            : 'ตรวจจำนวนกล้วยไม่สำเร็จ';
       });
     }
   }
@@ -189,7 +190,6 @@ class _StoryTalkScreenState extends ConsumerState<StoryTalkScreen>
           );
       if (!mounted) return;
       if (paid > 0) ref.invalidate(userProfileProvider);
-      setState(() => _bananaCost = 0);
       _start();
     } on DioException catch (error) {
       if (!mounted) return;
@@ -463,12 +463,22 @@ class _StoryTalkScreenState extends ConsumerState<StoryTalkScreen>
     _reported = true;
     _log('story_talk_completed', {'spoken': _spoken, 'hints': _hintsUsed});
     try {
-      final rewards = await ref.read(miniGameRepositoryProvider).complete(
-            'story_bites:${widget.storyId}',
-            correctCount: _spoken,
-            totalCount: storyTalkSteps,
-            hintsUsed: _hintsUsed,
-          );
+      Future<MiniGameRewardResult> send() =>
+          ref.read(miniGameRepositoryProvider).complete(
+                'story_bites:${widget.storyId}',
+                correctCount: _spoken,
+                totalCount: storyTalkSteps,
+                hintsUsed: _hintsUsed,
+              );
+      MiniGameRewardResult rewards;
+      try {
+        rewards = await send();
+      } catch (_) {
+        // Playing again to save it would cost a banana, so try once more here.
+        await Future<void>.delayed(const Duration(seconds: 1));
+        if (!mounted) return;
+        rewards = await send();
+      }
       if (!mounted) return;
       setState(() => _rewards = rewards);
       await rememberUiV2GameBadges(ref);
@@ -476,7 +486,7 @@ class _StoryTalkScreenState extends ConsumerState<StoryTalkScreen>
       await refreshLearnPaths(ref);
       ref.invalidate(userProfileProvider);
     } catch (e) {
-      // Let "Watch again" send it once more.
+      // Let "Play again" send it once more.
       _reported = false;
       debugPrint('Story Talk complete failed: $e');
     }
@@ -672,14 +682,7 @@ class _StoryTalkScreenState extends ConsumerState<StoryTalkScreen>
         ),
         const SizedBox(height: 6),
         if (_accessError case final message?)
-          Text(message, style: _style(14, color: UiV2Colors.warnFg))
-        else if ((_bananaCost ?? 0) > 0)
-          Text(
-            _en
-                ? 'Unlock once. Replay for free.'
-                : 'ปลดล็อกครั้งเดียว เล่นซ้ำฟรี',
-            style: _style(14, color: UiV2Colors.muted),
-          ),
+          Text(message, style: _style(14, color: UiV2Colors.warnFg)),
       ];
 
   List<Widget> _question() {
@@ -751,17 +754,15 @@ class _StoryTalkScreenState extends ConsumerState<StoryTalkScreen>
       Row(
         children: [
           Expanded(
-            child: Center(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: AskHintButton(
-                  locale: ref.read(contentLocaleProvider),
-                  hintsLeft: 2 - _hint,
-                  onTap: _hint < 2 && !_replying && _mic == _Mic.idle
-                      ? _showHint
-                      : null,
-                ),
-              ),
+            child: MicSideButton(
+              icon: Icons.lightbulb_outline_rounded,
+              label: _hint >= 1
+                  ? (_en ? 'Show answer' : 'ดูเฉลย')
+                  : (_en ? 'Hint' : 'คำใบ้'),
+              hidden: _mic == _Mic.listening,
+              onTap: _hint < 2 && !_replying && _mic == _Mic.idle
+                  ? _showHint
+                  : null,
             ),
           ),
           SizedBox(
@@ -798,10 +799,10 @@ class _StoryTalkScreenState extends ConsumerState<StoryTalkScreen>
           ),
           Expanded(
             child: stuck
-                ? _SideButton(
+                ? MicSideButton(
+                    icon: Icons.arrow_forward_rounded,
                     label: _en ? 'Move on' : 'ไปต่อ',
                     onTap: () => unawaited(_accept()),
-                    style: _style(14, weight: FontWeight.w600),
                   )
                 : const SizedBox(height: 44),
           ),
@@ -856,11 +857,31 @@ class _StoryTalkScreenState extends ConsumerState<StoryTalkScreen>
       ),
       const SizedBox(height: 6),
       TextButton(
-        onPressed: _settled && !_leaving ? _start : null,
+        onPressed: !_settled || _leaving || _loadingAccess || _starting
+            ? null
+            : _bananaCost == null
+                ? _retryAccess
+                : _begin,
         style: TextButton.styleFrom(minimumSize: const Size(120, 44)),
-        child: Text(_en ? 'Watch again' : 'ดูอีกครั้ง',
-            style:
-                _style(15, weight: FontWeight.w600, color: UiV2Colors.muted)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Text(_accessError ?? (_en ? 'Play again' : 'เล่นอีกครั้ง'),
+              style: _style(15,
+                  weight: FontWeight.w600,
+                  color: _accessError == null
+                      ? UiV2Colors.muted
+                      : UiV2Colors.warnFg)),
+          if ((_bananaCost ?? 0) > 0) ...[
+            const SizedBox(width: 8),
+            Image.asset('assets/images/ui_v2/banana_icon.webp',
+                width: 18, height: 18),
+            const SizedBox(width: 3),
+            Text('$_bananaCost',
+                style: AppTheme.latin(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: UiV2Colors.muted)),
+          ],
+        ]),
       ),
     ];
   }
@@ -981,26 +1002,3 @@ class _PersonChip extends StatelessWidget {
       );
 }
 
-class _SideButton extends StatelessWidget {
-  const _SideButton({
-    required this.label,
-    required this.onTap,
-    required this.style,
-  });
-
-  final String label;
-  final VoidCallback? onTap;
-  final TextStyle style;
-
-  @override
-  Widget build(BuildContext context) => TextButton(
-        onPressed: onTap,
-        style: TextButton.styleFrom(
-          backgroundColor: const Color(0xFFFFF4C2),
-          minimumSize: const Size(64, 44),
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          shape: const StadiumBorder(),
-        ),
-        child: FittedBox(child: Text(label, style: style)),
-      );
-}

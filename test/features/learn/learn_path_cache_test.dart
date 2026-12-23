@@ -53,4 +53,22 @@ void main() {
     server.down = true;
     expect((await repo(alwaysFetch: true).getFoundationV2()).chapters, isEmpty);
   });
+
+  test('coming back to the map reuses the path until a node is finished',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final server = _Server();
+    final repo = ApiLearnPathRepository(
+      Dio(BaseOptions(baseUrl: 'http://test'))..httpClientAdapter = server,
+      await SharedPreferences.getInstance(),
+      source: LearnPathSource.adventureA2,
+      alwaysFetch: true,
+    );
+    await repo.getFoundationV2();
+    await repo.getFoundationV2();
+    expect(server.calls, 1);
+    await repo.markCacheStale();
+    await repo.getFoundationV2();
+    expect(server.calls, 2);
+  });
 }
