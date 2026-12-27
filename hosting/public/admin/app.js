@@ -1725,6 +1725,22 @@ function monthAdsThb(row) {
   return Number.isFinite(value) ? value : null;
 }
 
+/** Profit after Facebook ads. API netThb stays without ads for the current admin page. */
+function monthProfitThb(row) {
+  if (row?.netThb == null) return null;
+  const net = Number(row.netThb);
+  if (!Number.isFinite(net)) return null;
+  const ads = monthAdsThb(row);
+  return ads == null ? net : net - ads;
+}
+
+function facebookAdsNote(note, adsComplete) {
+  if (note === 'Facebook spend is from the last successful pull') return ' · ค่าแอดจากรอบดึงล่าสุด';
+  if (adsComplete) return '';
+  if (note === 'Facebook spend pull failed') return ' · ดึงค่าแอด Facebook ไม่สำเร็จ';
+  return ' · ยังไม่ได้ต่อ Facebook';
+}
+
 async function renderMonthlyCosts() {
   let data;
   try {
@@ -1735,7 +1751,7 @@ async function renderMonthlyCosts() {
   const rows = data.months || [];
   const tokenCurrency = data.tokenCurrency || 'USD';
   const tokenComplete = rows.length > 0 && rows.every((row) => row.tokenUsd != null);
-  const profitComplete = rows.length > 0 && rows.every((row) => row.netThb != null);
+  const profitComplete = rows.length > 0 && rows.every((row) => monthProfitThb(row) != null);
   const adsComplete = rows.length > 0 && rows.every((row) => monthAdsThb(row) != null);
   const total = rows.reduce(
     (sum, row) => ({
@@ -1749,7 +1765,7 @@ async function renderMonthlyCosts() {
       liveTalkThb: sum.liveTalkThb + (Number(row.liveTalkThb) || 0),
       tokenUsd: sum.tokenUsd + (Number(row.tokenUsd) || 0),
       adsThb: sum.adsThb + (monthAdsThb(row) || 0),
-      netThb: sum.netThb + (Number(row.netThb) || 0),
+      netThb: sum.netThb + (monthProfitThb(row) || 0),
     }),
     { revenueThb: 0, storeFeeThb: 0, railwayUsd: 0, railwayThb: 0, devAiUsd: 0, devAiThb: 0, sessions: 0, liveTalkThb: 0, tokenUsd: 0, adsThb: 0, netThb: 0 },
   );
@@ -1763,7 +1779,7 @@ async function renderMonthlyCosts() {
     baht(row.liveTalkThb),
     row.tokenUsd == null ? '—' : fmtUsd(row.tokenUsd, tokenCurrency),
     monthAdsThb(row) == null ? '' : baht(monthAdsThb(row)),
-    row.netThb == null ? '—' : baht(row.netThb),
+    monthProfitThb(row) == null ? '—' : baht(monthProfitThb(row)),
   ]);
   if (rows.length) {
     body.push([
@@ -1788,7 +1804,7 @@ async function renderMonthlyCosts() {
   const profitNote = converted
     ? `กำไรสุทธิ = รายรับ − ค่าสโตร์ − Railway − AI dev − ค่า Live Talk − ค่า token${adsProfit}`
     : `กำไรสุทธิ = รายรับ − ค่าสโตร์ − ค่า Live Talk − ค่า token${adsProfit}`;
-  const facebookNote = adsComplete ? '' : ' · ยังไม่ได้ต่อ Facebook';
+  const facebookNote = facebookAdsNote(data.adsNote, adsComplete);
   return `<section class="panel"><h2>บัญชีรายเดือน</h2>
     <p class="dim">รายรับเป็นราคาป้าย รวมสมาชิก แพ็กกล้วย และพรีเซลที่จ่ายแล้ว · ค่าสโตร์ ${Math.round((data.storeFeeRate ?? 0.15) * 100)}% ของราคาป้ายที่ขายผ่าน App Store และ Play พรีเซลไม่ผ่านสโตร์ · ${fxNote} · Live Talk ครั้งละ ${baht(data.liveTalkThbPerSession)} นับรอบที่จองและเปิดห้องแล้ว · ค่า token คือบิล Gemini ของแอปหลังหักเครดิต · ${profitNote} เดือนตามเวลาไทย Groq ไม่อยู่ในบิลนี้${facebookNote}${data.tokenNote ? ` · บิล token ยังโหลดไม่ได้ (${escapeHtml(data.tokenNote)})` : ''}</p>
     <div class="table-wrap">${table(
@@ -2683,16 +2699,20 @@ async function renderMarketing() {
     <td>${marketingMoney(sum('revenue'))}</td><td>${marketingRatio(spend > 0 ? sum('revenue') / spend : null)}</td>
   </tr>`;
   const entries = (data.spendRows || []).map((r) => `<tr><td>${escapeHtml(r.day)}</td><td>${escapeHtml(r.channel)}</td><td>${marketingMoney(r.spendSatang / 100)}</td><td>${r.installs == null ? '—' : fmt(r.installs)}</td></tr>`).join('');
+  const spendChannels = data.facebookSpendAuto ? MARKETING_CHANNELS.filter((channel) => channel !== 'facebook') : MARKETING_CHANNELS;
+  const facebookSpendNote = data.facebookSpendAuto
+    ? ' Facebook spend is pulled from the ad account. Saving Facebook here updates installs only.'
+    : '';
   return `<section class="panel">
     <h2>Marketing Funnel</h2>
     <p class="chart-note">UTC dates · Signups use the onboarding survey. Revenue is estimated store revenue from these users through the end date. Channel revenue / spend is indicative, not attributed paid ROAS.</p>
     <div class="table-scroll"><table class="data"><thead><tr><th>Channel</th><th>Spend</th><th>Installs</th><th>CPI</th><th>Signups</th><th>Cost/signup</th><th>Onboarded</th><th>Lesson</th><th>Payers</th><th>Revenue</th><th>Rev/spend</th></tr></thead><tbody>${rows}${total}</tbody></table></div>
   </section>
   <section class="panel"><h3>Daily ad spend</h3>
-    <p class="chart-note">Enter platform totals by day and channel. Saving the same day and channel replaces the previous entry. Installs are optional and come from the ad platform.</p>
+    <p class="chart-note">Enter platform totals by day and channel. Saving the same day and channel replaces the previous entry. Installs are optional and come from the ad platform.${facebookSpendNote}</p>
     <form id="marketing-spend-form" class="filters">
       <label>Day <input name="day" type="date" required value="${escapeHtml(els.toDate.value)}"></label>
-      <label>Channel <select name="channel">${MARKETING_CHANNELS.map(c => `<option value="${c}">${c}</option>`).join('')}</select></label>
+      <label>Channel <select name="channel">${spendChannels.map(c => `<option value="${c}">${c}</option>`).join('')}${data.facebookSpendAuto ? '<option value="facebook">facebook installs</option>' : ''}</select></label>
       <label>Spend (THB) <input name="spend" type="number" min="0" max="10000000" step="0.01" required></label>
       <label>Installs <input name="installs" type="number" min="0" step="1"></label>
       <button class="btn primary" type="submit">Save spend</button><span id="marketing-save-status" role="status"></span>
