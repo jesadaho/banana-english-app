@@ -254,6 +254,7 @@ class MockSessionRepository implements SessionRepository {
     String sessionId, {
     Map<String, dynamic>? speakingMetrics,
     bool markComplete = false,
+    bool finishEarly = false,
   }) async {
     return EndSessionResult(
       introReport: IntroReportModel(

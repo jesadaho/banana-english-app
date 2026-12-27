@@ -347,20 +347,20 @@ dynamic HANDS4 = <String, dynamic>{
   }
 };
 
-dynamic openUp([dynamic p80$]) {
-  dynamic a0 = gi(p80$, 0);
-  dynamic a1 = gi(p80$, 1);
-  dynamic a2 = (gi(p80$, 2) ?? 0);
+dynamic openUp([dynamic p100$]) {
+  dynamic a0 = gi(p100$, 0);
+  dynamic a1 = gi(p100$, 1);
+  dynamic a2 = (gi(p100$, 2) ?? 0);
   dynamic h = (1 - ss(((a0 - 0.2) / 0.4)));
   return <dynamic>[(a0 + (0.23 * h)), (a1 - (0.16 * h)), a2];
 }
 
 dynamic arm(
     [dynamic g, dynamic sx, dynamic sy, dynamic s, dynamic A, dynamic th]) {
-  dynamic p50$ = openUp(A);
-  dynamic a0 = gi(p50$, 0);
-  dynamic a1 = gi(p50$, 1);
-  dynamic a2 = gi(p50$, 2);
+  dynamic p64$ = openUp(A);
+  dynamic a0 = gi(p64$, 0);
+  dynamic a1 = gi(p64$, 1);
+  dynamic a2 = gi(p64$, 2);
   dynamic u = (a0 * s);
   dynamic f = (u + (a1 * s));
   dynamic E = <dynamic>[(sx + (msin(u) * UP)), (sy + (mcos(u) * UP))];
@@ -404,10 +404,10 @@ dynamic arm(
   (g.lineCap = (g.lineJoin = "round"));
   line(g, bone, (AW + LW));
   hand((() => forEachL(
-      all, (([dynamic q, dynamic p51$]) => draw(q, (q["w"] + LW), LINE)))));
+      all, (([dynamic q, dynamic p65$]) => draw(q, (q["w"] + LW), LINE)))));
   line(g, bone, (AW - LW), SK2);
   hand((() => forEachL(
-      all, (([dynamic q, dynamic p52$]) => draw(q, (q["w"] - LW), SK2)))));
+      all, (([dynamic q, dynamic p66$]) => draw(q, (q["w"] - LW), SK2)))));
   g.save();
   g.translate((-13), (-10));
   line(g, bone, ((AW - LW) - 34), SK);
@@ -416,13 +416,13 @@ dynamic arm(
   g.save();
   hand((() => forEachL(
       all,
-      (([dynamic q, dynamic p53$]) =>
+      (([dynamic q, dynamic p67$]) =>
           draw(q, ((q["w"] - LW) - 22), SK, (mcos(ang) * lx), (-6))))));
   g.restore();
-  hand((() => forEachL(H["lines"], (([dynamic p54$, dynamic p55$]) {
-        dynamic a = gi(p54$, 0);
-        dynamic q = gi(p54$, 1);
-        dynamic b = gi(p54$, 2);
+  hand((() => forEachL(H["lines"], (([dynamic p68$, dynamic p69$]) {
+        dynamic a = gi(p68$, 0);
+        dynamic q = gi(p68$, 1);
+        dynamic b = gi(p68$, 2);
         return cv(g, a, q, b, TH, LINE);
       }))));
 }
@@ -503,9 +503,9 @@ dynamic face([dynamic g, dynamic o]) {
   dynamic m = o["mood"];
   dynamic age = (o["age"] ?? 9);
   dynamic t = or(o["time"], () => 0);
-  dynamic p56$ = or(o["look"], () => <dynamic>[0, 0]);
-  dynamic lx = gi(p56$, 0);
-  dynamic ly = gi(p56$, 1);
+  dynamic p70$ = or(o["look"], () => <dynamic>[0, 0]);
+  dynamic lx = gi(p70$, 0);
+  dynamic ly = gi(p70$, 1);
   dynamic bk = or(o["blink"], () => 0);
   dynamic op = clamp(or(o["mouth"], () => 0));
   dynamic sh = (m == "shock");
@@ -545,17 +545,17 @@ dynamic face([dynamic g, dynamic o]) {
   if (tr(sh)) {
     g.translate(0, (((-42) * mexp(((-age) * 2))) * k));
   }
-  for (dynamic p57$ in it(<dynamic>[
+  for (dynamic p71$ in it(<dynamic>[
     <dynamic>[(MX - 158), 855, 110, 122, 24, 4, (-1)],
     <dynamic>[(MX + 158), 855, 110, 122, (-24), 4, 1]
   ])) {
-    dynamic x = gi(p57$, 0);
-    dynamic y = gi(p57$, 1);
-    dynamic rx0 = gi(p57$, 2);
-    dynamic ry0 = gi(p57$, 3);
-    dynamic dx = gi(p57$, 4);
-    dynamic dy = gi(p57$, 5);
-    dynamic s = gi(p57$, 6);
+    dynamic x = gi(p71$, 0);
+    dynamic y = gi(p71$, 1);
+    dynamic rx0 = gi(p71$, 2);
+    dynamic ry0 = gi(p71$, 3);
+    dynamic dx = gi(p71$, 4);
+    dynamic dy = gi(p71$, 5);
+    dynamic s = gi(p71$, 6);
     {
       dynamic big = (tr(sh) ? 1.06 : 1);
       dynamic rx = (rx0 * big);
@@ -652,11 +652,11 @@ dynamic face([dynamic g, dynamic o]) {
     }
   }
   if ((m == "glare")) {
-    for (dynamic p58$ in it(<dynamic>[G1, G2])) {
-      dynamic x = gi(p58$, 0);
-      dynamic y = gi(p58$, 1);
-      dynamic a = gi(p58$, 2);
-      dynamic b = gi(p58$, 3);
+    for (dynamic p72$ in it(<dynamic>[G1, G2])) {
+      dynamic x = gi(p72$, 0);
+      dynamic y = gi(p72$, 1);
+      dynamic a = gi(p72$, 2);
+      dynamic b = gi(p72$, 3);
       {
         g.save();
         g.beginPath();
@@ -677,11 +677,11 @@ dynamic face([dynamic g, dynamic o]) {
     }
   }
   pen(g, 35, FR);
-  for (dynamic p59$ in it(<dynamic>[G1, G2])) {
-    dynamic x = gi(p59$, 0);
-    dynamic y = gi(p59$, 1);
-    dynamic a = gi(p59$, 2);
-    dynamic b = gi(p59$, 3);
+  for (dynamic p73$ in it(<dynamic>[G1, G2])) {
+    dynamic x = gi(p73$, 0);
+    dynamic y = gi(p73$, 1);
+    dynamic a = gi(p73$, 2);
+    dynamic b = gi(p73$, 3);
     {
       g.beginPath();
       g.ellipse(x, y, a, b, 0, 0, TAU);
@@ -693,11 +693,11 @@ dynamic face([dynamic g, dynamic o]) {
       <dynamic>[(MX + 42), 838], 50, FR);
   (g.lineCap = "round");
   g.globalAlpha = 0.42;
-  for (dynamic p60$ in it(<dynamic>[G1, G2])) {
-    dynamic x = gi(p60$, 0);
-    dynamic y = gi(p60$, 1);
-    dynamic a = gi(p60$, 2);
-    dynamic b = gi(p60$, 3);
+  for (dynamic p74$ in it(<dynamic>[G1, G2])) {
+    dynamic x = gi(p74$, 0);
+    dynamic y = gi(p74$, 1);
+    dynamic a = gi(p74$, 2);
+    dynamic b = gi(p74$, 3);
     {
       g.beginPath();
       g.ellipse(x, y, (a + 2), (b + 2), 0, (mpi * 1.21), (mpi * 1.39));
@@ -729,7 +729,7 @@ dynamic face([dynamic g, dynamic o]) {
             0
           ]);
   dynamic flatB = it(<dynamic>["flat", "fire", "glare"]).contains(m);
-  for (dynamic p61$ in it(<dynamic>[
+  for (dynamic p75$ in it(<dynamic>[
     <dynamic>[
       (MX - 168),
       598,
@@ -747,12 +747,12 @@ dynamic face([dynamic g, dynamic o]) {
       1
     ]
   ])) {
-    dynamic x = gi(p61$, 0);
-    dynamic y = gi(p61$, 1);
-    dynamic a = gi(p61$, 2);
-    dynamic q = gi(p61$, 3);
-    dynamic b = gi(p61$, 4);
-    dynamic i = gi(p61$, 5);
+    dynamic x = gi(p75$, 0);
+    dynamic y = gi(p75$, 1);
+    dynamic a = gi(p75$, 2);
+    dynamic q = gi(p75$, 3);
+    dynamic b = gi(p75$, 4);
+    dynamic i = gi(p75$, 5);
     {
       g.save();
       g.translate(x, (y - (gi(B, i) * (tr(sh) ? k : 1))));
@@ -876,13 +876,13 @@ dynamic face([dynamic g, dynamic o]) {
     }
   }
   if ((m == "drama")) {
-    for (dynamic p62$ in it(<dynamic>[
+    for (dynamic p76$ in it(<dynamic>[
       <dynamic>[(MX - 178), 985, 0],
       <dynamic>[(MX + 178), 985, 0.5]
     ])) {
-      dynamic x = gi(p62$, 0);
-      dynamic y = gi(p62$, 1);
-      dynamic d = gi(p62$, 2);
+      dynamic x = gi(p76$, 0);
+      dynamic y = gi(p76$, 1);
+      dynamic d = gi(p76$, 2);
       {
         dynamic a = ss(((age - 0.35) / 0.5));
         dynamic l = (300 * a);
@@ -925,16 +925,16 @@ dynamic face([dynamic g, dynamic o]) {
     }
   }
   if (tr(0)) {
-    for (dynamic p63$ in it(<dynamic>[
+    for (dynamic p77$ in it(<dynamic>[
       <dynamic>[10, 620, 88, 0],
       <dynamic>[1230, 760, 74, 0.1],
       <dynamic>[(-20), 1010, 54, 0.2],
       <dynamic>[1290, 1060, 52, 0.05]
     ])) {
-      dynamic x = gi(p63$, 0);
-      dynamic y = gi(p63$, 1);
-      dynamic r = gi(p63$, 2);
-      dynamic d = gi(p63$, 3);
+      dynamic x = gi(p77$, 0);
+      dynamic y = gi(p77$, 1);
+      dynamic r = gi(p77$, 2);
+      dynamic d = gi(p77$, 3);
       star4(
           g,
           x,
@@ -1032,6 +1032,24 @@ dynamic tf([dynamic o]) {
   };
 }
 
+dynamic handAtB([dynamic o, dynamic x, dynamic gy, dynamic k, dynamic K]) {
+  dynamic s = ((K == "L") ? (-1) : 1);
+  dynamic p62$ = openUp(gi(o, "${s$("arm")}${s$(K)}"));
+  dynamic a0 = gi(p62$, 0);
+  dynamic a1 = gi(p62$, 1);
+  dynamic u = (a0 * s);
+  dynamic f = (u + (a1 * s));
+  dynamic r = (FO + 120);
+  dynamic p = tf(o)["at"](
+      ((((s < 0) ? SXL : ((MX * 2) - SXL)) + (msin(u) * UP)) + (msin(f) * r)),
+      ((SYL + (mcos(u) * UP)) + (mcos(f) * r)));
+  dynamic q = (k / FS);
+  return <dynamic>[
+    (x + ((((or(o["dx"], () => 0) * FS) + gi(p, 0)) - MX) * q)),
+    (gy + ((gi(p, 1) - FLOOR) * q))
+  ];
+}
+
 dynamic teacherFull(
     [dynamic g, dynamic t, dynamic o, dynamic x, dynamic gy, dynamic k]) {
   dynamic q = (k / FS);
@@ -1055,10 +1073,10 @@ dynamic teacherFull(
   for (dynamic s in it(<dynamic>[(-1), 1])) {
     {
       dynamic F = ((s < 0) ? o["footL"] : o["footR"]);
-      dynamic p29$ = or(F, () => <dynamic>[0, 0, 0]);
-      dynamic dx = gi(p29$, 0);
-      dynamic dy = gi(p29$, 1);
-      dynamic r = gi(p29$, 2);
+      dynamic p35$ = or(F, () => <dynamic>[0, 0, 0]);
+      dynamic dx = gi(p35$, 0);
+      dynamic dy = gi(p35$, 1);
+      dynamic r = gi(p35$, 2);
       dynamic ax = (MX + (s * 217));
       dynamic ay = 2500;
       dynamic rot = ((r * s) * 0.6);
@@ -1114,7 +1132,7 @@ dynamic teacherFull(
   g.save();
   {
     dynamic U = Path2D();
-    forEachL(parts, (([dynamic p, dynamic p30$]) => U.addPath(p)));
+    forEachL(parts, (([dynamic p, dynamic p36$]) => U.addPath(p)));
     g.clip(U);
   }
   g.save();
@@ -1149,12 +1167,12 @@ dynamic teacherFull(
     p.closePath();
     return p;
   });
-  for (dynamic p31$ in it(limb)) {
-    dynamic s = gi(p31$, 0);
-    dynamic hO = gi(p31$, 1);
-    dynamic hI = gi(p31$, 2);
-    dynamic kO = gi(p31$, 3);
-    dynamic kI = gi(p31$, 4);
+  for (dynamic p37$ in it(limb)) {
+    dynamic s = gi(p37$, 0);
+    dynamic hO = gi(p37$, 1);
+    dynamic hI = gi(p37$, 2);
+    dynamic kO = gi(p37$, 3);
+    dynamic kI = gi(p37$, 4);
     {
       dynamic O = (([dynamic u, dynamic w]) {
         w ??= 0;
@@ -1187,12 +1205,12 @@ dynamic teacherFull(
       }));
     }
   }
-  for (dynamic p32$ in it(limb)) {
-    dynamic s = gi(p32$, 0);
-    dynamic hO = gi(p32$, 1);
-    dynamic hI = gi(p32$, 2);
-    dynamic kO = gi(p32$, 3);
-    dynamic kI = gi(p32$, 4);
+  for (dynamic p38$ in it(limb)) {
+    dynamic s = gi(p38$, 0);
+    dynamic hO = gi(p38$, 1);
+    dynamic hI = gi(p38$, 2);
+    dynamic kO = gi(p38$, 3);
+    dynamic kI = gi(p38$, 4);
     {
       dynamic h1 = mixP(hO, kO, 0.47);
       dynamic h2 = mixP(hI, kI, 0.36);
@@ -1327,9 +1345,9 @@ dynamic teacherFull(
   }
   collar(1);
   collar((-1));
-  dynamic p33$ = or(o["look"], () => <dynamic>[0, 0]);
-  dynamic lx = gi(p33$, 0);
-  dynamic ly = gi(p33$, 1);
+  dynamic p39$ = or(o["look"], () => <dynamic>[0, 0]);
+  dynamic lx = gi(p39$, 0);
+  dynamic ly = gi(p39$, 1);
   dynamic place = (() {
     g.translate(
         (MX + (lx * 16)), ((900 + (ly * 12)) + (or(o["nod"], () => 0) * 2.4)));

@@ -143,6 +143,7 @@ import '../../features/membership/presentation/membership_routes.dart';
 import '../../features/membership/presentation/membership_sales_screen.dart';
 import '../../features/membership/presentation/membership_theme.dart';
 import '../../features/membership/presentation/pro_launch_offer_screen.dart';
+import '../../features/onboarding_beach/beach_screen.dart';
 import '../../features/onboarding_v2/domain/onboarding_version.dart';
 import '../../features/onboarding_v2/presentation/onboarding_entry_gate.dart';
 import '../../features/onboarding_v2/presentation/ov2_flow_screens.dart';
@@ -233,9 +234,9 @@ GoRouter createAppRouter(SharedPreferences prefs) {
         pageBuilder: (context, state) => ov2Page(
           key: state.pageKey,
           child: Ov2MicScreen(
-            next: state.uri.queryParameters['next'] == 'placement'
-                ? Ov2MicNext.placement
-                : Ov2MicNext.basics,
+            next: Ov2MicNext.values.asNameMap()[
+                    state.uri.queryParameters['next']] ??
+                Ov2MicNext.basics,
           ),
         ),
       ),
@@ -283,6 +284,17 @@ GoRouter createAppRouter(SharedPreferences prefs) {
         ),
       ),
       GoRoute(
+        path: OnboardingV2Routes.beach,
+        pageBuilder: (context, state) => beachPage(
+          state,
+          BeachScreen(
+            start: BeachStart.values
+                    .asNameMap()[state.uri.queryParameters['at']] ??
+                BeachStart.beach,
+          ),
+        ),
+      ),
+      GoRoute(
         path: OnboardingV2Routes.root,
         pageBuilder: (context, state) => ov2Page(
           key: state.pageKey,
@@ -303,6 +315,13 @@ GoRouter createAppRouter(SharedPreferences prefs) {
         pageBuilder: (context, state) => ov2Page(
           key: state.pageKey,
           child: const Ov2LandingScreen(preview: true),
+        ),
+      ),
+      GoRoute(
+        path: '/debug/onboarding-beach',
+        pageBuilder: (context, state) => ov2Page(
+          key: state.pageKey,
+          child: const Ov2LandingScreen(preview: true, beach: true),
         ),
       ),
       GoRoute(
@@ -1355,13 +1374,15 @@ GoRouter createAppRouter(SharedPreferences prefs) {
           final chatKey = scenarioChatKey(scenarioId);
           final sessionKey = state.uri.queryParameters['t'] ?? 'default';
           final from = state.uri.queryParameters['from'];
-          return chatPageAfterFilm(
+          final onBeach = state.uri.queryParameters['room'] == 'beach';
+          final film = ConversationFilm.forScenario(scenarioId);
+          return (onBeach ? beachPage : (s, c) => chatPageAfterFilm(s, film, c))(
             state,
-            ConversationFilm.forScenario(scenarioId),
             ChatRoomScreen(
               key: ValueKey('$chatKey-$sessionKey'),
               topicId: chatKey,
               launchKey: sessionKey,
+              onBeach: onBeach,
               fromOnboarding: from == 'onboarding-v2' ||
                   from == 'growth' ||
                   from == 'debug',

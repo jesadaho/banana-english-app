@@ -42,10 +42,13 @@ abstract class SessionRepository {
 
   /// [markComplete]: learner chose "I already know this" on a lesson —
   /// the API records the lesson as finished even though it ended early.
+  /// [finishEarly]: a level test left halfway — a first level from what was
+  /// answered.
   Future<EndSessionResult> endSession(
     String sessionId, {
     Map<String, dynamic>? speakingMetrics,
     bool markComplete = false,
+    bool finishEarly = false,
   });
 }
 

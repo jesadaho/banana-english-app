@@ -43,16 +43,26 @@ void _back(BuildContext context, String fallback) {
 // ─── 01 · Landing ───────────────────────────────────────────────────────────
 
 class Ov2LandingScreen extends ConsumerStatefulWidget {
-  const Ov2LandingScreen({super.key, this.preview = false});
+  const Ov2LandingScreen({
+    super.key,
+    this.preview = false,
+    this.beach = false,
+  });
 
   /// Opened from Settings → Debug: nothing is saved to the account.
   final bool preview;
+
+  /// [OnboardingVersion.v3].
+  final bool beach;
 
   @override
   ConsumerState<Ov2LandingScreen> createState() => _Ov2LandingScreenState();
 }
 
 class _Ov2LandingScreenState extends ConsumerState<Ov2LandingScreen> {
+  String get _version =>
+      (widget.beach ? OnboardingVersion.v3 : OnboardingVersion.v2).key;
+
   @override
   void initState() {
     super.initState();
@@ -60,7 +70,7 @@ class _Ov2LandingScreenState extends ConsumerState<Ov2LandingScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(analyticsServiceProvider).log(
         AnalyticsEvents.onboardingStarted,
-        {AnalyticsParams.source: OnboardingVersion.v2.key},
+        {AnalyticsParams.source: _version},
       );
       OnboardingV2Actions.logStep(ref, 'landing');
     });
@@ -69,7 +79,7 @@ class _Ov2LandingScreenState extends ConsumerState<Ov2LandingScreen> {
   Future<void> _onStart() async {
     ref.read(analyticsServiceProvider).log(
       AnalyticsEvents.onboardingStartClicked,
-      {AnalyticsParams.source: OnboardingVersion.v2.key},
+      {AnalyticsParams.source: _version},
     );
 
     // Always show the shared dialog on this CTA so the legal
@@ -83,14 +93,16 @@ class _Ov2LandingScreenState extends ConsumerState<Ov2LandingScreen> {
     );
     if (!mounted || !accepted) return;
     final notifier = ref.read(onboardingV2Provider.notifier);
-    widget.preview ? notifier.startPreview() : notifier.reset();
+    widget.preview
+        ? notifier.startPreview(beach: widget.beach)
+        : notifier.reset(beach: widget.beach);
     context.push(OnboardingV2Routes.name);
   }
 
   Future<void> _onSignIn() async {
     ref.read(analyticsServiceProvider).log(
       AnalyticsEvents.onboardingSignInClicked,
-      {AnalyticsParams.source: OnboardingVersion.v2.key},
+      {AnalyticsParams.source: _version},
     );
     final profile = await showWelcomeSignInSheet(context);
     if (!mounted || profile == null) return;
@@ -178,7 +190,7 @@ class _Ov2LandingScreenState extends ConsumerState<Ov2LandingScreen> {
                 duration: Ov2Motion.headline,
                 translateY: Ov2Motion.subtitleDy,
                 child: Text(
-                  'เลิกท่องจำ แล้วออกมาพูดจริง',
+                  'เลิกท่องจำ แล้วเริ่มพูดจริง',
                   textAlign: TextAlign.center,
                   style: m.text(Ov2Text.body),
                 ),
@@ -209,12 +221,18 @@ class _Ov2LandingScreenState extends ConsumerState<Ov2LandingScreen> {
 
 /// Where the mic step leads: it sits right before the first chat with
 /// Teacher Bee on both paths (placement interview or basics "say hello").
-enum Ov2MicNext { placement, basics }
+///
+/// v3 asks right after the questions, before the beach.
+enum Ov2MicNext { placement, basics, beach }
 
 /// Opens the first chat for [next]. Shared by the path screen (mic already
 /// granted → no mic step) and the mic screen.
 void _openFirstChat(BuildContext context, WidgetRef ref, Ov2MicNext next,
     {bool replace = false}) {
+  if (next == Ov2MicNext.beach) {
+    context.go(OnboardingV2Routes.beach);
+    return;
+  }
   if (next == Ov2MicNext.placement) {
     replace
         ? context.pushReplacement(OnboardingV2Routes.placement)
@@ -246,6 +264,15 @@ Future<void> _toMicOrChat(
     _openFirstChat(context, ref, next);
   } else {
     context.push('${OnboardingV2Routes.mic}?next=${next.name}');
+  }
+}
+
+/// After the last question page.
+Future<void> ov2AfterSurvey(BuildContext context, WidgetRef ref) async {
+  if (ref.read(onboardingV2Provider).beach) {
+    await _toMicOrChat(context, ref, Ov2MicNext.beach);
+  } else {
+    unawaited(context.push(OnboardingV2Routes.path));
   }
 }
 
@@ -287,7 +314,12 @@ class _Ov2MicScreenState extends ConsumerState<Ov2MicScreen> {
   @override
   Widget build(BuildContext context) {
     return Ov2Scaffold(
-      onBack: () => _back(context, OnboardingV2Routes.path),
+      onBack: () => _back(
+        context,
+        widget.next == Ov2MicNext.beach
+            ? OnboardingV2Routes.source
+            : OnboardingV2Routes.path,
+      ),
       scrollBody: false,
       body: Builder(
         builder: (context) {
@@ -409,6 +441,32 @@ class Ov2PlacementResultScreen extends ConsumerStatefulWidget {
   final bool fromGrowth;
   final bool fromDebug;
 
+  /// What the learner can do at each band, in plain words.
+  static const levelMeans = <String, String>{
+    'Seed': 'เริ่มจากคำง่าย ๆ ไปด้วยกัน',
+    'Seed+': 'พูดคำและประโยคสั้น ๆ ได้แล้ว',
+    'Seed++': 'ถามตอบประโยคง่าย ๆ ได้แล้ว',
+    'A1': 'แนะนำตัวและคุยเรื่องง่าย ๆ ได้แล้ว',
+    'A1+': 'คุยเรื่องในชีวิตประจำวันได้แล้ว',
+    'A2': 'คุยเรื่องใกล้ตัวได้แล้ว',
+    'A2+': 'เล่าเรื่องใกล้ตัวได้ยาวขึ้นแล้ว',
+    'B1': 'เล่าเรื่องและบอกความคิดเห็นได้แล้ว',
+  };
+
+  /// Without a band the learner starts at the first lesson.
+  static Future<void> syncStart(
+    WidgetRef ref,
+    Map<String, dynamic>? payload,
+  ) async {
+    if ('${payload?['publicResult'] ?? ''}'.trim().isNotEmpty) return;
+    try {
+      await ref.read(userRepositoryProvider).syncProfile(
+            placementEntryPathId: 'foundation_v7',
+            placementEntryNodeId: 'v7_u01n01',
+          );
+    } catch (_) {}
+  }
+
   @override
   ConsumerState<Ov2PlacementResultScreen> createState() =>
       _Ov2PlacementResultScreenState();
@@ -455,16 +513,8 @@ class _Ov2PlacementResultScreenState
     BuildContext context,
     Map<String, dynamic>? payload,
   ) async {
-    final needsFoundationStart = !widget.fromGrowth &&
-        !widget.fromDebug &&
-        '${payload?['publicResult'] ?? ''}'.trim().isEmpty;
-    if (needsFoundationStart) {
-      try {
-        await ref.read(userRepositoryProvider).syncProfile(
-              placementEntryPathId: 'foundation_v7',
-              placementEntryNodeId: 'v7_u01n01',
-            );
-      } catch (_) {}
+    if (!widget.fromGrowth && !widget.fromDebug) {
+      await Ov2PlacementResultScreen.syncStart(ref, payload);
       if (!context.mounted) return;
     }
     _finishPlacement(context);
@@ -517,18 +567,6 @@ class _Ov2PlacementResultScreenState
     return Ov2Colors.track;
   }
 
-  /// What the learner can do at each band, in plain words.
-  static const _levelMeans = <String, String>{
-    'Seed': 'เริ่มจากคำง่าย ๆ ไปด้วยกัน',
-    'Seed+': 'พูดคำและประโยคสั้น ๆ ได้แล้ว',
-    'Seed++': 'ถามตอบประโยคง่าย ๆ ได้แล้ว',
-    'A1': 'แนะนำตัวและคุยเรื่องง่าย ๆ ได้แล้ว',
-    'A1+': 'คุยเรื่องในชีวิตประจำวันได้แล้ว',
-    'A2': 'คุยเรื่องใกล้ตัวได้แล้ว',
-    'A2+': 'เล่าเรื่องใกล้ตัวได้ยาวขึ้นแล้ว',
-    'B1': 'เล่าเรื่องและบอกความคิดเห็นได้แล้ว',
-  };
-
   String _startCopy(Map<String, dynamic>? payload) {
     final notice = payload?['fallbackNoticeTh'] as String?;
     if (notice != null && notice.trim().isNotEmpty) return notice;
@@ -561,7 +599,7 @@ class _Ov2PlacementResultScreenState
     );
     final debugRows = widget.fromDebug ? _debugRows(payload) : const [];
     final badge = Ov2Assets.levelBadge(level);
-    final means = _levelMeans[level];
+    final means = Ov2PlacementResultScreen.levelMeans[level];
     return PopScope(
       canPop: false,
       child: Ov2Scaffold(
@@ -752,6 +790,61 @@ class Ov2NotifyScreen extends ConsumerStatefulWidget {
   static bool askAfterPlacement(WidgetRef ref) =>
       ref.read(sharedPreferencesProvider).getString(askArmKey) != 'B';
 
+  /// Counts this ask, so the path does not ask again too soon.
+  static void markAsked(WidgetRef ref) {
+    final prefs = ref.read(sharedPreferencesProvider);
+    final now = DateTime.now();
+    unawaited(prefs.setInt(askCountKey, (prefs.getInt(askCountKey) ?? 0) + 1));
+    unawaited(prefs.setString(
+      askDayKey,
+      '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}',
+    ));
+  }
+
+  /// The system prompt.
+  static Future<NotificationPermissionResult> request(WidgetRef ref) async {
+    final service = ref.read(notificationServiceProvider);
+    NotificationPermissionResult result;
+    try {
+      result = await service
+          .requestPermission()
+          .timeout(const Duration(seconds: 20));
+    } catch (e) {
+      debugPrint('onboarding v3 notification request failed: $e');
+      result = const NotificationPermissionResult(
+        outcome: NotificationPermissionOutcome.error,
+      );
+    }
+    if (!result.isGranted &&
+        result.outcome == NotificationPermissionOutcome.error) {
+      // Timeout can land after the user already tapped Allow.
+      try {
+        result = await service.checkPermission();
+      } catch (_) {}
+    }
+    return result;
+  }
+
+  static Future<void> sync(
+    WidgetRef ref,
+    String? token, {
+    required String? slot,
+  }) async {
+    if (token == null) return;
+    try {
+      await ref
+          .read(userRepositoryProvider)
+          .syncProfile(
+            fcmToken: token,
+            platform: defaultTargetPlatform.name,
+            reminderSlot: slot,
+          )
+          .timeout(const Duration(seconds: 10));
+    } catch (e) {
+      debugPrint('onboarding v3 FCM sync failed: $e');
+    }
+  }
+
   @override
   ConsumerState<Ov2NotifyScreen> createState() => _Ov2NotifyScreenState();
 }
@@ -762,8 +855,6 @@ class _Ov2NotifyScreenState extends ConsumerState<Ov2NotifyScreen> {
     ('noon', '☀️', 'ช่วงเที่ยง', '12:00'),
     ('evening', '🌙', 'ช่วงค่ำ', '20:00'),
   ];
-  static const _requestTimeout = Duration(seconds: 20);
-  static const _syncTimeout = Duration(seconds: 10);
 
   String _slot = 'evening';
   bool _busy = false;
@@ -776,16 +867,7 @@ class _Ov2NotifyScreenState extends ConsumerState<Ov2NotifyScreen> {
   void initState() {
     super.initState();
     OnboardingV2Actions.logStep(ref, 'notify3_${widget.source}');
-    final prefs = ref.read(sharedPreferencesProvider);
-    final now = DateTime.now();
-    unawaited(prefs.setInt(
-      Ov2NotifyScreen.askCountKey,
-      (prefs.getInt(Ov2NotifyScreen.askCountKey) ?? 0) + 1,
-    ));
-    unawaited(prefs.setString(
-      Ov2NotifyScreen.askDayKey,
-      '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}',
-    ));
+    Ov2NotifyScreen.markAsked(ref);
     unawaited(_checkAlreadyGranted());
   }
 
@@ -824,35 +906,19 @@ class _Ov2NotifyScreenState extends ConsumerState<Ov2NotifyScreen> {
   Future<void> _allow() async {
     if (_busy) return;
     setState(() => _busy = true);
-    final service = ref.read(notificationServiceProvider);
-    NotificationPermissionResult result;
-    try {
-      result = await service.requestPermission().timeout(_requestTimeout);
-    } catch (e) {
-      debugPrint('onboarding v3 notification request failed: $e');
-      result = const NotificationPermissionResult(
-        outcome: NotificationPermissionOutcome.error,
-      );
-    }
-    if (!result.isGranted &&
-        result.outcome == NotificationPermissionOutcome.error) {
-      // Timeout can land after the user already tapped Allow.
-      try {
-        result = await service.checkPermission();
-      } catch (_) {}
-    }
+    final result = await Ov2NotifyScreen.request(ref);
+    if (!mounted) return;
     OnboardingV2Actions.logStep(
       ref,
       result.isGranted ? 'notify3_granted' : 'notify3_denied',
     );
-    if (!mounted) return;
     if (!result.isGranted) {
       // Denied: the flow continues (this step is optional).
       _next();
       return;
     }
     // Token now, so pushes work even if they skip the time step.
-    await _sync(result.fcmToken, slot: null);
+    await Ov2NotifyScreen.sync(ref, result.fcmToken, slot: null);
     if (!mounted) return;
     setState(() {
       _busy = false;
@@ -861,30 +927,16 @@ class _Ov2NotifyScreenState extends ConsumerState<Ov2NotifyScreen> {
     });
   }
 
-  Future<void> _sync(String? token, {required String? slot}) async {
-    if (token == null) return;
-    try {
-      await ref
-          .read(userRepositoryProvider)
-          .syncProfile(
-            fcmToken: token,
-            platform: defaultTargetPlatform.name,
-            reminderSlot: slot,
-          )
-          .timeout(_syncTimeout);
-    } catch (e) {
-      debugPrint('onboarding v3 FCM sync failed: $e');
-    }
-  }
-
   Future<void> _saveTime() async {
     if (_busy) return;
     setState(() => _busy = true);
     final prefs = ref.read(sharedPreferencesProvider);
     await prefs.setString(AppConstants.reminderSlotKey, _slot);
-    await _sync(_token, slot: _slot);
+    if (!mounted) return;
+    await Ov2NotifyScreen.sync(ref, _token, slot: _slot);
+    if (!mounted) return;
     OnboardingV2Actions.logStep(ref, 'notify3_time_$_slot');
-    if (mounted) _next();
+    _next();
   }
 
   @override
@@ -985,22 +1037,12 @@ class _Ov2NotifyScreenState extends ConsumerState<Ov2NotifyScreen> {
 class Ov2ReadyScreen extends ConsumerStatefulWidget {
   const Ov2ReadyScreen({super.key});
 
-  @override
-  ConsumerState<Ov2ReadyScreen> createState() => _Ov2ReadyScreenState();
-}
-
-class _Ov2ReadyScreenState extends ConsumerState<Ov2ReadyScreen> {
-  bool _busy = false;
-
-  @override
-  void initState() {
-    super.initState();
-    OnboardingV2Actions.logStep(ref, 'ready');
-  }
-
-  Future<void> _finish() async {
-    if (_busy) return;
-    setState(() => _busy = true);
+  /// Saves the answers and ends the onboarding; returns what opens the next
+  /// screen. Null when the page was left meanwhile.
+  static Future<ValueChanged<BuildContext>?> finish(
+    WidgetRef ref,
+    bool Function() stillHere,
+  ) async {
     final s = ref.read(onboardingV2Provider);
     final publicResult = s.placementPayload?['publicResult'] as String?;
     final surveyLevel = switch (publicResult) {
@@ -1020,7 +1062,7 @@ class _Ov2ReadyScreenState extends ConsumerState<Ov2ReadyScreen> {
       debugPrint('onboarding v2 complete failed: $e\n$st');
       next = '/train';
     }
-    if (!mounted) return;
+    if (!stillHere()) return null;
     final pathId = s.placementPayload?['recommendedPathId'] as String?;
     final startRoute = s.placementPayload?['recommendedAppRoute'] as String?;
     ref.read(onboardingV2Provider.notifier).reset();
@@ -1029,7 +1071,7 @@ class _Ov2ReadyScreenState extends ConsumerState<Ov2ReadyScreen> {
             'everyday_english',
           );
     }
-    if (!mounted) return;
+    if (!stillHere()) return null;
     if (startRoute == '/games') {
       // A2 / B1: show the "above our course" card once on Games.
       try {
@@ -1037,13 +1079,32 @@ class _Ov2ReadyScreenState extends ConsumerState<Ov2ReadyScreen> {
             .read(sharedPreferencesProvider)
             .setBool(AppConstants.gamesAboveCourseIntroPendingKey, true);
       } catch (_) {}
-      if (!mounted) return;
+      if (!stillHere()) return null;
     }
     if (startRoute != null && startRoute.isNotEmpty && startRoute != '/train') {
-      goLearnPathRoute(context, startRoute);
-      return;
+      return (BuildContext context) => goLearnPathRoute(context, startRoute);
     }
-    context.go(next);
+    return (BuildContext context) => context.go(next);
+  }
+
+  @override
+  ConsumerState<Ov2ReadyScreen> createState() => _Ov2ReadyScreenState();
+}
+
+class _Ov2ReadyScreenState extends ConsumerState<Ov2ReadyScreen> {
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    OnboardingV2Actions.logStep(ref, 'ready');
+  }
+
+  Future<void> _finish() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final open = await Ov2ReadyScreen.finish(ref, () => mounted);
+    if (mounted) open?.call(context);
   }
 
   @override

@@ -3638,6 +3638,23 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
     return result ?? const EndSessionResult();
   }
 
+  /// Ends the level test where it is. The level the API could tell from the
+  /// answers so far, or null.
+  Future<Map<String, dynamic>?> finishPlacementEarly() async {
+    final sessionId = state.sessionId;
+    if (sessionId == null || !_isPlacement) return null;
+    state = state.copyWith(isEndingSession: true);
+    await _playbackService.stop(resetCloudTtsFallback: true);
+    try {
+      final result = await _sessionRepo
+          .endSession(sessionId, finishEarly: true)
+          .timeout(const Duration(seconds: 15));
+      return result.placementResult;
+    } catch (_) {
+      return null;
+    }
+  }
+
   void setFetchingReport(bool value) {
     state = state.copyWith(isFetchingReport: value);
   }

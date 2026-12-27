@@ -1012,7 +1012,11 @@ class EndSessionResult {
     this.lessonRewards,
     this.scenarioRewards,
     this.newAchievements = const [],
+    this.placementResult,
   });
+
+  /// The level test's result, when this session was one.
+  final Map<String, dynamic>? placementResult;
 
   final IntroReport? introReport;
   final SessionRewardSummary? lessonRewards;

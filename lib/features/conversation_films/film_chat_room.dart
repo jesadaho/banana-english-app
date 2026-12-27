@@ -16,6 +16,18 @@ const _ink = Color(0xFF3A241B);
 const _muted = Color(0xFF6E5645);
 const _yellow = Color(0xFFFFC62B);
 
+/// Turns [FilmChatRoom] into the level test's: how far it is, a way out, and
+/// no help with the answers.
+class FilmChatTest {
+  const FilmChatTest({required this.progress, this.onSkip});
+
+  /// 0 to 1.
+  final double progress;
+
+  /// Null when this question cannot be skipped.
+  final VoidCallback? onSkip;
+}
+
 /// The chat over a film's picture: goal bar, the whole conversation as a log,
 /// and the microphone. Only the film conversations use it; every other chat
 /// keeps its own room. All of the chat's logic stays in [ChatRoomNotifier].
@@ -37,6 +49,7 @@ class FilmChatRoom extends StatelessWidget {
     required this.onSelectChoice,
     this.hint,
     this.onGoals,
+    this.test,
   });
 
   final ChatRoomState chat;
@@ -58,6 +71,7 @@ class FilmChatRoom extends StatelessWidget {
   final ValueChanged<int> onSelectChoice;
   final FilmChatHint? hint;
   final VoidCallback? onGoals;
+  final FilmChatTest? test;
 
   @override
   Widget build(BuildContext context) {
@@ -124,12 +138,20 @@ class FilmChatRoom extends StatelessWidget {
         child: Row(
           children: [
             _RoundButton(
-              icon: Icons.chevron_left_rounded,
-              label: 'ออกจากบทสนทนา',
+              icon: test == null
+                  ? Icons.chevron_left_rounded
+                  : Icons.close_rounded,
+              size: test == null ? 28 : 22,
+              label: test == null ? 'ออกจากบทสนทนา' : 'ออกจากการวัดระดับ',
               onTap: chat.isEndingSession ? null : onLeave,
             ),
             const SizedBox(width: 10),
-            Expanded(child: _GoalBar(goals: goals)),
+            Expanded(
+              child: switch (test) {
+                final test? => _ProgressBar(value: test.progress),
+                _ => _GoalBar(goals: goals),
+              },
+            ),
             if (onGoals != null) ...[
               const SizedBox(width: 10),
               _RoundButton(
@@ -176,14 +198,18 @@ class FilmChatRoom extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: MicSideButton(
-                  icon: Icons.lightbulb_outline_rounded,
-                  label: hint != null && !hint!.full ? 'ดูเฉลย' : 'คำใบ้',
-                  hidden: listening,
-                  onTap: busy || chat.isEndingSession || (hint?.full ?? false)
-                      ? null
-                      : onHints,
-                ),
+                child: test != null
+                    ? const SizedBox.shrink()
+                    : MicSideButton(
+                        icon: Icons.lightbulb_outline_rounded,
+                        label: hint != null && !hint!.full ? 'ดูเฉลย' : 'คำใบ้',
+                        hidden: listening,
+                        onTap: busy ||
+                                chat.isEndingSession ||
+                                (hint?.full ?? false)
+                            ? null
+                            : onHints,
+                      ),
               ),
               AnimatedOpacity(
                 duration: const Duration(milliseconds: 180),
@@ -199,14 +225,23 @@ class FilmChatRoom extends StatelessWidget {
                 ),
               ),
               Expanded(
-                child: MicSideButton(
-                  icon: chat.showTranslation
-                      ? Icons.subtitles_rounded
-                      : Icons.subtitles_off_outlined,
-                  label: chat.showTranslation ? 'ซ่อนคำแปล' : 'ดูคำแปล',
-                  hidden: listening,
-                  onTap: onSubtitles,
-                ),
+                child: switch (test) {
+                  final test? => MicSideButton(
+                      icon: Icons.skip_next_rounded,
+                      label: 'ข้ามข้อนี้',
+                      hidden: listening,
+                      onTap:
+                          busy || chat.isEndingSession ? null : test.onSkip,
+                    ),
+                  _ => MicSideButton(
+                      icon: chat.showTranslation
+                          ? Icons.subtitles_rounded
+                          : Icons.subtitles_off_outlined,
+                      label: chat.showTranslation ? 'ซ่อนคำแปล' : 'ดูคำแปล',
+                      hidden: listening,
+                      onTap: onSubtitles,
+                    ),
+                },
               ),
             ],
           ),
@@ -324,7 +359,11 @@ class _LogState extends State<_Log> {
                             : null,
                       )
                     else
-                      _MyLine.said(turn.originalTextEn ?? turn.textEn),
+                      _MyLine.said(
+                        turn.textEn.trim() == '[skip]'
+                            ? 'ข้ามข้อนี้'
+                            : turn.originalTextEn ?? turn.textEn,
+                      ),
                   if (pending) _MyLine.said(said),
                   if (!pending && chat.guidedSpeaking != null)
                     GuidedSpeakingScaffold(
@@ -442,16 +481,28 @@ class _TheirLine extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    turn.textEn,
-                    style: AppTheme.content(
-                      text: turn.textEn,
-                      fontSize: current ? 19 : 16,
-                      fontWeight: FontWeight.w600,
-                      color: _ink,
-                      height: 1.3,
+                  if (turn.hideNpcTranscript)
+                    // A question to listen to: its words would give it away.
+                    Text(
+                      '🎧 ฟังแล้วตอบ',
+                      style: AppTheme.thai(
+                        fontSize: current ? 19 : 16,
+                        fontWeight: FontWeight.w600,
+                        color: _ink,
+                        height: 1.3,
+                      ),
+                    )
+                  else
+                    Text(
+                      turn.textEn,
+                      style: AppTheme.content(
+                        text: turn.textEn,
+                        fontSize: current ? 19 : 16,
+                        fontWeight: FontWeight.w600,
+                        color: _ink,
+                        height: 1.3,
+                      ),
                     ),
-                  ),
                   if (showThai && th.isNotEmpty) ...[
                     const SizedBox(height: 2),
                     Text(
@@ -706,6 +757,30 @@ class _GoalBar extends StatelessWidget {
       ),
     );
   }
+}
+
+class _ProgressBar extends StatelessWidget {
+  const _ProgressBar({required this.value});
+
+  final double value;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+        tween: Tween(end: value.clamp(.04, 1)),
+        duration: const Duration(milliseconds: 500),
+        curve: Curves.easeOutCubic,
+        builder: (_, v, __) => ClipRRect(
+          borderRadius: BorderRadius.circular(99),
+          child: LinearProgressIndicator(
+            value: v,
+            minHeight: 11,
+            borderRadius: BorderRadius.circular(99),
+            backgroundColor: const Color(0xC9FFFFFF),
+            color: const Color(0xFFFFDA3D),
+            semanticsLabel: 'ความคืบหน้า',
+          ),
+        ),
+      );
 }
 
 class _RoundButton extends StatelessWidget {

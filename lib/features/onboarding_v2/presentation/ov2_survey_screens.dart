@@ -13,6 +13,7 @@ import '../../settings/domain/default_avatars.dart';
 import '../data/onboarding_v2_actions.dart';
 import '../domain/onboarding_v2_state.dart';
 import '../domain/onboarding_version.dart';
+import 'ov2_flow_screens.dart' show ov2AfterSurvey;
 import 'widgets/ov2_motion.dart';
 import 'widgets/ov2_widgets.dart';
 
@@ -500,7 +501,11 @@ class _Ov2SourceScreenState extends ConsumerState<Ov2SourceScreen> {
     });
   }
 
-  bool get _needsDetail => _source != null && _social.contains(_source);
+  /// v3 keeps it to one tap.
+  bool get _needsDetail =>
+      !ref.read(onboardingV2Provider).beach &&
+      _source != null &&
+      _social.contains(_source);
   bool get _canContinue =>
       _source != null && (!_needsDetail || _detail != null);
 
@@ -528,7 +533,7 @@ class _Ov2SourceScreenState extends ConsumerState<Ov2SourceScreen> {
     }
     if (!mounted) return;
     setState(() => _saving = false);
-    context.push(OnboardingV2Routes.path);
+    await ov2AfterSurvey(context, ref);
   }
 
   Widget _sourceIcon(String source) {

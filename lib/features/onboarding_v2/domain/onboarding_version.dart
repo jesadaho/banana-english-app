@@ -5,18 +5,24 @@ import '../../../core/config/api_config.dart';
 
 /// Which onboarding flow new users see.
 ///
-/// Source of truth: Remote Config `onboarding_version` (`v1` | `v2`, default
-/// `v2`). The last fetched value is cached in prefs so a cold start can pick
+/// Source of truth: Remote Config `onboarding_version` (`v1` | `v2` | `v3`,
+/// default `v2`). The last fetched value is cached in prefs so a cold start can pick
 /// the flow without waiting for the network. QA can force a flow on a device
 /// with the debug override (debug builds and staging only).
 enum OnboardingVersion {
   v1,
-  v2;
+  v2,
+
+  /// v2's pages, then Teacher Bee on the beach (features/onboarding_beach).
+  /// Apps from before it read `v3` as v2.
+  v3;
 
   static OnboardingVersion parse(String? raw) =>
-      raw?.trim().toLowerCase() == 'v1'
-          ? OnboardingVersion.v1
-          : OnboardingVersion.v2;
+      switch (raw?.trim().toLowerCase()) {
+        'v1' => OnboardingVersion.v1,
+        'v3' => OnboardingVersion.v3,
+        _ => OnboardingVersion.v2,
+      };
 
   String get key => name;
 }
@@ -29,7 +35,7 @@ abstract final class OnboardingVersionPrefs {
   static const debugOverrideKey = 'onboarding_version_debug_override';
 }
 
-/// Debug builds and staging builds can show the v1/v2 switch.
+/// Debug builds and staging builds can show the version switch.
 bool get canOverrideOnboardingVersion =>
     kDebugMode || ApiConfig.environmentLabel == 'stg';
 
@@ -75,6 +81,9 @@ abstract final class OnboardingV2Routes {
   static const placementResult = '$root/placement-result';
   static const notify = '$root/notify';
   static const ready = '$root/ready';
+
+  /// v3: the beach, the deck and the way out to sea.
+  static const beach = '$root/beach';
 
   /// Interactive scenario id (API `ONBOARDING_INTERVIEW_JOHN`).
   static const placementScenarioId = 'onboarding_placement_bee';

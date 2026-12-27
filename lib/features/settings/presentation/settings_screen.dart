@@ -1922,6 +1922,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                   ),
                   const SizedBox(height: AppSpacing.sm),
                   FilledButton.tonalIcon(
+                    onPressed: () => context.push('/debug/onboarding-beach'),
+                    icon: const Text('🏖️'),
+                    label: Text(
+                      'Onboarding ริมหาด (preview ไม่บันทึก)',
+                      style: AppTheme.thai(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  FilledButton.tonalIcon(
                     onPressed: () => context.push('/debug/onboarding-v3'),
                     icon: const Text('🔔'),
                     label: Text(

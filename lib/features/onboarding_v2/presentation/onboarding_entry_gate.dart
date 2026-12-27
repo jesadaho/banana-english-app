@@ -9,7 +9,7 @@ import '../domain/onboarding_version.dart';
 import 'ov2_flow_screens.dart';
 import 'widgets/ov2_widgets.dart';
 
-/// `/welcome`: picks v1 [LandingScreen] or v2 [Ov2LandingScreen].
+/// `/welcome`: picks v1 [LandingScreen] or [Ov2LandingScreen] (v2, v3).
 ///
 /// Order: QA override (debug / stg) → cached Remote Config value → live
 /// Remote Config (max [_fetchWait], v2 on timeout). The fetched value is
@@ -71,13 +71,14 @@ class _OnboardingEntryGateState extends ConsumerState<OnboardingEntryGate> {
     } catch (_) {}
   }
 
-  /// Remote → v1 → v2 → Remote.
+  /// Remote → v1 → v2 → v3 → Remote.
   Future<void> _cycleOverride() async {
     final prefs = ref.read(sharedPreferencesProvider);
     final next = switch (_override) {
       null => OnboardingVersion.v1,
       OnboardingVersion.v1 => OnboardingVersion.v2,
-      OnboardingVersion.v2 => null,
+      OnboardingVersion.v2 => OnboardingVersion.v3,
+      OnboardingVersion.v3 => null,
     };
     await setOnboardingVersionOverride(prefs, next);
     if (!mounted) return;
@@ -98,6 +99,7 @@ class _OnboardingEntryGateState extends ConsumerState<OnboardingEntryGate> {
         ),
       OnboardingVersion.v1 => const LandingScreen(),
       OnboardingVersion.v2 => const Ov2LandingScreen(),
+      OnboardingVersion.v3 => const Ov2LandingScreen(beach: true),
     };
 
     if (!canOverrideOnboardingVersion) return page;

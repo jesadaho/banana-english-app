@@ -155,10 +155,12 @@ class ApiSessionRepository implements SessionRepository {
     String sessionId, {
     Map<String, dynamic>? speakingMetrics,
     bool markComplete = false,
+    bool finishEarly = false,
   }) async {
     final body = <String, dynamic>{
       if (speakingMetrics != null) 'speakingMetrics': speakingMetrics,
       if (markComplete) 'markComplete': true,
+      if (finishEarly) 'finishEarly': true,
     };
     final response = await _dio.post<Map<String, dynamic>>(
       '/sessions/$sessionId/end',
@@ -193,6 +195,10 @@ class ApiSessionRepository implements SessionRepository {
       introReport: introReport,
       lessonRewards: lessonRewards,
       scenarioRewards: scenarioRewards,
+      placementResult: switch (data['scenarioAnalytics']) {
+        {'placementResult': final Map<String, dynamic> result} => result,
+        _ => null,
+      },
       newAchievements:
           newAchievementsFromJson(rawBadges is List ? rawBadges : null),
     );

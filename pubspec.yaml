@@ -147,6 +147,7 @@ flutter:
     - assets/audio/
     - assets/audio/story_talk/
     - assets/audio/conversation_films/
+    - assets/audio/onboarding_beach/
     - assets/mock/
   fonts:
     - family: IBMPlexSansThai

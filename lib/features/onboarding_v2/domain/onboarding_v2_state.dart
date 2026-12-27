@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'onboarding_version.dart';
+
 /// Answers collected during onboarding v2.
 ///
 /// The display name is kept here (not in prefs) until the last step:
@@ -17,6 +19,7 @@ class OnboardingV2State {
     this.placementTotal,
     this.placementPayload,
     this.preview = false,
+    this.beach = false,
     this.avatarId,
   });
 
@@ -39,6 +42,13 @@ class OnboardingV2State {
   /// Debug preview from Settings: walk the screens without saving anything
   /// to the account (user is already onboarded).
   final bool preview;
+
+  /// [OnboardingVersion.v3]: the pages lead to Teacher Bee on the beach.
+  final bool beach;
+
+  /// For analytics.
+  OnboardingVersion get version =>
+      beach ? OnboardingVersion.v3 : OnboardingVersion.v2;
 
   OnboardingV2State copyWith({
     String? displayName,
@@ -63,6 +73,7 @@ class OnboardingV2State {
       placementTotal: placementTotal ?? this.placementTotal,
       placementPayload: placementPayload ?? this.placementPayload,
       preview: preview,
+      beach: beach,
       avatarId: avatarId ?? this.avatarId,
     );
   }
@@ -97,6 +108,17 @@ class OnboardingV2Notifier extends StateNotifier<OnboardingV2State> {
         placementPayload: payload,
       );
 
+  /// The test was left with too little to tell a level from.
+  void clearPlacementResult() => state = OnboardingV2State(
+        displayName: state.displayName,
+        gender: state.gender,
+        ageRange: state.ageRange,
+        acquisitionSource: state.acquisitionSource,
+        avatarId: state.avatarId,
+        preview: state.preview,
+        beach: state.beach,
+      );
+
   void mergePlacementTurnDebug({
     List<int?>? progressScores,
     Map<String, dynamic>? lastRow,
@@ -128,9 +150,11 @@ class OnboardingV2Notifier extends StateNotifier<OnboardingV2State> {
     state = state.copyWith(placementPayload: current);
   }
 
-  void reset() => state = const OnboardingV2State();
+  void reset({bool beach = false}) =>
+      state = OnboardingV2State(beach: beach);
 
-  void startPreview() => state = const OnboardingV2State(preview: true);
+  void startPreview({bool beach = false}) =>
+      state = OnboardingV2State(preview: true, beach: beach);
 }
 
 final onboardingV2Provider =

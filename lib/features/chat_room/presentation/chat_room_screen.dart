@@ -50,6 +50,10 @@ import '../domain/lesson_talking_teacher.dart';
 import '../../intro_result/presentation/intro_result_screen.dart';
 import '../../mission_result/presentation/mission_result_screen.dart';
 import '../../onboarding_v2/domain/onboarding_v2_state.dart';
+import '../../onboarding_beach/beach_screen.dart';
+import '../../onboarding_beach/beach_stage.dart';
+import '../../onboarding_beach/beach_test_room.dart';
+import '../../onboarding_v2/data/onboarding_v2_actions.dart';
 import '../../onboarding_v2/domain/onboarding_version.dart';
 import '../providers/chat_room_provider.dart';
 import 'widgets/mouth_sync_debug_overlay.dart';
@@ -78,7 +82,11 @@ class ChatRoomScreen extends ConsumerStatefulWidget {
     this.fromGrowth = false,
     this.fromDebug = false,
     this.introForOnboardingV2 = false,
+    this.onBeach = false,
   });
+
+  /// The level test on the onboarding's boat: Teacher Bee is drawn live there.
+  final bool onBeach;
 
   /// Intro chat opened from onboarding v2 (basics path): no intro result
   /// page and no onboarding completion here — the v2 flow finishes it.
@@ -521,6 +529,28 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
     if (chatState.isLoading && film != null) {
       return ConversationFilmLoading(film: film);
     }
+    if (widget.onBeach && chatState.sessionId == null) {
+      return PopScope(
+        canPop: false,
+        child: Scaffold(
+          body: BeachFrame(
+            builder: (context) => Stack(
+              fit: StackFit.expand,
+              children: [
+                BeachTeacher(screen: MediaQuery.sizeOf(context)),
+                if (chatState.error == null)
+                  const ConversationLoadingPill()
+                else
+                  BeachTestError(
+                    onRetry: _startBeachTest,
+                    onBasics: () => _leaveBeach(BeachStart.basics),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     if (chatState.isLoading) {
       return Scaffold(
         body: SafeArea(
@@ -613,6 +643,10 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
       onPopInvokedWithResult: (didPop, _) {
         if (didPop || chatState.isEndingSession || chatState.isFetchingReport)
           return;
+        if (widget.onBeach) {
+          unawaited(_confirmBeachLeave(notifier));
+          return;
+        }
         if (_film != null && chatState.sessionId != null) {
           unawaited(_confirmFilmLeave(notifier));
           return;
@@ -624,7 +658,16 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
             uiV2Lesson ? const Color(0xFFFFFBF3) : AppColors.chatPageBackground,
         body: Stack(
           children: [
-            if (film != null)
+            if (widget.onBeach)
+              Positioned.fill(
+                child: BeachFrame(
+                  builder: (context) => Stack(
+                    fit: StackFit.expand,
+                    children: _beachRoom(context, chatState, notifier),
+                  ),
+                ),
+              )
+            else if (film != null)
               Positioned.fill(
                 child: FilmPhoneFrame(
                   builder: (context) => Stack(
@@ -1183,7 +1226,8 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
                 ],
               ),
             ),
-            if (chatState.isEndingSession || chatState.isFetchingReport)
+            if (!widget.onBeach &&
+                (chatState.isEndingSession || chatState.isFetchingReport))
               _SessionOverlay(
                 message: chatState.isFetchingReport
                     ? (isIntro ? 'กำลังวิเคราะห์ผล...' : 'กำลังสรุป feedback')
@@ -1268,6 +1312,119 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
     ];
   }
 
+  // ─── The level test on the boat ───────────────────────────────────────
+
+  List<Widget> _beachRoom(
+    BuildContext context,
+    ChatRoomState chatState,
+    ChatRoomNotifier notifier,
+  ) {
+    final size = MediaQuery.sizeOf(context);
+    final max = _lessonTeachingProgressMax(chatState);
+    final over = chatState.isClosingTurn || chatState.simulationSessionComplete;
+    final step = over ? max : (chatState.progressTurn ?? 1) - 1;
+    return [
+      FilmChatPicture(
+        child: ChatSceneSection(
+          fullBleed: true,
+          v2: true,
+          visual: chatState.turnVisual,
+          onReturnToTeacher: notifier.returnToTeacherVisual,
+          isSpeaking: chatState.characterState == ChatCharacterState.speaking,
+          isPreparingTts:
+              chatState.characterState == ChatCharacterState.preparingSpeech,
+          animatedTeacher: Consumer(
+            builder: (context, ref, _) => BeachTeacher(
+              screen: size,
+              characterState: chatState.characterState,
+              finished: over,
+              mouth: ref
+                  .watch(mouthSyncControllerProvider(widget.topicId))
+                  .snapshot
+                  .mouth,
+            ),
+          ),
+        ),
+      ),
+      Positioned.fill(
+        child: FilmChatRoom(
+          chat: chatState,
+          goals: const [],
+          // The form asked for the name already: this one is for the voice.
+          cueTh: chatState.conversationHistory.length == 1
+              ? 'ลองบอกชื่อเป็นภาษาอังกฤษนะครับ'
+              : null,
+          test: FilmChatTest(
+            progress: max <= 0 ? 0 : step / max,
+            onSkip: chatState.canSkipTurn
+                ? () => unawaited(notifier.skipRepeatTurn())
+                : null,
+          ),
+          closingLabel: 'ดูผลเลย',
+          onLeave: () => unawaited(_confirmBeachLeave(notifier)),
+          onReplay: notifier.replayCurrentTurn,
+          onHints: () {},
+          onSubtitles: notifier.toggleTranslation,
+          onMicStart: notifier.startListening,
+          onMicEnd: notifier.stopListening,
+          onContinue: notifier.continueWithoutSpeaking,
+          onClose: notifier.endLessonNow,
+          onSelectChoice: notifier.selectEmojiChoice,
+        ),
+      ),
+    ];
+  }
+
+  void _startBeachTest() {
+    unawaited(ref.read(chatRoomProvider(widget.topicId).notifier).startSession(
+          DateTime.now().millisecondsSinceEpoch.toString(),
+          placementEntrySource: OnboardingV2Routes.placementEntrySource(
+            fromDebug: widget.fromDebug,
+            fromGrowth: false,
+            fromOnboarding: true,
+          ),
+        ));
+  }
+
+  void _leaveBeach(BeachStart at) =>
+      context.go('${OnboardingV2Routes.beach}?at=${at.name}');
+
+  Future<void> _confirmBeachLeave(ChatRoomNotifier notifier) async {
+    ChatRoomState chat() => ref.read(chatRoomProvider(widget.topicId));
+    bool over() => chat().isClosingTurn || chat().simulationSessionComplete;
+    if (chat().isEndingSession) return;
+    if (over()) {
+      notifier.endLessonNow();
+      return;
+    }
+    if (!await confirmBeachLeave(context, beachAnswers(chat())) ||
+        !mounted ||
+        over()) {
+      return;
+    }
+    _navigatedToReport = true;
+    final answers = beachAnswers(chat());
+    unawaited(OnboardingV2Actions.logStep(ref, 'beach_test_left_$answers'));
+    final onboarding = ref.read(onboardingV2Provider.notifier);
+    final result = await notifier.finishPlacementEarly();
+    if (!mounted) return;
+    unawaited(_stopChatBgm());
+    final band = '${result?['publicResult'] ?? ''}'.trim();
+    if (band.isNotEmpty) {
+      onboarding.setPlacementResult(
+        band,
+        payload: {...result!, 'answeredEarly': answers},
+      );
+    } else {
+      onboarding.clearPlacementResult();
+    }
+    // Someone who was promised a level hears when there is none after all.
+    _leaveBeach(answers >= beachAnswersForLevel
+        ? BeachStart.result
+        : BeachStart.basics);
+  }
+
+  TurnVisualCue? _filmVisual;
   FilmChatHint? _filmHint;
 
   /// How long the talk was when the hint was asked for: the next line ends it.
@@ -1481,7 +1638,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
         {
           AnalyticsParams.level:
               ref.read(onboardingV2Provider).placementLevel ?? '',
-          AnalyticsParams.source: OnboardingVersion.v2.key,
+          AnalyticsParams.source: ref.read(onboardingV2Provider).version.key,
         },
       );
     } catch (_) {}
@@ -1491,6 +1648,10 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
       debugPrint('onboarding placement end failed: $e');
     }
     if (!mounted) return;
+    if (widget.onBeach) {
+      _leaveBeach(BeachStart.result);
+      return;
+    }
     context.go(
       widget.fromDebug
           ? '${OnboardingV2Routes.placementResult}?from=debug'

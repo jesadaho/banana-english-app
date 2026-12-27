@@ -9,7 +9,6 @@ import '../../english_level_survey/domain/english_level_landing.dart';
 import '../../referral/domain/referral_attribution.dart';
 import '../../settings/domain/default_avatars.dart';
 import '../domain/onboarding_v2_state.dart';
-import '../domain/onboarding_version.dart';
 
 /// Side effects shared by onboarding v2 screens.
 ///
@@ -143,7 +142,7 @@ abstract final class OnboardingV2Actions {
         AnalyticsEvents.onboardingCompleted,
         {
           AnalyticsParams.level: surveyLevel,
-          AnalyticsParams.source: OnboardingVersion.v2.key,
+          AnalyticsParams.source: ref.read(onboardingV2Provider).version.key,
         },
       );
       await MetaAds.logCompleteRegistration();

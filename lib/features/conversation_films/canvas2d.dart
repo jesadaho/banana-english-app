@@ -825,7 +825,7 @@ class FilmCanvas extends Path2D {
       text: TextSpan(
         text: text,
         style: TextStyle(
-          fontFamily: 'Mitr',
+          fontFamily: _s.font.contains('Lilita') ? 'LilitaOne' : 'Mitr',
           fontSize: double.parse(f[2]!),
           fontWeight:
               int.parse(f[1]!) >= 600 ? ui.FontWeight.w600 : ui.FontWeight.w500,

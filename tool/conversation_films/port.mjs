@@ -10,6 +10,8 @@ const ROOTS = {
   'scenes/minnie/scene.js': ['render', 'ACT', 'WAIT', 'CUP', 'CHAT', 'CLINK', 'T_TOO', 'T_KEEP', 'cues', 'room'],
   'scenes/john/scene.js': ['render', 'ACT', 'WAIT', 'PIECE', 'CHAT', 'SNAP', 'T_DID', 'E_BYE', 'E_CARD', 'cues'],
   'scenes/john/sky.js': ['A', 'B', 'N'],
+  'scenes/beach/stage.js': ['render', 'A', 'G', 'reset', 'pose', 'hop', 'gullOff', 'stepUp', 'toot', 'deck', 'catchHat', 'duck', 'setSail', 'atSea'],
+  'scenes/beach/place.js': ['SKY', 'SUN', 'SAND'],
 };
 // ---- text changes made before porting: [file, from, to]
 const PATCH = [
