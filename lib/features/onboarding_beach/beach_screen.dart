@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -11,7 +12,9 @@ import '../../core/providers/app_providers.dart';
 import '../../core/services/mic_session_flow.dart';
 import '../../core/services/mini_game_mic.dart';
 import '../chat_room/domain/chat_character_state.dart';
+import '../chat_room/domain/intro_script.dart';
 import '../chat_room/presentation/widgets/savior_buttons.dart';
+import '../chat_room/providers/chat_room_provider.dart';
 import '../conversation_films/film_chat.dart';
 import '../conversation_opening/conversation_opening.dart';
 import '../onboarding_v2/data/onboarding_v2_actions.dart';
@@ -20,6 +23,7 @@ import '../onboarding_v2/domain/onboarding_version.dart';
 import '../onboarding_v2/presentation/ov2_flow_screens.dart';
 import '../onboarding_v2/presentation/widgets/ov2_widgets.dart';
 import 'beach_sound.dart';
+import 'beach_coconut.dart';
 import 'beach_stage.dart';
 import 'beach_widgets.dart';
 import 'hello_check.dart';
@@ -27,6 +31,12 @@ import 'hello_check.dart';
 /// Where the screen begins: on the sand, or back on the deck after the test.
 enum BeachStart {
   beach,
+
+  /// Only a hello and a high-five, then the test.
+  five,
+
+  /// The same hello, then the first words without a test.
+  hello,
 
   /// The test is over: its result.
   result,
@@ -39,6 +49,44 @@ enum BeachStart {
 /// moves between them.
 Page<void> beachPage(GoRouterState state, Widget child) =>
     NoTransitionPage<void>(key: state.pageKey, child: child);
+
+/// From the questions to the beach: the yellow the scene opens out of spreads
+/// from the button just pressed, so the page is not swapped at a stroke.
+Page<void> beachEntrancePage(GoRouterState state, Widget child) =>
+    CustomTransitionPage<void>(
+      key: state.pageKey,
+      transitionDuration: const Duration(milliseconds: 420),
+      child: child,
+      transitionsBuilder: (context, animation, _, child) =>
+          MediaQuery.disableAnimationsOf(context)
+              ? FadeTransition(opacity: animation, child: child)
+              : AnimatedBuilder(
+                  animation: animation,
+                  builder: (_, child) => ClipPath(
+                    clipper: _Spread(
+                        Curves.easeInOutCubic.transform(animation.value)),
+                    child: child,
+                  ),
+                  child: child,
+                ),
+    );
+
+class _Spread extends CustomClipper<Path> {
+  const _Spread(this.open);
+  final double open;
+
+  @override
+  Path getClip(Size size) {
+    if (open >= 1) return Path()..addRect(Offset.zero & size);
+    final from = Offset(size.width / 2, size.height * .88);
+    return Path()
+      ..addOval(Rect.fromCircle(
+          center: from, radius: open * (from.distance + size.width * .1)));
+  }
+
+  @override
+  bool shouldReclip(_Spread old) => old.open != open;
+}
 
 /// The onboarding after its questions (v3): Teacher Bee waits on the beach,
 /// offers a level test on the deck, and the boat sails to the first lesson.
@@ -60,7 +108,7 @@ class _Gone implements Exception {
   const _Gone();
 }
 
-enum _Panel { none, go, ask, five, mic, level, notify, time, ready }
+enum _Panel { none, go, ask, five, coco, mic, level, notify, time, ready }
 
 class _BeachScreenState extends ConsumerState<BeachScreen>
     with WidgetsBindingObserver {
@@ -72,6 +120,7 @@ class _BeachScreenState extends ConsumerState<BeachScreen>
 
   /// What the recorded lines say; the marks are [BeachBubble]'s.
   static const _lines = {
+    'catch': '#Catch!#',
     'name': 'ผม*ครูพี่บี*ครับ\nจะพาคุณไปฝึกพูดภาษาอังกฤษ',
     'boat': 'เรือใกล้ออกแล้ว\nไปด้วยกันไหมครับ?',
     'go': "Let's go!",
@@ -91,6 +140,7 @@ class _BeachScreenState extends ConsumerState<BeachScreen>
   };
 
   final _stage = BeachStage.instance;
+  final _coco = BeachCoco.instance;
   final _sound = BeachSound();
 
   /// Bumped when the scene moves on: what still waits then gives up.
@@ -108,7 +158,8 @@ class _BeachScreenState extends ConsumerState<BeachScreen>
   String? _micTip;
 
   /// The chat's sheet, going down after the test.
-  late bool _sheet = widget.start != BeachStart.beach;
+  late bool _sheet =
+      widget.start == BeachStart.result || widget.start == BeachStart.basics;
 
   bool get _preview => ref.read(onboardingV2Provider).preview;
 
@@ -118,6 +169,15 @@ class _BeachScreenState extends ConsumerState<BeachScreen>
     WidgetsBinding.instance.addObserver(this);
     if (widget.start == BeachStart.beach) {
       _stage.start();
+    } else if (widget.start == BeachStart.five ||
+        widget.start == BeachStart.hello) {
+      _stage
+        ..greetScene()
+        ..covered = true;
+      _coco.go(CocoPhase.none);
+    } else if (widget.start == BeachStart.result) {
+      // On the sand, where the test was.
+      if (!_stage.chat || _stage.onDeck) _stage.chatScene();
     } else if (!_stage.onDeck) {
       _stage
         ..start()
@@ -132,10 +192,15 @@ class _BeachScreenState extends ConsumerState<BeachScreen>
               precacheImage(AssetImage(badge), context, onError: (_, __) {}));
         }
       }
-      _sound.start();
+      // The greeting brings its sound in once the page has changed.
+      if (widget.start != BeachStart.five && widget.start != BeachStart.hello) {
+        _sound.start();
+      }
       switch (widget.start) {
         case BeachStart.beach:
           _go(_stage.still ? _deck : _beach);
+        case BeachStart.five || BeachStart.hello:
+          _go(_five);
         case BeachStart.result:
           _go(_afterTest(_result));
         case BeachStart.basics:
@@ -216,7 +281,7 @@ class _BeachScreenState extends ConsumerState<BeachScreen>
 
   void _answer(Object value) {
     if (_tapped?.isCompleted ?? true) return;
-    _sound.fx('pop');
+    if (_panel != _Panel.coco) _sound.fx('pop');
     _tapped!.complete(value);
   }
 
@@ -229,6 +294,30 @@ class _BeachScreenState extends ConsumerState<BeachScreen>
     _stage.iris(to);
     if (to > 0) _sound.fx('whoosh');
     await _wait(_stage.still ? .05 : .55, run);
+  }
+
+  /// Behind the closed wipe: the page has finished coming in, and the scene's
+  /// first, heaviest drawings are done, so the wipe opens without a hitch.
+  Future<void> _settle(int run) async {
+    final frames = SchedulerBinding.instance;
+    final coming = ModalRoute.of(context)?.animation;
+    Duration? first, last;
+    for (var smooth = 0; smooth < 5;) {
+      await frames.endOfFrame;
+      _check(run);
+      if (coming != null && !coming.isCompleted) continue;
+      final now = frames.currentSystemFrameTimeStamp;
+      if (first == null) {
+        first = now;
+        _stage.covered = false;
+        _sound.start();
+      }
+      if (now - first > const Duration(milliseconds: 1200)) return;
+      final even =
+          last != null && now - last < const Duration(milliseconds: 40);
+      smooth = even ? smooth + 1 : 0;
+      last = now;
+    }
   }
 
   void _hop(int times, double height) {
@@ -354,6 +443,61 @@ class _BeachScreenState extends ConsumerState<BeachScreen>
     _openTest();
   }
 
+  Future<void> _five(int run) async {
+    final test = widget.start == BeachStart.five;
+    _step(test ? 'five' : 'five_basics');
+    if (test) {
+      _prepareTest();
+    } else {
+      unawaited(ref.read(introTurn1AudioCacheProvider).loadAssetBytes());
+    }
+    final name = ref
+        .read(onboardingV2Provider)
+        .displayName
+        .replaceAll(RegExp('[*#]'), '');
+    final gap = name.startsWith(RegExp('[ก-๙]')) ? '' : ' ';
+    await _settle(run);
+    await _iris(0, run);
+    _stage.pose('shock');
+    _hop(1, 70);
+    _stage.gullOff();
+    _sound.fx('gull');
+    _saying('here', run,
+        text: 'อ้าว! มาแล้วเหรอครับ!'
+            '${name.isEmpty ? '' : '\n*คุณ$gap$name*'}');
+    await _wait(.8, run);
+    _stage
+      ..pose('yay')
+      ..comeCloser();
+    _hop(2, 90);
+    await _wait(.95, run);
+    // One drops from the palm into his hand...
+    _stage.pose('both', 'yay');
+    _coco.go(CocoPhase.drop);
+    await _wait(BeachCoco.dropTime, run);
+    _coco.go(CocoPhase.hold);
+    _sound.fx('land');
+    await _wait(.3, run);
+    // ...and he throws it over.
+    _stage.pose('five', 'yay');
+    await _wait(.1, run);
+    _coco.go(CocoPhase.fly);
+    _sound.fx('throw');
+    _saying('catch', run);
+    await _wait(BeachCoco.flyTime, run);
+    _coco.go(CocoPhase.wait);
+    _stage.pose('yay');
+    await _ask(_Panel.coco, run);
+    _coco.go(CocoPhase.burst);
+    _sound.fx('crack');
+    _quiet();
+    await _wait(.5, run);
+    if (!test) return _openHello();
+    await _session?.timeout(const Duration(seconds: 20), onTimeout: () {});
+    _check(run);
+    _openTest();
+  }
+
   /// The test's first question gets ready while Teacher Bee talks.
   void _prepareTest() {
     final name = ref.read(onboardingV2Provider).displayName;
@@ -369,7 +513,6 @@ class _BeachScreenState extends ConsumerState<BeachScreen>
                   fromOnboarding: true,
                 ),
                 learnerName: name,
-                introduced: true,
               ),
         )
         // The room asks again itself, and says what went wrong.
@@ -379,7 +522,7 @@ class _BeachScreenState extends ConsumerState<BeachScreen>
   void _openTest() {
     _quiet();
     _stage.setChat(true);
-    _sound.fx('whoosh');
+    if (_coco.phase != CocoPhase.burst) _sound.fx('whoosh');
     unawaited(ref.read(analyticsServiceProvider).log(
       AnalyticsEvents.placementTestStarted,
       {AnalyticsParams.source: _preview ? 'debug' : OnboardingVersion.v3.key},
@@ -389,12 +532,21 @@ class _BeachScreenState extends ConsumerState<BeachScreen>
         '?from=${_preview ? 'debug' : 'onboarding-v2'}&room=beach&t=$t');
   }
 
+  /// The first words: Hello, and a name.
+  void _openHello() {
+    _stage.setChat(true);
+    ref.read(pendingIntroReportProvider.notifier).state = null;
+    ref.invalidate(chatRoomProvider(IntroScript.topicId));
+    context.go(OnboardingV2Routes.helloNow());
+  }
+
   // ─── 3a. After the test ───────────────────────────────────────────────
 
   Future<void> Function(int) _afterTest(Future<void> Function(int) then) =>
       (run) async {
         _stage
           ..setChat(false)
+          ..aside(false)
           ..pose('idle');
         await _wait(.05, run);
         setState(() => _sheet = false);
@@ -420,7 +572,12 @@ class _BeachScreenState extends ConsumerState<BeachScreen>
     }
     await _ask(_Panel.level, run);
     _quiet();
-    await _leave(run);
+    _sound.stopLoops();
+    if (!mounted) return;
+    // The reminder's page, as after any first talk with Teacher Bee.
+    context.go(_preview || Ov2NotifyScreen.askAfterPlacement(ref)
+        ? '${OnboardingV2Routes.notify}?from=placement'
+        : OnboardingV2Routes.ready);
   }
 
   // ─── 3b. The very first word ──────────────────────────────────────────
@@ -669,6 +826,18 @@ class _BeachScreenState extends ConsumerState<BeachScreen>
               ),
             ),
           ),
+        if (_panel == _Panel.coco)
+          Positioned.fromRect(
+            rect: fit.toScreen(Rect.fromCircle(
+                center: BeachCoco.spot, radius: BeachCoco.radius * 1.15)),
+            child: BeachFiveTarget(
+              label: 'แตะรับเลย!',
+              onTap: () {
+                HapticFeedback.mediumImpact();
+                _answer(true);
+              },
+            ),
+          ),
         if (_panel == _Panel.five)
           Positioned.fromRect(
             rect: fit.toScreen(const Rect.fromLTWH(529, 767, 490, 497)),
@@ -730,7 +899,7 @@ class _BeachScreenState extends ConsumerState<BeachScreen>
         _Panel.time => _timePanel(),
         _Panel.ready =>
           BeachButton(label: 'ฉันพร้อมแล้ว →', onPressed: () => _answer(true)),
-        _Panel.five || _Panel.none => const SizedBox.shrink(),
+        _Panel.five || _Panel.coco || _Panel.none => const SizedBox.shrink(),
       };
 
   Widget _micPanel() {

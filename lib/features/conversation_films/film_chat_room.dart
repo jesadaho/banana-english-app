@@ -19,7 +19,18 @@ const _yellow = Color(0xFFFFC62B);
 /// Turns [FilmChatRoom] into the level test's: how far it is, a way out, and
 /// no help with the answers.
 class FilmChatTest {
-  const FilmChatTest({required this.progress, this.onSkip});
+  const FilmChatTest({required this.progress, this.onSkip})
+      : skippable = true,
+        leaveLabel = 'ออกจากการวัดระดับ';
+
+  /// The first words before the lessons: nothing to skip.
+  const FilmChatTest.hello({required this.progress})
+      : skippable = false,
+        onSkip = null,
+        leaveLabel = 'ออกจากการคุย';
+
+  final bool skippable;
+  final String leaveLabel;
 
   /// 0 to 1.
   final double progress;
@@ -142,7 +153,7 @@ class FilmChatRoom extends StatelessWidget {
                   ? Icons.chevron_left_rounded
                   : Icons.close_rounded,
               size: test == null ? 28 : 22,
-              label: test == null ? 'ออกจากบทสนทนา' : 'ออกจากการวัดระดับ',
+              label: test?.leaveLabel ?? 'ออกจากบทสนทนา',
               onTap: chat.isEndingSession ? null : onLeave,
             ),
             const SizedBox(width: 10),
@@ -226,6 +237,7 @@ class FilmChatRoom extends StatelessWidget {
               ),
               Expanded(
                 child: switch (test) {
+                  FilmChatTest(skippable: false) => const SizedBox.shrink(),
                   final test? => MicSideButton(
                       icon: Icons.skip_next_rounded,
                       label: 'ข้ามข้อนี้',

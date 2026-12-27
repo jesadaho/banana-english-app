@@ -427,7 +427,13 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
         return;
       }
 
-      if (next.sessionId == null) return;
+      if (next.sessionId == null) {
+        // Without a session there is nothing to end: carry on.
+        if (isIntro && widget.onBeach && next.introSessionComplete) {
+          _finishBeachHello(notifier);
+        }
+        return;
+      }
       final shouldEndIntro =
           isIntro && (next.introSessionComplete || next.isSessionExpired);
       final shouldEndSimulation =
@@ -529,11 +535,15 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
     if (chatState.isLoading && film != null) {
       return ConversationFilmLoading(film: film);
     }
-    if (widget.onBeach && chatState.sessionId == null) {
+    // The hello talk starts without waiting for its session.
+    if (widget.onBeach &&
+        (isIntro ? chatState.isLoading : chatState.sessionId == null)) {
       return PopScope(
         canPop: false,
         child: Scaffold(
           body: BeachFrame(
+            // The water stays until the room is behind it.
+            drain: chatState.error != null,
             builder: (context) => Stack(
               fit: StackFit.expand,
               children: [
@@ -643,7 +653,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
       onPopInvokedWithResult: (didPop, _) {
         if (didPop || chatState.isEndingSession || chatState.isFetchingReport)
           return;
-        if (widget.onBeach) {
+        if ((widget.onBeach && !isIntro) || _shortTest) {
           unawaited(_confirmBeachLeave(notifier));
           return;
         }
@@ -663,7 +673,9 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
                 child: BeachFrame(
                   builder: (context) => Stack(
                     fit: StackFit.expand,
-                    children: _beachRoom(context, chatState, notifier),
+                    children: isIntro
+                        ? _beachHello(context, chatState, notifier)
+                        : _beachRoom(context, chatState, notifier),
                   ),
                 ),
               )
@@ -735,7 +747,9 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
                         : () => _showChatHistorySheet(context, chatState),
                     onEndSession: isLesson
                         ? () => unawaited(_confirmLessonLeave(notifier))
-                        : notifier.requestEndSession,
+                        : _shortTest
+                            ? () => unawaited(_confirmBeachLeave(notifier))
+                            : notifier.requestEndSession,
                     onMissionTap: isSimulation &&
                             chatState.simulationConfig != null &&
                             !chatState.isEndingSession
@@ -1233,7 +1247,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
                     ? (isIntro ? 'กำลังวิเคราะห์ผล...' : 'กำลังสรุป feedback')
                     : 'กำลังจบการสนทนา...',
               ),
-            if (isIntro)
+            if (isIntro && !widget.onBeach)
               DebugSkipOnboardButton(
                 beforeNavigate: () async {
                   await ref
@@ -1338,6 +1352,9 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
               screen: size,
               characterState: chatState.characterState,
               finished: over,
+              aside: (chatState.turnVisual?.imageUrl ?? '').trim().isNotEmpty,
+              scores: chatState.progressScores,
+              opening: chatState.conversationHistory.length <= 1,
               mouth: ref
                   .watch(mouthSyncControllerProvider(widget.topicId))
                   .snapshot
@@ -1375,6 +1392,80 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
     ];
   }
 
+  /// The first words with Teacher Bee, on the same beach as the test.
+  List<Widget> _beachHello(
+    BuildContext context,
+    ChatRoomState chatState,
+    ChatRoomNotifier notifier,
+  ) {
+    final size = MediaQuery.sizeOf(context);
+    final answers = beachAnswers(chatState);
+    final turns = chatState.introUserTurnCount;
+    return [
+      FilmChatPicture(
+        child: Consumer(
+          builder: (context, ref, _) => BeachTeacher(
+            screen: size,
+            characterState: chatState.characterState,
+            finished: chatState.introSessionComplete,
+            // Whatever was said is a good start.
+            scores: List.filled(answers, 2),
+            opening: chatState.conversationHistory.length <= 1,
+            mouth: ref
+                .watch(mouthSyncControllerProvider(widget.topicId))
+                .snapshot
+                .mouth,
+          ),
+        ),
+      ),
+      Positioned.fill(
+        child: BeachHelloWords(
+          chat: chatState,
+          builder: (context, chat) => FilmChatRoom(
+            chat: chat,
+            goals: const [],
+            cueTh: switch (turns) {
+              0 => 'พูดว่า Hello! ได้เลยครับ',
+              1 => 'ลองบอกชื่อเป็นภาษาอังกฤษนะครับ',
+              _ => null,
+            },
+            test: FilmChatTest.hello(
+              progress: chatState.introSessionComplete
+                  ? 1
+                  : (turns / 2).clamp(0.0, 1.0),
+            ),
+            closingLabel: 'ไปกันเลย!',
+            onLeave: () => _leaveChatRoom(true),
+            onReplay: notifier.replayCurrentTurn,
+            onHints: () {},
+            onSubtitles: () {},
+            onMicStart: notifier.startListening,
+            onMicEnd: notifier.stopListening,
+            onContinue: () {},
+            onClose: () => _finishBeachHello(notifier),
+            onSelectChoice: (_) {},
+          ),
+        ),
+      ),
+    ];
+  }
+
+  void _finishBeachHello(ChatRoomNotifier notifier) {
+    if (_navigatedToReport) return;
+    _navigatedToReport = true;
+    unawaited(_stopChatBgm());
+    final id = ref.read(chatRoomProvider(widget.topicId)).sessionId;
+    if (id != null) {
+      unawaited(_endAndPrefetchIntroReport(notifier, id));
+      return;
+    }
+    context.go(
+      Ov2NotifyScreen.askAfterPlacement(ref)
+          ? '${OnboardingV2Routes.notify}?from=intro'
+          : OnboardingV2Routes.ready,
+    );
+  }
+
   void _startBeachTest() {
     unawaited(ref.read(chatRoomProvider(widget.topicId).notifier).startSession(
           DateTime.now().millisecondsSinceEpoch.toString(),
@@ -1386,8 +1477,17 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
         ));
   }
 
-  void _leaveBeach(BeachStart at) =>
-      context.go('${OnboardingV2Routes.beach}?at=${at.name}');
+  /// The level test inside the onboarding: leaving it gives the level so far.
+  bool get _shortTest =>
+      widget.fromOnboarding &&
+      !widget.fromGrowth &&
+      scenarioIdFromChatKey(widget.topicId) ==
+          OnboardingV2Routes.placementScenarioId &&
+      ref.read(onboardingV2Provider).beach;
+
+  void _leaveBeach(BeachStart at) => context.go(at == BeachStart.result
+      ? '${OnboardingV2Routes.beach}?at=result'
+      : OnboardingV2Routes.helloNow());
 
   Future<void> _confirmBeachLeave(ChatRoomNotifier notifier) async {
     ChatRoomState chat() => ref.read(chatRoomProvider(widget.topicId));
@@ -1547,12 +1647,15 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
         ref.read(pendingIntroReportProvider.notifier).state = introReport;
       }
 
-      try {
-        await ref
-            .read(introReportProvider(sessionId).future)
-            .timeout(const Duration(seconds: 15));
-      } catch (_) {
-        // Result screen will retry if prefetch fails.
+      // The beach goes on without a report page.
+      if (!widget.onBeach) {
+        try {
+          await ref
+              .read(introReportProvider(sessionId).future)
+              .timeout(const Duration(seconds: 15));
+        } catch (_) {
+          // Result screen will retry if prefetch fails.
+        }
       }
 
       if (!context.mounted) return;

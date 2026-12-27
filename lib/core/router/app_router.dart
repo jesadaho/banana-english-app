@@ -21,6 +21,7 @@ import '../../features/clips/presentation/clip_player_screen.dart';
 import '../../features/clips/presentation/clips_tab_screen.dart';
 import '../../features/series_missions/presentation/series_mission_list_screen.dart';
 import '../../features/english_level_survey/domain/english_level_landing.dart';
+import '../../features/chat_room/domain/intro_script.dart';
 import '../../features/chat_room/presentation/chat_room_screen.dart';
 import '../../features/chat_room/presentation/mic_permission_screen.dart';
 import '../../features/mission_result/presentation/mission_result_screen.dart';
@@ -285,14 +286,30 @@ GoRouter createAppRouter(SharedPreferences prefs) {
       ),
       GoRoute(
         path: OnboardingV2Routes.beach,
-        pageBuilder: (context, state) => beachPage(
-          state,
-          BeachScreen(
-            start: BeachStart.values
-                    .asNameMap()[state.uri.queryParameters['at']] ??
-                BeachStart.beach,
-          ),
-        ),
+        pageBuilder: (context, state) {
+          final start = BeachStart.values
+                  .asNameMap()[state.uri.queryParameters['at']] ??
+              BeachStart.beach;
+          return (start == BeachStart.five || start == BeachStart.hello
+              ? beachEntrancePage
+              : beachPage)(state, BeachScreen(start: start));
+        },
+      ),
+      GoRoute(
+        path: OnboardingV2Routes.hello,
+        pageBuilder: (context, state) {
+          final sessionKey = state.uri.queryParameters['t'] ?? 'default';
+          return beachPage(
+            state,
+            ChatRoomScreen(
+              key: ValueKey('hello-$sessionKey'),
+              topicId: IntroScript.topicId,
+              launchKey: sessionKey,
+              introForOnboardingV2: true,
+              onBeach: true,
+            ),
+          );
+        },
       ),
       GoRoute(
         path: OnboardingV2Routes.root,

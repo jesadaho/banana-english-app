@@ -17,6 +17,8 @@ import '../../landing/presentation/widgets/ai_policy_dialog.dart';
 import '../../landing/presentation/widgets/welcome_sign_in.dart';
 import '../../chat_room/domain/intro_script.dart';
 import '../../chat_room/providers/chat_room_provider.dart';
+import '../../conversation_opening/conversation_opening.dart';
+import '../../onboarding_beach/beach_stage.dart';
 import '../data/onboarding_v2_actions.dart';
 import '../domain/onboarding_v2_state.dart';
 import '../domain/onboarding_version.dart';
@@ -234,9 +236,17 @@ void _openFirstChat(BuildContext context, WidgetRef ref, Ov2MicNext next,
     return;
   }
   if (next == Ov2MicNext.placement) {
+    if (ref.read(onboardingV2Provider).beach) {
+      context.go('${OnboardingV2Routes.beach}?at=five');
+      return;
+    }
     replace
         ? context.pushReplacement(OnboardingV2Routes.placement)
         : context.push(OnboardingV2Routes.placement);
+    return;
+  }
+  if (ref.read(onboardingV2Provider).beach) {
+    context.go('${OnboardingV2Routes.beach}?at=hello');
     return;
   }
   // First speaking before the first lesson: the v1 "say hello" chat with
@@ -269,11 +279,7 @@ Future<void> _toMicOrChat(
 
 /// After the last question page.
 Future<void> ov2AfterSurvey(BuildContext context, WidgetRef ref) async {
-  if (ref.read(onboardingV2Provider).beach) {
-    await _toMicOrChat(context, ref, Ov2MicNext.beach);
-  } else {
-    unawaited(context.push(OnboardingV2Routes.path));
-  }
+  unawaited(context.push(OnboardingV2Routes.path));
 }
 
 class Ov2MicScreen extends ConsumerStatefulWidget {
@@ -377,53 +383,78 @@ class _Ov2PathScreenState extends ConsumerState<Ov2PathScreen> {
     }
   }
 
+  /// The first question gets ready while the page changes.
+  void _prepareTest() {
+    final state = ref.read(onboardingV2Provider);
+    if (!state.beach) return;
+    ref
+        .read(conversationPrefetchProvider)
+        .start(
+          OnboardingV2Routes.placementScenarioId,
+          () => ref.read(sessionRepositoryProvider).startInteractiveScenario(
+                OnboardingV2Routes.placementScenarioId,
+                entrySource: OnboardingV2Routes.placementEntrySource(
+                  fromDebug: state.preview,
+                  fromGrowth: false,
+                  fromOnboarding: true,
+                ),
+                learnerName: state.displayName,
+              ),
+        )
+        .then<void>((_) {}, onError: (Object _) {});
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Ov2Scaffold(
-      onBack: () => _back(context, OnboardingV2Routes.source),
-      scrollBody: false,
-      body: const Ov2Focus(
-        alignHero: true,
-        children: [
-          Ov2Hero(Ov2Assets.placement, artScale: .91),
-          Ov2Title(
-            'ให้เราช่วยวัดระดับ\nภาษาอังกฤษของคุณไหม?',
-            subtitle:
-                'คุยกับครูจอห์นสั้น ๆ\nแล้วเริ่มจากบทที่เหมาะกับคุณ',
-            headlineDelay: Ov2Motion.flowHeadlineDelay,
-            subtitleDelay: Ov2Motion.flowDescDelay,
-            subtitleSpacing: 16,
-            center: true,
-          ),
-        ],
-      ),
-      bottom: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Ov2PrimaryButton(
-            label: 'วัดระดับของฉัน',
-            onPressed: () async {
-              final accepted = await ensureAiPolicyAccepted(
-                context,
-                prefs: ref.read(sharedPreferencesProvider),
-                acceptButtonBuilder: _buildPolicyAcceptButton,
-              );
-              if (!context.mounted || !accepted) return;
-              OnboardingV2Actions.logStep(ref, 'path_placement');
-              await _toMicOrChat(context, ref, Ov2MicNext.placement);
-            },
-          ),
-          const SizedBox(height: _pathActionGap),
-          Ov2PrimaryButton(
-            ghost: true,
-            label: 'เริ่มจากพื้นฐานเลย',
-            onPressed: () {
-              OnboardingV2Actions.logStep(ref, 'path_basics');
-              unawaited(_toMicOrChat(context, ref, Ov2MicNext.basics));
-            },
-          ),
-        ],
+    return BeachWarmUp(
+      enabled: ref.read(onboardingV2Provider).beach,
+      child: Ov2Scaffold(
+        onBack: () => _back(context, OnboardingV2Routes.source),
+        scrollBody: false,
+        body: const Ov2Focus(
+          alignHero: true,
+          children: [
+            Ov2Hero(Ov2Assets.placement, artScale: .91),
+            Ov2Title(
+              'ให้เราช่วยวัดระดับ\nภาษาอังกฤษของคุณไหม?',
+              subtitle:
+                  'คุยกับครูพี่บีสั้น ๆ\nแล้วเริ่มจากบทที่เหมาะกับคุณ',
+              headlineDelay: Ov2Motion.flowHeadlineDelay,
+              subtitleDelay: Ov2Motion.flowDescDelay,
+              subtitleSpacing: 16,
+              center: true,
+            ),
+          ],
+        ),
+        bottom: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Ov2PrimaryButton(
+              label: 'วัดระดับของฉัน',
+              onPressed: () async {
+                final accepted = await ensureAiPolicyAccepted(
+                  context,
+                  prefs: ref.read(sharedPreferencesProvider),
+                  acceptButtonBuilder: _buildPolicyAcceptButton,
+                );
+                if (!context.mounted || !accepted) return;
+                OnboardingV2Actions.logStep(ref, 'path_placement');
+                _prepareTest();
+                await _toMicOrChat(context, ref, Ov2MicNext.placement);
+              },
+            ),
+            const SizedBox(height: _pathActionGap),
+            Ov2PrimaryButton(
+              ghost: true,
+              label: 'เริ่มจากพื้นฐานเลย',
+              onPressed: () {
+                OnboardingV2Actions.logStep(ref, 'path_basics');
+                unawaited(_toMicOrChat(context, ref, Ov2MicNext.basics));
+              },
+            ),
+          ],
+        ),
       ),
     );
   }

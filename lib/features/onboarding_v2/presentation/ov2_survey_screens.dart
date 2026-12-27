@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -41,7 +42,7 @@ class _Ov2NameScreenState extends ConsumerState<Ov2NameScreen> {
   late final List<DefaultAvatar> _avatars = DefaultAvatars.all
       .where((a) => a.isFree && !a.hidden)
       .toList(growable: false);
-  final _strip = ScrollController();
+  late final PageController _pages;
   late int _avatarIndex;
 
   @override
@@ -51,16 +52,29 @@ class _Ov2NameScreenState extends ConsumerState<Ov2NameScreen> {
         ref.read(avatarIdProvider);
     final start = _avatars.indexWhere((a) => a.id == picked);
     _avatarIndex = start < 0 ? 0 : start;
+    // Goes round without end, so the first one has company on both sides.
+    _pages = PageController(
+      initialPage: _avatars.length * 1000 + _avatarIndex,
+      viewportFraction: 0.36,
+    );
     _controller = TextEditingController(
       text: ref.read(onboardingV2Provider).displayName,
     )..addListener(() => setState(() {}));
     OnboardingV2Actions.logStep(ref, 'name');
+    // All drawn before the first swipe: none comes in as an empty circle.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      for (final avatar in _avatars) {
+        unawaited(precacheImage(AssetImage(avatar.assetPath), context,
+            onError: (_, __) {}));
+      }
+    });
   }
 
   @override
   void dispose() {
     _controller.dispose();
-    _strip.dispose();
+    _pages.dispose();
     super.dispose();
   }
 
@@ -108,9 +122,8 @@ class _Ov2NameScreenState extends ConsumerState<Ov2NameScreen> {
                 translateY: Ov2Motion.contentDy,
                 child: _AvatarPicker(
                   avatars: _avatars,
-                  selected: _avatarIndex,
-                  controller: _strip,
-                  compact: typing,
+                  controller: _pages,
+                  size: m(typing ? 46 : 116),
                   english: ContentLocaleResolver.isEnglish(locale),
                   onChanged: (i) {
                     AppHaptics.selection();
@@ -169,134 +182,85 @@ class _Ov2NameScreenState extends ConsumerState<Ov2NameScreen> {
   }
 }
 
-/// The picked character large, the rest in one scrolling row below.
-class _AvatarPicker extends StatefulWidget {
+/// Swipe through the characters: the one in the middle is the choice.
+class _AvatarPicker extends StatelessWidget {
   const _AvatarPicker({
     required this.avatars,
-    required this.selected,
     required this.controller,
-    required this.compact,
+    required this.size,
     required this.english,
     required this.onChanged,
   });
 
   final List<DefaultAvatar> avatars;
-  final int selected;
-  final ScrollController controller;
+  final PageController controller;
 
-  /// Keyboard open: only the row, so the name field stays in view.
-  final bool compact;
+  /// Smaller while the keyboard is open, so the name field stays in view.
+  final double size;
   final bool english;
   final ValueChanged<int> onChanged;
 
   @override
-  State<_AvatarPicker> createState() => _AvatarPickerState();
-}
-
-class _AvatarPickerState extends State<_AvatarPicker> {
-  static const _gap = 8.0;
-
-  @override
-  void initState() {
-    super.initState();
-    // Open with the current character in view.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !widget.controller.hasClients) return;
-      final size = _dot(Ov2Scale.of(context)) + _gap;
-      final position = widget.controller.position;
-      final target = widget.selected * size -
-          (position.viewportDimension - size) / 2 +
-          Ov2Metrics.gutter;
-      widget.controller.jumpTo(target.clamp(0.0, position.maxScrollExtent));
-    });
-  }
-
-  static double _dot(Ov2Metrics m) => m(48);
-
-  @override
   Widget build(BuildContext context) {
-    final m = Ov2Scale.of(context);
-    final picked = widget.avatars[widget.selected];
-    final dot = _dot(m);
-    return Column(
-      children: [
-        AnimatedSize(
-          duration: ov2ReduceMotion(context)
-              ? Duration.zero
-              : const Duration(milliseconds: 200),
-          curve: Curves.easeOutCubic,
-          alignment: Alignment.topCenter,
-          child: widget.compact
-              ? const SizedBox(width: double.infinity)
-              : Column(
-                  children: [
-                  AnimatedSwitcher(
-                    duration: ov2ReduceMotion(context)
-                        ? Duration.zero
-                        : const Duration(milliseconds: 180),
-                    child: CatalogAvatar(
-                      key: ValueKey(picked.id),
-                      avatarId: picked.id,
-                      size: m(112),
-                    ),
-                  ),
-                  SizedBox(height: m(6)),
-                  Text(
-                    picked.nameFor(english: widget.english),
-                    style: m.text(Ov2Text.label).copyWith(fontSize: m(13)),
-                  ),
-                  SizedBox(height: m(8)),
-                  ],
-                ),
-        ),
-        SizedBox(
-          height: dot + 10,
-          child: OverflowBox(
-            // Let the row run to the screen edges, past the page gutter.
-            maxWidth: MediaQuery.sizeOf(context).width
-                .clamp(0.0, Ov2Metrics.maxContentW),
-            child: ListView.separated(
-              controller: widget.controller,
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(
-                horizontal: Ov2Metrics.gutter,
-                vertical: 5,
-              ),
-              itemCount: widget.avatars.length,
-              separatorBuilder: (_, __) => const SizedBox(width: _gap),
-              itemBuilder: (context, i) {
-                final on = i == widget.selected;
-                return Semantics(
-                  button: true,
-                  selected: on,
-                  label: widget.avatars[i].nameFor(english: widget.english),
-                  child: GestureDetector(
-                    onTap: () => widget.onChanged(i),
-                    child: Container(
-                      width: dot,
-                      height: dot,
-                      foregroundDecoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: on
-                            ? Border.all(
-                                color: Ov2Colors.gold,
-                                width: 3,
-                                strokeAlign: BorderSide.strokeAlignOutside,
-                              )
-                            : null,
-                      ),
-                      child: CatalogAvatar(
-                        avatarId: widget.avatars[i].id,
-                        size: dot,
-                      ),
-                    ),
-                  ),
-                );
-              },
+    final still = ov2ReduceMotion(context);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: size),
+      duration: still ? Duration.zero : const Duration(milliseconds: 200),
+      curve: Curves.easeOutCubic,
+      builder: (context, size, _) => SizedBox(
+        height: size + 12,
+        child: OverflowBox(
+          // Let the row run to the screen edges, past the page gutter.
+          maxWidth: MediaQuery.sizeOf(context)
+              .width
+              .clamp(0.0, Ov2Metrics.maxContentW),
+          child: ScrollConfiguration(
+            // A mouse or a trackpad drags it too.
+            behavior: ScrollConfiguration.of(context).copyWith(
+              scrollbars: false,
+              dragDevices: PointerDeviceKind.values.toSet(),
+            ),
+            child: PageView.builder(
+              controller: controller,
+              onPageChanged: (page) => onChanged(page % avatars.length),
+              itemBuilder: (context, page) => _item(page, size, still),
             ),
           ),
         ),
-      ],
+      ),
+    );
+  }
+
+  Widget _item(int page, double size, bool still) {
+    final avatar = avatars[page % avatars.length];
+    return AnimatedBuilder(
+      animation: controller,
+      builder: (context, child) {
+        final now = controller.position.haveDimensions
+            ? controller.page!
+            : controller.initialPage.toDouble();
+        final away = (now - page).abs().clamp(0.0, 1.0);
+        return Opacity(
+          opacity: 1 - 0.45 * away,
+          child: Transform.scale(scale: 1 - 0.32 * away, child: child),
+        );
+      },
+      child: Center(
+        child: Semantics(
+          button: true,
+          label: avatar.nameFor(english: english),
+          child: GestureDetector(
+            onTap: () => still
+                ? controller.jumpToPage(page)
+                : controller.animateToPage(
+                    page,
+                    duration: const Duration(milliseconds: 260),
+                    curve: Curves.easeOutCubic,
+                  ),
+            child: CatalogAvatar(avatarId: avatar.id, size: size),
+          ),
+        ),
+      ),
     );
   }
 }

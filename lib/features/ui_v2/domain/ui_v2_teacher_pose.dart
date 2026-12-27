@@ -33,7 +33,12 @@ bool uiV2TeacherQuestion({
       TutorTurnCategory.question;
 }
 
-UiV2AnswerReaction uiV2ReactionForTier(String tier, int previousStreak) {
+/// [lastCheer] is how the last right answer was met, so two in a row differ.
+UiV2AnswerReaction uiV2ReactionForTier(
+  String tier,
+  int previousStreak, {
+  String? lastCheer,
+}) {
   if (tier == 'correct') {
     final streak = previousStreak + 1;
     if (streak >= 3) {
@@ -44,9 +49,9 @@ UiV2AnswerReaction uiV2ReactionForTier(String tier, int previousStreak) {
       );
     }
     return UiV2AnswerReaction(
-      mood: 'yay',
+      mood: lastCheer == 'yay' ? 'thumb' : 'yay',
       correctStreak: streak,
-      thenThumb: streak == 2,
+      thenThumb: lastCheer == null && streak == 2,
     );
   }
   if (tier == 'close') {

@@ -89,6 +89,13 @@ abstract final class OnboardingV2Routes {
   /// v3: the beach, the deck and the way out to sea.
   static const beach = '$root/beach';
 
+  /// The first words with Teacher Bee on the beach (v3, without the test).
+  static const hello = '$root/hello';
+
+  /// A fresh talk every time.
+  static String helloNow() =>
+      '$hello?t=${DateTime.now().millisecondsSinceEpoch}';
+
   /// Interactive scenario id (API `ONBOARDING_INTERVIEW_JOHN`).
   static const placementScenarioId = 'onboarding_placement_bee';
 

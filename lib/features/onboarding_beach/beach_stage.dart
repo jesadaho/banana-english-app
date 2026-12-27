@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -7,6 +8,7 @@ import 'package:flutter/services.dart';
 import '../conversation_films/art/beach_stage.dart' as art;
 import '../conversation_films/canvas2d.dart';
 import '../conversation_films/conversation_film.dart';
+import 'beach_coconut.dart';
 
 /// Teacher Bee on the beach, on the boat's deck and out at sea: one picture
 /// that goes on from the onboarding's screens into the level test's chat and
@@ -27,6 +29,9 @@ class BeachStage extends ChangeNotifier {
   /// The person asked for less motion: no camera moves and no wipes.
   bool still = false;
 
+  /// Only the closed wipe's yellow is drawn: light work while pages change.
+  bool covered = false;
+
   /// Set when a drawing failed: the buttons go on without it.
   bool broken = false;
 
@@ -46,17 +51,22 @@ class BeachStage extends ChangeNotifier {
   void paint(Canvas canvas) {
     final dt = math.min(_dt, .1);
     _dt = 0;
+    if (covered) {
+      canvas.drawPaint(Paint()..color = const Color(0xFFFFDA3D));
+      return;
+    }
     art.render(FilmCanvas(canvas), _t, dt);
   }
 
   // ─── What happens ─────────────────────────────────────────────────────
 
   void start() {
-    broken = false;
+    broken = covered = false;
     mouth = 0;
     art.reset(_t);
   }
 
+  String get currentPose => art.A['pose'] as String;
   void pose(String name, [String? face]) => art.pose(name, face, _t);
   void hop(int times, double height) => art.hop(times, height, _t);
   void gullOff() => art.gullOff(_t);
@@ -68,8 +78,58 @@ class BeachStage extends ChangeNotifier {
   void lookCoolEnd() => art.G['coolEnd'] = _t;
 
   void deck() => art.deck();
+
+  /// The picture of the chat, the camera already down.
+  void chatScene() {
+    start();
+    deck();
+    art.G['calm'] = true;
+    art.G['gull'] = 'off';
+    art.G['gullAt'] = _t - 9;
+    art.G['set'] = 'beach';
+    art.G['chat'] = true;
+    art.G['camY'] = 1;
+  }
+
+  /// Teacher Bee a little way off, behind a closed wipe.
+  void greetScene() {
+    start();
+    art.G['calm'] = true;
+    art.G['iris'] = art.G['irisTo'] = 1;
+  }
+
+  /// He runs up to the learner.
+  void comeCloser() => art.G['move'] = <String, dynamic>{
+        't': _t,
+        'k': <dynamic>[art.A['k'], 1.42],
+        'gy': <dynamic>[art.A['gy'], 1590],
+        'x': <dynamic>[art.A['x'], 540],
+      };
+
+  /// Steps back to the left for a question's picture, or to the front again.
+  void aside(bool on) => art.G['move'] = <String, dynamic>{
+        // Already over when the person asked for less motion.
+        't': still ? _t - 9 : _t,
+        'k': <dynamic>[art.A['k'], on ? 1.08 : 1.42],
+        'gy': <dynamic>[art.A['gy'], on ? 1400 : 1590],
+        'x': <dynamic>[art.A['x'], on ? 355 : 540],
+      };
+
+  /// Right answers in a row, for the word beside him.
+  void combo(int count) {
+    art.G['combo'] = count;
+    pose('combo');
+  }
+
   void setChat(bool on) => art.G['chat'] = on;
   void offerFive(bool on) => art.G['fiveOn'] = on;
+
+  /// Teacher Bee's right hand, in the scene.
+  Offset get hand => switch (art.G['handR']) {
+        [final num x, final num y, ...] => Offset(x * 1.0, y * 1.0),
+        _ => const Offset(760, 900),
+      };
+
   void slap() => art.G['slap'] = _t;
 
   void dropHat() => art.G['hatDrop'] = _t;
@@ -119,9 +179,19 @@ class BeachFit {
 /// The whole screen on phones and upright tablets. On a wide one the scene is a
 /// column in the middle, and what is inside sees that as the screen.
 class BeachFrame extends StatelessWidget {
-  const BeachFrame({super.key, required this.builder});
+  const BeachFrame(
+      {super.key, required WidgetBuilder builder, this.drain = true})
+      : _inside = builder;
 
-  final WidgetBuilder builder;
+  final WidgetBuilder _inside;
+
+  /// See [BeachCoconut.drain].
+  final bool drain;
+
+  Widget builder(BuildContext context) => Stack(
+        fit: StackFit.expand,
+        children: [_inside(context), BeachCoconut(drain: drain)],
+      );
 
   static const _widest = .77;
 
@@ -148,6 +218,58 @@ class BeachFrame extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Draws the greeting once, unseen behind [child]: its first drawing is the
+/// heavy one, and would otherwise hold the screen as the beach opens.
+class BeachWarmUp extends StatefulWidget {
+  const BeachWarmUp({super.key, required this.enabled, required this.child});
+
+  final bool enabled;
+
+  /// A page that covers the whole screen.
+  final Widget child;
+
+  @override
+  State<BeachWarmUp> createState() => _BeachWarmUpState();
+}
+
+class _BeachWarmUpState extends State<BeachWarmUp> {
+  Timer? _timer;
+  bool _drawn = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.enabled) return;
+    // Once the page has come in and is only being read.
+    _timer = Timer(const Duration(milliseconds: 900), () {
+      if (!mounted) return;
+      BeachStage.instance.greetScene();
+      setState(() => _drawn = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Stack(
+        fit: StackFit.expand,
+        children: [
+          if (_drawn)
+            ExcludeSemantics(
+              child: TickerMode(
+                enabled: false,
+                child: BeachFrame(builder: (_) => const BeachView()),
+              ),
+            ),
+          KeyedSubtree(key: const ValueKey('page'), child: widget.child),
+        ],
+      );
 }
 
 /// Draws [BeachStage] and keeps it moving.

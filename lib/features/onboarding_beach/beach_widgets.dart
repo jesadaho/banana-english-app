@@ -250,7 +250,10 @@ class BeachPanel extends StatelessWidget {
 
 /// "Tap to high-five", over the teacher's big hand.
 class BeachFiveTarget extends StatefulWidget {
-  const BeachFiveTarget({super.key, required this.onTap});
+  const BeachFiveTarget(
+      {super.key, required this.onTap, this.label = 'แตะไฮไฟฟ์!'});
+
+  final String label;
 
   final VoidCallback onTap;
 
@@ -282,7 +285,7 @@ class _BeachFiveTargetState extends State<BeachFiveTarget>
   @override
   Widget build(BuildContext context) => Semantics(
         button: true,
-        label: 'แตะไฮไฟฟ์',
+        label: widget.label,
         excludeSemantics: true,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -314,7 +317,7 @@ class _BeachFiveTargetState extends State<BeachFiveTarget>
                           horizontal: 18, vertical: 8),
                       decoration: const ShapeDecoration(
                           color: _line, shape: StadiumBorder()),
-                      child: Text('แตะไฮไฟฟ์!',
+                      child: Text(widget.label,
                           style:
                               beachText(16, color: Colors.white, height: 1.2)),
                     ),

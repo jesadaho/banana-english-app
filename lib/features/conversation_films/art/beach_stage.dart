@@ -90,6 +90,22 @@ dynamic POSE = <String, dynamic>{
     "headTilt": 0.1,
     "bend": 0.02
   },
+  "think": <String, dynamic>{
+    "armR": <dynamic>[1.3, 1.95, 0],
+    "headTilt": (-0.2),
+    "lx": 0.5,
+    "ly": (-0.8)
+  },
+  "combo": <String, dynamic>{
+    "armL": <dynamic>[1.05, 2.15, 0],
+    "armR": <dynamic>[1.05, 2.15, 0],
+    "crouch": (-22)
+  },
+  "kind": <String, dynamic>{
+    "armL": <dynamic>[0.6, 1.3, 0.2],
+    "headTilt": 0.18,
+    "bend": 0.04
+  },
   "sail": <String, dynamic>{
     "armR": <dynamic>[2, 0.8, 0],
     "armL": <dynamic>[0.75, 1.2, 0],
@@ -111,6 +127,9 @@ dynamic HAND = <String, dynamic>{
   "listen": <dynamic>["open", "mitt"],
   "thumb": <dynamic>["mitt", "up"],
   "cool": <dynamic>["mitt", "point"],
+  "think": <dynamic>["mitt", "point"],
+  "combo": <dynamic>["up", "up"],
+  "kind": <dynamic>["open", "mitt"],
   "sail": <dynamic>["mitt", "point"]
 };
 
@@ -121,12 +140,20 @@ dynamic FACE = <String, dynamic>{
   "listen": "listen",
   "thumb": "thumb",
   "ask": "ask",
-  "cool": "glare"
+  "cool": "glare",
+  "think": "think",
+  "combo": "yay",
+  "kind": "kind"
 };
 
 dynamic A = <String, dynamic>{"mouth": 0, "blinkAt": 2};
 
-dynamic G = <String, dynamic>{"chat": false};
+dynamic G = <String, dynamic>{
+  "chat": false,
+  "calm": false,
+  "combo": 0,
+  "camY": 0
+};
 
 dynamic reset([dynamic t]) {
   for (dynamic k in it(<dynamic>[
@@ -417,16 +444,16 @@ dynamic lenses([dynamic g, dynamic b, dynamic t]) {
   }
   dynamic v = ((t - A["at"]) - 0.4);
   dynamic q = (A["k"] / 3.78);
-  for (dynamic p59$ in it(<dynamic>[
+  for (dynamic p60$ in it(<dynamic>[
     <dynamic>[467, 0],
     <dynamic>[823, 1]
   ])) {
-    dynamic x = gi(p59$, 0);
-    dynamic i = gi(p59$, 1);
+    dynamic x = gi(p60$, 0);
+    dynamic i = gi(p60$, 1);
     {
-      dynamic p60$ = b["top"](x, 851);
-      dynamic X = gi(p60$, 0);
-      dynamic Y = gi(p60$, 1);
+      dynamic p61$ = b["top"](x, 851);
+      dynamic X = gi(p61$, 0);
+      dynamic Y = gi(p61$, 1);
       g.save();
       g.translate(X, Y);
       g.rotate(b["tilt"]);
@@ -442,7 +469,7 @@ dynamic lenses([dynamic g, dynamic b, dynamic t]) {
 }
 
 dynamic beach([dynamic g, dynamic t, dynamic dt]) {
-  dynamic u = ((t - G["at"]) * 1.8);
+  dynamic u = (tr(G["calm"]) ? 99 : ((t - G["at"]) * 1.8));
   dynamic z = beach_place.lerp(1.7, 1, beach_place.sg(u, 0.1, 1.7));
   dynamic cx =
       beach_place.lerp(800, (beach_place.W / 2), beach_place.sg(u, 0.1, 1.7));
@@ -473,6 +500,10 @@ dynamic beach([dynamic g, dynamic t, dynamic dt]) {
       (-beach_place.cl(cx, ((beach_place.W / 2) / z),
           (beach_place.W - ((beach_place.W / 2) / z)))),
       (-cy));
+  (G["camY"] = (or(G["camY"], () => 0) +
+      (((tr(G["chat"]) ? 1 : 0) - or(G["camY"], () => 0)) *
+          (1 - mexp(((-dt) * 7))))));
+  g.translate(0, ((-320) * G["camY"]));
   beach_place.drawSky(g, t);
   beach_place.drawSea(g, t, 1290);
   dynamic tt = (t - G["toot"]);
@@ -487,10 +518,14 @@ dynamic beach([dynamic g, dynamic t, dynamic dt]) {
           (([dynamic p, dynamic p27$]) =>
               <String, dynamic>{...mp(p), "x": 784, "y": 830})),
       t);
-  beach_place.boat(g, t, 806, 1140, 0.74, <String, dynamic>{"toot": to});
+  if (!tr(G["calm"])) {
+    {
+      beach_place.boat(g, t, 806, 1140, 0.74, <String, dynamic>{"toot": to});
+    }
+  }
   beach_place.drawSand(g, t);
   beach_place.palm(g, t, (-30), 1500, 1.12);
-  if ((t > G["crab"])) {
+  if ((!tr(G["calm"]) && (t > G["crab"]))) {
     {
       dynamic c = ((t - G["crab"]) * 130);
       if ((c < 1400)) {
@@ -502,6 +537,8 @@ dynamic beach([dynamic g, dynamic t, dynamic dt]) {
     beach_place.spotlight(g, t, co, (t - G["cool"]));
   }
   dynamic b = B(g, t, dt);
+  (G["handR"] =
+      bee_teacher_b2.handAtB(b["o"], A["x"], (A["gy"] - b["up"]), A["k"], "R"));
   lenses(g, b, t);
   if ((G["gull"] == "sit")) {
     {
@@ -525,13 +562,18 @@ dynamic beach([dynamic g, dynamic t, dynamic dt]) {
       }
     }
   }
+  chatWords(g, t);
+  if (tr(G["calm"])) {
+    {
+      fiveHand(g, t, dt, b);
+    }
+  }
   g.restore();
 }
 
 dynamic deckScene([dynamic g, dynamic t, dynamic dt]) {
   (G["go"] =
       (tr(G["going"]) ? beach_place.sg(t, G["goAt"], (G["goAt"] + 5)) : 0));
-  dynamic sway = ((0.01 * beach_place.S((t * 1.2))) * (1 + G["go"]));
   dynamic sl = (t - G["slap"]);
   dynamic jolt = (((sl >= 0) && (sl < 0.5))
       ? ((mexp(((-sl) * 9)) * beach_place.S((sl * 60))) * 22)
@@ -540,10 +582,8 @@ dynamic deckScene([dynamic g, dynamic t, dynamic dt]) {
       (((tr(G["chat"]) ? 1 : 0) - or(G["camY"], () => 0)) *
           (1 - mexp(((-dt) * 7))))));
   g.save();
-  g.translate(jolt,
-      (((jolt * 0.6) + (6 * beach_place.S((t * 1.6)))) - (320 * G["camY"])));
+  g.translate(jolt, ((jolt * 0.6) - (320 * G["camY"])));
   g.save();
-  g.translate(0, ((-8) * beach_place.S((t * 1.2))));
   beach_place.drawSky(g, t);
   (g.fillStyle = "#6FE0D8");
   beach_place.drawSea(
@@ -555,9 +595,10 @@ dynamic deckScene([dynamic g, dynamic t, dynamic dt]) {
           : 0));
   beach_place.shore(g, t, G["go"]);
   g.restore();
-  beach_place.deck(g, t, sway);
+  beach_place.deck(g, t, 0);
   dynamic b = B(g, t, dt);
-  dynamic k = (A["k"] / 3.78);
+  (G["handR"] =
+      bee_teacher_b2.handAtB(b["o"], A["x"], (A["gy"] - b["up"]), A["k"], "R"));
   lenses(g, b, t);
   if (tr(A["hat"])) {
     {
@@ -590,6 +631,14 @@ dynamic deckScene([dynamic g, dynamic t, dynamic dt]) {
       }
     }
   }
+  chatWords(g, t);
+  fiveHand(g, t, dt, b);
+  g.restore();
+}
+
+dynamic fiveHand([dynamic g, dynamic t, dynamic dt, dynamic b]) {
+  dynamic sl = (t - G["slap"]);
+  dynamic k = (A["k"] / 3.78);
   (G["five"] = G["five"] +
       (((tr(G["fiveOn"]) ? 1 : 0) - G["five"]) *
           (1 - mexp(((-dt) * (tr(G["fiveOn"]) ? 12 : 9))))));
@@ -610,6 +659,95 @@ dynamic deckScene([dynamic g, dynamic t, dynamic dt]) {
     }
   }
   beach_place.burst(g, (sl / 0.6), 800, 1010);
+}
+
+dynamic pop([dynamic u]) {
+  dynamic v = (beach_place.cl(u) - 1);
+  return ((1 + (((2.7 * v) * v) * v)) + ((1.7 * v) * v));
+}
+
+dynamic word(
+    [dynamic g,
+    dynamic s,
+    dynamic y,
+    dynamic size,
+    dynamic k,
+    dynamic c,
+    dynamic e]) {
+  if ((k <= 0)) {
+    return null;
+  }
+  g.save();
+  g.translate(0, y);
+  g.scale(k, k);
+  (g.font = "400 ${s$(size)}px \"Lilita One\", sans-serif");
+  g.strokeStyle = e;
+  g.lineWidth = 16;
+  g.strokeText(s, 0, 0);
+  g.fillStyle = c;
+  g.fillText(s, 0, 0);
+  g.restore();
+}
+
+dynamic chatWords([dynamic g, dynamic t]) {
+  if (!tr(G["chat"])) {
+    return null;
+  }
+  dynamic age = (t - A["at"]);
+  dynamic as = beach_place.cl(((1.42 - A["k"]) / 0.34));
+  g.save();
+  (g.textAlign = "center");
+  (g.textBaseline = "middle");
+  (g.lineJoin = "round");
+  if ((A["pose"] == "think")) {
+    {
+      for (dynamic p62$ in it(<dynamic>[
+        <dynamic>[790, 560, 104, 0, 0.2],
+        <dynamic>[858, 660, 70, 0.14, 0.4]
+      ])) {
+        dynamic x = gi(p62$, 0);
+        dynamic y = gi(p62$, 1);
+        dynamic s = gi(p62$, 2);
+        dynamic d = gi(p62$, 3);
+        dynamic r = gi(p62$, 4);
+        {
+          g.save();
+          g.translate((x - (250 * as)),
+              ((y + (40 * as)) + (5 * beach_place.S(((t * 4) + x)))));
+          g.rotate(r);
+          word(
+              g,
+              "?",
+              0,
+              s,
+              ((age < (0.1 + d)) ? 0 : pop((((age - 0.1) - d) / 0.25))),
+              "#2F8FD0",
+              "#FFFFFF");
+          g.restore();
+        }
+      }
+    }
+  }
+  if ((A["pose"] == "combo")) {
+    {
+      g.globalAlpha = (1 - beach_place.cl(((age - 2.1) / 0.3)));
+      g.translate(
+          beach_place.lerp(268, 700, as), beach_place.lerp(610, 590, as));
+      g.rotate(((-0.14) * (1 - (as * 1.6))));
+      if ((age > 0.16)) {
+        {
+          word(g, "COMBO!", 52, 74, pop(((age - 0.16) / 0.24)), "#FFFFFF",
+              "#D9411E");
+        }
+      }
+      if ((age > 0.06)) {
+        {
+          word(g, "${s$(G["combo"])}x", (-44), 120, pop(((age - 0.06) / 0.24)),
+              "#FFE27A", "#D9411E");
+        }
+      }
+    }
+  }
   g.restore();
 }
 

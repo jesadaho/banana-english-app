@@ -817,7 +817,7 @@ class FilmCanvas extends Path2D {
   // text
   static final _fontParts = RegExp(r'(\d+) (\d+)px');
   double get _size => double.parse(_fontParts.firstMatch(_s.font)![2]!);
-  TextPainter _text(String text) {
+  TextPainter _text(String text, {bool outline = false}) {
     final f = _fontParts.firstMatch(_s.font)!;
     final fill = _s.fill;
     final color = fill is String ? _color(fill) : const ui.Color(0xFF000000);
@@ -829,7 +829,8 @@ class FilmCanvas extends Path2D {
           fontSize: double.parse(f[2]!),
           fontWeight:
               int.parse(f[1]!) >= 600 ? ui.FontWeight.w600 : ui.FontWeight.w500,
-          color: color.withValues(alpha: color.a * _s.alpha),
+          color: outline ? null : color.withValues(alpha: color.a * _s.alpha),
+          foreground: outline ? _pen(_s.stroke, _s.lineWidth) : null,
         ),
       ),
       textDirection: ui.TextDirection.ltr,
@@ -842,9 +843,15 @@ class FilmCanvas extends Path2D {
     return <String, dynamic>{'width': w};
   }
 
-  dynamic fillText(dynamic text, dynamic x, dynamic y) {
+  dynamic fillText(dynamic text, dynamic x, dynamic y) =>
+      _write(text as String, x, y, outline: false);
+
+  dynamic strokeText(dynamic text, dynamic x, dynamic y) =>
+      _write(text as String, x, y, outline: true);
+
+  void _write(String text, dynamic x, dynamic y, {required bool outline}) {
     if (_inking) return;
-    final p = _text(text as String);
+    final p = _text(text, outline: outline);
     final line = p.computeLineMetrics().first;
     final left = switch (_s.align) {
       'center' => _d(x) - p.width / 2,

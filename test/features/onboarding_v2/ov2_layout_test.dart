@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:banana_english/features/settings/domain/default_avatars.dart';
+import 'package:banana_english/core/widgets/catalog_avatar.dart';
 import 'package:banana_english/core/constants/app_constants.dart';
 import 'package:banana_english/core/providers/app_providers.dart';
 import 'package:banana_english/features/journey/presentation/widgets/placement_rank_chip.dart';
@@ -111,16 +113,40 @@ void main() {
     expect(pathIcon.width, closeTo(micIcon.width * .91, 1));
   });
 
-  testWidgets('picking a character changes the large one and keeps the name',
+  testWidgets('swiping or tapping picks a character and keeps the name',
       (tester) async {
-    final semantics = tester.ensureSemantics();
     await _pump(tester, const Ov2NameScreen(), _phones['regular']!);
     await tester.enterText(find.byType(TextField), 'Nan');
-    await tester.tap(find.bySemanticsLabel('นาน่า'));
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('นาน่า'), findsOneWidget);
+    final free =
+        DefaultAvatars.all.where((a) => a.isFree && !a.hidden).toList();
+    String middle() => tester
+        .widgetList<CatalogAvatar>(find.byType(CatalogAvatar))
+        .reduce((a, b) {
+          double off(CatalogAvatar w) =>
+              (tester.getCenter(find.byWidget(w)).dx - 195).abs();
+          return off(a) < off(b) ? a : b;
+        })
+        .avatarId!;
+    final first = free.indexWhere((a) => a.id == middle());
+    expect(first, isNot(-1));
+
+    // One back from the first is the last: it goes round.
+    await tester.drag(find.byType(PageView), const Offset(140, 0));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(middle(), free[(first - 1) % free.length].id);
+
+    // The one beside it can be tapped.
+    await tester.tapAt(tester.getCenter(find.byType(PageView)) +
+        const Offset(140, 0));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(middle(), free[first].id);
+
     expect(find.text('Nan'), findsOneWidget);
-    semantics.dispose();
+    for (final a in free) {
+      expect(find.text(a.nameFor(english: false)), findsNothing);
+    }
   });
 
   for (final phone in {'small': 260.0, 'regular': 336.0}.entries) {
