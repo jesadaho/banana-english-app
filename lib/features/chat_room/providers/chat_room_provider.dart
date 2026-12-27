@@ -1631,6 +1631,7 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
             learnerName: isPlacement
                 ? _ref.read(onboardingV2Provider).displayName
                 : null,
+            introduced: isPlacement && _ref.read(onboardingV2Provider).beach,
           ));
       _ref.invalidate(userProfileProvider);
       final opening = result.opening;

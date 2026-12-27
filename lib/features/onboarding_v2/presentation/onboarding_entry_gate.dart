@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/config/content_locale.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../landing/presentation/landing_screen.dart';
 import '../domain/onboarding_version.dart';
@@ -89,7 +90,13 @@ class _OnboardingEntryGateState extends ConsumerState<OnboardingEntryGate> {
 
   @override
   Widget build(BuildContext context) {
-    final v = _version;
+    // A forced version is shown as asked.
+    final v = _override ??
+        _version?.forReader(
+          english: ContentLocaleResolver.isEnglish(
+            ref.watch(contentLocaleProvider),
+          ),
+        );
     final Widget page = switch (v) {
       null => const Scaffold(
           backgroundColor: Ov2Colors.background,

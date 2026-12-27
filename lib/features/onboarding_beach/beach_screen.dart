@@ -369,6 +369,7 @@ class _BeachScreenState extends ConsumerState<BeachScreen>
                   fromOnboarding: true,
                 ),
                 learnerName: name,
+                introduced: true,
               ),
         )
         // The room asks again itself, and says what went wrong.

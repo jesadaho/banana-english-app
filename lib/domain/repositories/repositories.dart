@@ -34,10 +34,13 @@ abstract class SessionRepository {
     String? talkingTeacher,
   });
 
+  /// [introduced]: the learner has met Teacher Bee; the level test starts
+  /// with its first question.
   Future<StartInteractiveScenarioResult> startInteractiveScenario(
     String scenarioId, {
     String? entrySource,
     String? learnerName,
+    bool introduced = false,
   });
 
   /// [markComplete]: learner chose "I already know this" on a lesson —

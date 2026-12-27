@@ -204,6 +204,7 @@ class MockSessionRepository implements SessionRepository {
     String scenarioId, {
     String? entrySource,
     String? learnerName,
+    bool introduced = false,
   }) async {
     await Future<void>.delayed(const Duration(milliseconds: 300));
     final sessionId = 'session_${DateTime.now().millisecondsSinceEpoch}';

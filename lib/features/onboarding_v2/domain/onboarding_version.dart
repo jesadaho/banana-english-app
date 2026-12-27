@@ -17,6 +17,10 @@ enum OnboardingVersion {
   /// Apps from before it read `v3` as v2.
   v3;
 
+  /// The beach speaks Thai only; everyone else keeps v2.
+  OnboardingVersion forReader({required bool english}) =>
+      english && this == v3 ? v2 : this;
+
   static OnboardingVersion parse(String? raw) =>
       switch (raw?.trim().toLowerCase()) {
         'v1' => OnboardingVersion.v1,

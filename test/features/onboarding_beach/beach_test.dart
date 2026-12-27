@@ -52,6 +52,10 @@ void main() {
     expect(OnboardingVersion.parse('v2'), OnboardingVersion.v2);
     expect(OnboardingVersion.parse(null), OnboardingVersion.v2);
     expect(OnboardingVersion.parse('later'), OnboardingVersion.v2);
+    expect(OnboardingVersion.v3.forReader(english: true), OnboardingVersion.v2);
+    expect(
+        OnboardingVersion.v3.forReader(english: false), OnboardingVersion.v3);
+    expect(OnboardingVersion.v1.forReader(english: true), OnboardingVersion.v1);
   });
 
   test('Hello, however it was written down', () {

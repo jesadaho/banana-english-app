@@ -114,6 +114,7 @@ class ApiSessionRepository implements SessionRepository {
     String scenarioId, {
     String? entrySource,
     String? learnerName,
+    bool introduced = false,
   }) async {
     final response = await _dio.post<Map<String, dynamic>>(
       '/sessions',
@@ -121,6 +122,7 @@ class ApiSessionRepository implements SessionRepository {
         'sessionType': 'interactive_scenario',
         'scenarioId': scenarioId,
         if (entrySource != null) 'entrySource': entrySource,
+        if (introduced) 'introduced': true,
         if (learnerName != null && learnerName.trim().isNotEmpty)
           'learnerName': learnerName.trim(),
       },
