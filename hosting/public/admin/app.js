@@ -134,6 +134,11 @@ const state = {
   presalePage: 1,
   /** Invite admin tab: Invite V3 is the default; invite_v2 / banana_v1 are older cohorts. */
   inviteProgram: localStorage.getItem('banana_admin_invite_program') || 'invite_v3',
+  cfoPeriod: localStorage.getItem('banana_admin_cfo_period') || 'monthly',
+  cfoCompare: localStorage.getItem('banana_admin_cfo_compare') || 'previous_month',
+  cfoFrom: '',
+  cfoTo: '',
+  cfoPayload: null,
 };
 
 const TTS_WINDOW_HOURS = { '1h': 1, '6h': 6, '24h': 24 };
@@ -319,6 +324,37 @@ els.page.addEventListener('click', (e) => {
     localStorage.setItem('banana_admin_invite_program', state.inviteProgram);
     state.cache.clear();
     loadPage();
+    return;
+  }
+  const cfoPeriod = e.target.closest('[data-cfo-period]');
+  if (cfoPeriod) {
+    state.cfoPeriod = cfoPeriod.dataset.cfoPeriod;
+    localStorage.setItem('banana_admin_cfo_period', state.cfoPeriod);
+    state.cache.clear();
+    loadPage();
+    return;
+  }
+  const cfoCompare = e.target.closest('[data-cfo-compare]');
+  if (cfoCompare) {
+    state.cfoCompare = cfoCompare.dataset.cfoCompare;
+    localStorage.setItem('banana_admin_cfo_compare', state.cfoCompare);
+    state.cache.clear();
+    loadPage();
+    return;
+  }
+  const cfoApply = e.target.closest('[data-cfo-apply]');
+  if (cfoApply) {
+    state.cfoFrom = document.getElementById('cfo-from')?.value || '';
+    state.cfoTo = document.getElementById('cfo-to')?.value || '';
+    state.cfoPeriod = 'custom';
+    localStorage.setItem('banana_admin_cfo_period', 'custom');
+    state.cache.clear();
+    loadPage();
+    return;
+  }
+  const cfoExport = e.target.closest('[data-cfo-export]');
+  if (cfoExport) {
+    exportCfoCsv(cfoExport.dataset.cfoExport);
     return;
   }
   const videosBtn = e.target.closest('[data-videos-mode]');
@@ -1154,6 +1190,7 @@ async function loadPage() {
     else if (state.page === 'ab') body = await renderAbTests();
     else if (state.page === 'cohorts') body = await renderCohorts();
     else if (state.page === 'onboarding') body = await renderOnboardingFunnel();
+    else if (state.page === 'cfo') body = await renderCfo();
     els.page.innerHTML = body;
     document.getElementById('presale-q')?.addEventListener('keydown', (event) => {
       if (event.key !== 'Enter') return;
@@ -5447,4 +5484,791 @@ async function renderBananaAb() {
       <p class="dim">Decide on D1 / D3 once both arms reach the target. Subscriptions are too few (~1–2%) to call from this test — read them as a direction only. To stop: set <code>BANANA_BONUS_AB=off</code> on the API (users already in a group keep it).</p>
     </section>
   `;
+}
+
+/** Bangkok calendar date as YYYY-MM-DD. */
+function bangkokToday() {
+  return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' });
+}
+
+function bangkokMonthStart(isoDay = bangkokToday()) {
+  return `${isoDay.slice(0, 7)}-01`;
+}
+
+function ensureCfoCustomRange() {
+  if (!state.cfoTo) state.cfoTo = bangkokToday();
+  if (!state.cfoFrom) state.cfoFrom = bangkokMonthStart(state.cfoTo);
+}
+
+/**
+ * CFO metrics. Query uses Bangkok period/compare, not the header UTC range.
+ * Extra header filters still travel with apiGet; the CFO endpoint may ignore them.
+ */
+async function apiGetCfo() {
+  ensureCfoCustomRange();
+  const extra = {
+    period: state.cfoPeriod,
+    compare: state.cfoCompare,
+  };
+  if (state.cfoPeriod === 'custom') {
+    extra.from = state.cfoFrom;
+    extra.to = state.cfoTo;
+  }
+  return apiGet('/admin/metrics/cfo', extra);
+}
+
+const CFO_REASON_TEXT = {
+  in_app_ads_are_bananas: 'Rewarded ads grant bananas, not cash',
+  missing_api_cost: 'Gemini bill unreadable',
+  gemini_bill_unread: 'Gemini bill unreadable',
+  gemini_bill_monthly_only: 'Gemini bill is monthly only',
+  missing_facebook_ads: 'Facebook ad spend missing',
+  missing_other_ads: 'Other-channel ad spend missing',
+  missing_ads_cost: 'Ad cost missing',
+  missing_fx_rate: 'USD/THB rate missing',
+  missing_fixed_cost: 'Fixed cost missing',
+  missing_store_list_price: 'Store list price missing',
+  missing_revenue: 'Revenue missing',
+  missing_store_fee: 'Store fee missing',
+  missing_net_revenue: 'Net revenue missing',
+  missing_contribution: 'Contribution missing',
+  missing_operating_profit: 'Operating profit missing',
+  missing_live_talk_sessions: 'Live Talk sessions missing',
+  missing_live_talk_cost: 'Live Talk cost missing',
+  missing_previous_month_revenue: 'Previous month revenue missing',
+  unattributed: 'Unattributed — Meta spend is not joined to users',
+  not_in_system: 'Not in the system',
+  tts_cost_unavailable: 'TTS billed cost unavailable',
+  stt_cost_unavailable: 'STT billed cost unavailable',
+  live_talk_billed_cost_unavailable: 'Live Talk billed cost unavailable',
+  per_item_api_estimate_unavailable: 'Per-item API estimate unavailable',
+  cohort_window_incomplete: 'Bangkok cohort window is not over',
+  zero_denominator: 'Denominator is zero',
+  channel_spend_or_installs_incomplete: 'Channel spend or installs incomplete for every day',
+  ga_unavailable: 'GA unread',
+  forecast_is_current_month_only: 'Forecast is current month only',
+  self_reported_spend_unattributed: 'Self-reported source has no joined spend',
+  spend_not_joined_to_segment: 'Spend is not joined to this segment',
+  llm_usage_unavailable: 'LLM usage unavailable',
+  invalid_input: 'Invalid input',
+};
+
+function cfoReasonText(reason) {
+  if (!reason) return 'Unavailable';
+  const short = CFO_REASON_TEXT[reason];
+  return short ? `${short} (${reason})` : String(reason);
+}
+
+/** `{ status: 'ok', value }` or `{ status: 'na', reason }`. Zero stays a real value. */
+function cfoFigure(raw, fallbackReason = 'Not in API response') {
+  if (raw == null) return { na: true, reason: fallbackReason };
+  if (typeof raw !== 'object') return { na: true, reason: fallbackReason };
+  if (raw.status === 'na') return { na: true, reason: raw.reason || fallbackReason };
+  if (raw.status === 'ok' && Number.isFinite(Number(raw.value))) {
+    return { na: false, value: Number(raw.value) };
+  }
+  return { na: true, reason: raw.reason || fallbackReason };
+}
+
+function cfoCompared(raw, fallbackReason = 'Not in API response') {
+  if (!raw || typeof raw !== 'object' || raw.current == null) {
+    const missing = { na: true, reason: fallbackReason };
+    return {
+      current: missing,
+      previous: missing,
+      changePct: missing,
+      unit: 'count',
+      definition: '',
+      label: '',
+    };
+  }
+  return {
+    current: cfoFigure(raw.current, fallbackReason),
+    previous: cfoFigure(raw.previous, 'Comparison missing'),
+    changePct: cfoFigure(raw.changePct, 'Change missing'),
+    unit: raw.unit || 'count',
+    definition: raw.definition || '',
+    label: raw.label || '',
+  };
+}
+
+function cfoNaHtml(reason) {
+  return `<span class="cfo-na">N/A</span><span class="cfo-reason">${escapeHtml(cfoReasonText(reason))}</span>`;
+}
+
+function cfoFormatUnit(value, unit) {
+  if (unit === 'thb') return fmtThb(value);
+  if (unit === 'ratio') return `${fmt(value * 100, { maximumFractionDigits: 1 })}%`;
+  if (unit === 'percent') return `${fmt(value, { maximumFractionDigits: 1 })}%`;
+  return fmt(value);
+}
+
+function cfoDisplayFigure(raw, unit, fallbackReason) {
+  const fig = cfoFigure(raw, fallbackReason);
+  if (fig.na) return cfoNaHtml(fig.reason);
+  return cfoFormatUnit(fig.value, unit);
+}
+
+function cfoCsvFigure(raw, fallbackReason) {
+  const fig = cfoFigure(raw, fallbackReason);
+  if (fig.na) return `N/A: ${fig.reason || fallbackReason}`;
+  return fig.value;
+}
+
+function cfoKpiCard(label, compared) {
+  const m = cfoCompared(compared, `${label} missing`);
+  const value = m.current.na ? cfoNaHtml(m.current.reason) : cfoFormatUnit(m.current.value, m.unit);
+  const bits = [];
+  if (m.definition) bits.push(escapeHtml(m.definition));
+  if (m.label === 'utc_active_day') bits.push('utc_active_day');
+  if (m.label === 'database_accounts') bits.push('database accounts, not store installs');
+  if (!m.current.na) {
+    bits.push(
+      m.previous.na
+        ? `compare ${cfoNaHtml(m.previous.reason)}`
+        : `compare ${cfoFormatUnit(m.previous.value, m.unit)}`,
+    );
+  }
+  const delta = m.current.na || m.changePct.na ? '' : deltaHtml(Math.round(m.changePct.value * 10) / 10);
+  const changeNote =
+    !m.current.na && m.changePct.na ? `change ${cfoNaHtml(m.changePct.reason)}` : '';
+  const sub = [...bits, changeNote].filter(Boolean).join(' · ');
+  return `<div class="kpi"><div class="label">${label}</div><div class="value">${value}</div>${delta}${
+    sub ? `<div class="sub">${sub}</div>` : ''
+  }</div>`;
+}
+
+function cfoToolbarHtml() {
+  ensureCfoCustomRange();
+  const periods = [
+    ['daily', 'Daily'],
+    ['weekly', 'Weekly'],
+    ['monthly', 'Monthly'],
+    ['custom', 'Custom'],
+  ];
+  const compares = [
+    ['previous_period', 'Previous period'],
+    ['previous_month', 'Previous month'],
+  ];
+  return `<div class="cfo-toolbar">
+    <div>
+      <div class="muted" style="font-size:0.75rem;margin-bottom:6px">Period · Asia/Bangkok</div>
+      <div class="presets">${periods
+        .map(
+          ([id, label]) =>
+            `<button type="button" class="chip ${state.cfoPeriod === id ? 'active' : ''}" data-cfo-period="${id}">${label}</button>`,
+        )
+        .join('')}</div>
+    </div>
+    <div>
+      <div class="muted" style="font-size:0.75rem;margin-bottom:6px">Compare</div>
+      <div class="presets">${compares
+        .map(
+          ([id, label]) =>
+            `<button type="button" class="chip ${state.cfoCompare === id ? 'active' : ''}" data-cfo-compare="${id}">${label}</button>`,
+        )
+        .join('')}</div>
+    </div>
+    ${
+      state.cfoPeriod === 'custom'
+        ? `<label class="field">From<input type="date" id="cfo-from" value="${escapeHtml(state.cfoFrom)}" /></label>
+           <label class="field">To<input type="date" id="cfo-to" value="${escapeHtml(state.cfoTo)}" /></label>
+           <button type="button" class="chip" data-cfo-apply>Apply range</button>`
+        : ''
+    }
+  </div>`;
+}
+
+function cfoFreshStamp(source, missingReason) {
+  if (!source) return cfoNaHtml(missingReason || 'Timestamp not returned');
+  if (source.asOf) {
+    const shown = fmtDateTime(source.asOf);
+    if (shown && shown !== '—') return escapeHtml(shown);
+  }
+  return cfoNaHtml(source.note || missingReason || 'Timestamp not returned');
+}
+
+function cfoFreshnessHtml(data) {
+  const freshness = data?.freshness || {};
+  const items = [
+    ['Accounting', cfoFreshStamp(freshness.accounts, 'Account timestamp missing')],
+    ['Facebook ads', cfoFreshStamp(freshness.facebookAds, 'Facebook ads timestamp missing')],
+    [
+      'Gemini bill',
+      freshness.geminiBill?.available === false
+        ? cfoNaHtml(freshness.geminiBill.note || 'gemini_bill_unread')
+        : cfoFreshStamp(freshness.geminiBill, 'gemini_bill_unread'),
+    ],
+    [
+      'GA',
+      freshness.ga?.available === false
+        ? cfoNaHtml(freshness.ga.note || 'ga_unavailable')
+        : cfoFreshStamp(freshness.ga, 'ga_unavailable'),
+    ],
+  ];
+  return `<div class="cfo-freshness">${items
+    .map(
+      ([label, value]) =>
+        `<div class="cfo-fresh"><span class="label">${label}</span><span class="value">${value}</span></div>`,
+    )
+    .join('')}</div>`;
+}
+
+function cfoPanel(title, tableId, note, inner) {
+  return `<section class="panel">
+    <div class="panel-head">
+      <h2>${title}</h2>
+      <button type="button" class="btn ghost" data-cfo-export="${tableId}">Export CSV</button>
+    </div>
+    ${note ? `<p class="chart-note dim">${note}</p>` : ''}
+    ${inner}
+  </section>`;
+}
+
+const CFO_KPI_ORDER = [
+  ['installs', 'Installs'],
+  ['activated', 'Activated'],
+  ['dau', 'DAU'],
+  ['wau', 'WAU'],
+  ['mau', 'MAU'],
+  ['revenueThb', 'Revenue'],
+  ['storeFeeThb', 'Store fee'],
+  ['netRevenueThb', 'Net revenue'],
+  ['adsCostThb', 'Ad spend'],
+  ['apiCostThb', 'API cost'],
+  ['fixedCostThb', 'Fixed cost'],
+  ['liveTalkCostThb', 'Live Talk'],
+  ['contributionThb', 'Contribution'],
+  ['operatingProfitThb', 'Operating profit'],
+  ['profitMargin', 'Margin'],
+  ['monthEndRevenueForecastThb', 'Month-end forecast'],
+  ['inAppAdRevenueThb', 'In-app ad revenue'],
+];
+
+function cfoSegmentTables(data) {
+  const segments = data.segments || {};
+  return [
+    ['source', 'Survey source', segments.source],
+    ['paidOrganic', 'Paid vs organic', segments.paidOrganic],
+    ['gender', 'Gender', segments.gender],
+    ['age', 'Age', segments.age],
+    ['platform', 'OS', segments.platform],
+  ];
+}
+
+function cfoUnavailableRows(data) {
+  const rows = [];
+  const unavailable = data.segments?.unavailable || {};
+  for (const [key, fig] of Object.entries(unavailable)) {
+    const parsed = cfoFigure(fig, 'not_in_system');
+    rows.push([key, parsed.na ? parsed.reason : 'not_in_system']);
+  }
+  const apiMissing = data.apiCost?.unavailable || {};
+  for (const [key, fig] of Object.entries(apiMissing)) {
+    const parsed = cfoFigure(fig, `${key}_unavailable`);
+    rows.push([key, parsed.na ? parsed.reason : `${key}_unavailable`]);
+  }
+  if (!rows.length) {
+    return [
+      ['campaign', 'not_in_system'],
+      ['adSet', 'not_in_system'],
+      ['creative', 'not_in_system'],
+      ['country', 'not_in_system'],
+      ['placement', 'not_in_system'],
+    ];
+  }
+  return rows;
+}
+
+function cfoLlmUsageRows(llmUsage) {
+  if (!llmUsage || llmUsage.status === 'na') {
+    return [['LLM usage', cfoDisplayFigure(llmUsage, 'count', 'llm_usage_unavailable')]];
+  }
+  const rows = [
+    ['Calls', fmt(llmUsage.calls)],
+    ['Errors', fmt(llmUsage.errors)],
+  ];
+  for (const row of llmUsage.byProvider || []) {
+    rows.push([
+      `${row.provider || 'provider'} / ${row.model || 'model'}`,
+      `${fmt(row.calls)} calls · ${fmt(row.errors)} errors`,
+    ]);
+  }
+  for (const [name, row] of Object.entries(llmUsage.hedge || {})) {
+    rows.push([`Hedge ${name}`, `${fmt(row.calls)} calls · ${fmt(row.errors)} errors`]);
+  }
+  for (const row of llmUsage.timeoutFallback || []) {
+    rows.push([
+      `Fallback ${row.provider || ''}`.trim(),
+      `${fmt(row.calls)} calls · ${fmt(row.errors)} errors`,
+    ]);
+  }
+  return rows;
+}
+
+function renderCfoBody(data) {
+  const kpis = data.kpis || {};
+  const target = data.target || {};
+  const scorecard = Array.isArray(data.scorecard) ? data.scorecard : [];
+  const funnel = data.funnel || {};
+  const steps = Array.isArray(funnel.steps) ? funnel.steps : [];
+  const period = data.period || {};
+  const comparePeriod = data.comparePeriod || {};
+  const notes = data.notes || {};
+  const biggest = data.growth?.biggestFunnelDrop;
+  const windowLabel = [period.from, period.to].filter(Boolean).join(' → ') || state.cfoPeriod;
+  const compareLabel = [comparePeriod.from, comparePeriod.to].filter(Boolean).join(' → ') || state.cfoCompare;
+
+  const kpiCards = CFO_KPI_ORDER.map(([key, label]) => cfoKpiCard(label, kpis[key])).join('');
+  const kpiTable = table(
+    ['KPI', 'Current', 'Compare', 'Change %', 'Unit', 'Definition'],
+    CFO_KPI_ORDER.map(([key, label]) => {
+      const m = cfoCompared(kpis[key], `${key} missing`);
+      return [
+        label,
+        m.current.na ? cfoNaHtml(m.current.reason) : String(m.current.value),
+        m.previous.na ? cfoNaHtml(m.previous.reason) : String(m.previous.value),
+        m.changePct.na ? cfoNaHtml(m.changePct.reason) : String(m.changePct.value),
+        escapeHtml(m.unit),
+        escapeHtml(m.definition),
+      ];
+    }),
+  );
+
+  const targetHtml = `<div class="kpi-row">
+    ${cfoKpiCard('This month revenue', {
+      current: target.thisMonthRevenueThb,
+      previous: target.previousMonthRevenueThb,
+      changePct: target.monthOverMonthChange?.status === 'ok'
+        ? { status: 'ok', value: target.monthOverMonthChange.value * 100 }
+        : target.monthOverMonthChange,
+      unit: 'thb',
+      definition: `Bangkok month ${target.month || ''} · ${target.daysElapsed ?? '—'} / ${target.daysInMonth ?? '—'} days`,
+    })}
+    <div class="kpi"><div class="label">2× revenue target</div><div class="value">${cfoDisplayFigure(
+      target.revenueTargetThb,
+      'thb',
+      'missing_previous_month_revenue',
+    )}</div><div class="sub">Previous month × 2</div></div>
+    <div class="kpi"><div class="label">Target progress</div><div class="value">${cfoDisplayFigure(
+      target.progress,
+      'ratio',
+      'zero_denominator',
+    )}</div><div class="sub">This month ÷ (previous month × 2)</div></div>
+    <div class="kpi"><div class="label">Month-over-month</div><div class="value">${cfoDisplayFigure(
+      target.monthOverMonthChange,
+      'ratio',
+      'zero_denominator',
+    )}</div></div>
+  </div>`;
+
+  const scorecardTable = table(
+    [
+      'Month',
+      'New users',
+      'Onboarded',
+      'Revenue',
+      'Store fee',
+      'Ad spend',
+      'API cost',
+      'Fixed cost',
+      'Live Talk',
+      'Operating profit',
+      'Revenue vs prior',
+      '2× target',
+    ],
+    scorecard.map((row) => [
+      escapeHtml(row.month || ''),
+      fmt(row.newUsers),
+      fmt(row.onboarded),
+      cfoDisplayFigure(row.revenueThb, 'thb', 'missing_revenue'),
+      cfoDisplayFigure(row.storeFeeThb, 'thb', 'missing_store_fee'),
+      cfoDisplayFigure(row.adsThb, 'thb', 'missing_ads_cost'),
+      cfoDisplayFigure(row.apiCostThb, 'thb', 'missing_api_cost'),
+      cfoDisplayFigure(row.fixedCostThb, 'thb', 'missing_fixed_cost'),
+      cfoDisplayFigure(row.liveTalkThb, 'thb', 'missing_live_talk_cost'),
+      cfoDisplayFigure(row.operatingProfitThb, 'thb', 'missing_operating_profit'),
+      cfoDisplayFigure(row.revenueChange, 'ratio', 'missing_previous_month_revenue'),
+      cfoDisplayFigure(row.revenueTargetThb, 'thb', 'missing_previous_month_revenue'),
+    ]),
+  );
+
+  const funnelRows = steps.map((step) => {
+    const drop = cfoFigure(step.dropOff, 'Drop missing');
+    const highlight =
+      biggest && step.key === biggest.to ? `<b>${escapeHtml(step.label || step.key || '')}</b>` : escapeHtml(step.label || step.key || '');
+    const windowNote =
+      (step.key === 'd1' && funnel.d1WindowIncomplete) || (step.key === 'd7' && funnel.d7WindowIncomplete)
+        ? '<div class="cfo-reason">cohort_window_incomplete</div>'
+        : '';
+    return [
+      `${highlight}${windowNote}`,
+      cfoDisplayFigure(step.count, 'count', 'Count missing'),
+      cfoDisplayFigure(step.conversion, 'ratio', 'zero_denominator'),
+      drop.na ? cfoNaHtml(drop.reason) : cfoFormatUnit(drop.value, 'ratio'),
+      cfoDisplayFigure(step.costPerPersonThb, 'thb', 'missing_ads_cost'),
+    ];
+  });
+
+  const gaUsers = cfoFigure(funnel.gaFirstOpen?.users, 'ga_unavailable');
+  const gaNote = funnel.gaFirstOpen?.note || 'GA first_open is a separate source. Do not add it to database accounts.';
+
+  const segmentHtml = cfoSegmentTables(data)
+    .map(([id, title, rows]) => {
+      const list = Array.isArray(rows) ? rows : [];
+      return cfoPanel(
+        title,
+        `segment-${id}`,
+        id === 'source'
+          ? 'Survey source spend is labeled self-reported. ROAS stays unattributed. CPI and CAC need complete daily spend and installs.'
+          : 'Spend is not joined to this segment. ROAS stays unattributed.',
+        `<div class="table-wrap">${table(
+          ['Group', 'Users', 'Onboarded', 'Payers', 'Revenue', 'Revenue / user', 'D1', 'D7', 'Spend', 'CPI', 'CAC', 'ROAS'],
+          list.map((row) => [
+            escapeHtml(row.value || ''),
+            fmt(row.users),
+            fmt(row.onboarded),
+            fmt(row.payers),
+            fmtThb(row.revenueThb),
+            row.revenuePerUserThb == null ? cfoNaHtml('zero_denominator') : `฿${fmt(row.revenuePerUserThb, { maximumFractionDigits: 1 })}`,
+            `${cfoDisplayFigure(row.d1, 'ratio', 'cohort_window_incomplete')}${
+              row.d1WindowIncomplete ? '<div class="cfo-reason">cohort_window_incomplete</div>' : ''
+            }`,
+            `${cfoDisplayFigure(row.d7, 'ratio', 'cohort_window_incomplete')}${
+              row.d7WindowIncomplete ? '<div class="cfo-reason">cohort_window_incomplete</div>' : ''
+            }`,
+            `${cfoDisplayFigure(row.spendThb, 'thb', 'spend_not_joined_to_segment')}${
+              row.spendLabel ? `<div class="cfo-reason">${escapeHtml(row.spendLabel)}</div>` : ''
+            }`,
+            cfoDisplayFigure(row.cpiThb, 'thb', 'channel_spend_or_installs_incomplete'),
+            cfoDisplayFigure(row.cacThb, 'thb', 'channel_spend_or_installs_incomplete'),
+            cfoDisplayFigure(row.roas, 'ratio', 'unattributed'),
+          ]),
+        )}</div>`,
+      );
+    })
+    .join('');
+
+  const apiCost = data.apiCost || {};
+  const growth = data.growth || {};
+  const ranked = Array.isArray(growth.rankedByRevenuePerUser) ? growth.rankedByRevenuePerUser : [];
+  const paid = growth.paidVsOrganic?.paid || {};
+  const organic = growth.paidVsOrganic?.organic || {};
+  const pacing = growth.adSpendPacing || {};
+
+  return `
+    <p class="chart-note dim">CFO uses Asia/Bangkok. Window ${escapeHtml(windowLabel)} · compare ${escapeHtml(compareLabel)}${
+      data.fx?.usdThb != null ? ` · USD/THB ${escapeHtml(String(data.fx.usdThb))} (${escapeHtml(data.fx.source || '')})` : ''
+    }. ${escapeHtml(notes.installs || '')}</p>
+    ${cfoToolbarHtml()}
+    ${cfoFreshnessHtml(data)}
+    ${cfoPanel(
+      'KPI summary',
+      'kpis',
+      `${escapeHtml(notes.activeUsers || '')} ${escapeHtml(notes.revenue || '')} ${escapeHtml(notes.inAppAds || '')}`,
+      `<div class="kpi-row">${kpiCards}</div><div class="table-wrap">${kpiTable}</div>`,
+    )}
+    ${cfoPanel(
+      'Revenue target',
+      'target',
+      'Target is 2× previous-month list-price revenue. Progress and month-over-month change come from the API.',
+      `${targetHtml}<div class="table-wrap">${table(
+        ['Field', 'Value'],
+        [
+          ['Month', escapeHtml(target.month || '')],
+          ['Days elapsed', fmt(target.daysElapsed)],
+          ['Days in month', fmt(target.daysInMonth)],
+          ['This month revenue', cfoDisplayFigure(target.thisMonthRevenueThb, 'thb', 'missing_revenue')],
+          ['Previous month revenue', cfoDisplayFigure(target.previousMonthRevenueThb, 'thb', 'missing_previous_month_revenue')],
+          ['2× target', cfoDisplayFigure(target.revenueTargetThb, 'thb', 'missing_previous_month_revenue')],
+          ['Progress', cfoDisplayFigure(target.progress, 'ratio', 'zero_denominator')],
+          ['Month-over-month change', cfoDisplayFigure(target.monthOverMonthChange, 'ratio', 'zero_denominator')],
+        ],
+      )}</div>`,
+    )}
+    ${cfoPanel(
+      'Monthly scorecard',
+      'scorecard',
+      'As far back as accounting has data. Missing Gemini or ads stay N/A, not zero.',
+      `<div class="table-wrap">${scorecardTable}</div>`,
+    )}
+    ${cfoPanel(
+      'Funnel',
+      'funnel',
+      `${escapeHtml(funnel.cohort || 'Signup cohort in the selected Bangkok window')}. D1/D7 use learning activity after the Bangkok window. GA first_open is separate and is not added to database accounts.`,
+      `<div class="table-wrap">${table(
+        ['Step', 'Count', 'Conversion', 'Drop', 'Cost / person'],
+        funnelRows,
+      )}</div>
+      <p class="chart-note dim">GA first_open: ${
+        gaUsers.na ? cfoNaHtml(gaUsers.reason) : `${fmt(gaUsers.value)}`
+      } · ${escapeHtml(gaNote)}</p>`,
+    )}
+    ${segmentHtml}
+    ${cfoPanel(
+      'API cost',
+      'api-cost',
+      'Gemini bill when readable. TTS, STT, billed Live Talk, and per-item estimates stay N/A.',
+      `<div class="table-wrap">${table(
+        ['Item', 'Value'],
+        [
+          ['Gemini bill', cfoDisplayFigure(apiCost.geminiBillThb, 'thb', 'missing_api_cost')],
+          ...cfoLlmUsageRows(apiCost.llmUsage),
+          ['TTS billed', cfoDisplayFigure(apiCost.unavailable?.tts, 'thb', 'tts_cost_unavailable')],
+          ['STT billed', cfoDisplayFigure(apiCost.unavailable?.stt, 'thb', 'stt_cost_unavailable')],
+          ['Live Talk billed', cfoDisplayFigure(apiCost.unavailable?.liveTalkBilled, 'thb', 'live_talk_billed_cost_unavailable')],
+          ['Per-item estimate', cfoDisplayFigure(apiCost.unavailable?.perItemEstimate, 'thb', 'per_item_api_estimate_unavailable')],
+        ],
+      )}</div>`,
+    )}
+    ${cfoPanel(
+      'Growth · revenue per user',
+      'growth-groups',
+      'Survey groups ranked by revenue per user. This is not attributed ROAS.',
+      `<div class="table-wrap">${table(
+        ['Group', 'Users', 'Revenue / user', 'Revenue'],
+        ranked.map((row) => [
+          escapeHtml(row.value || ''),
+          fmt(row.users),
+          row.revenuePerUserThb == null ? cfoNaHtml('zero_denominator') : `฿${fmt(row.revenuePerUserThb, { maximumFractionDigits: 1 })}`,
+          fmtThb(row.revenueThb),
+        ]),
+      )}</div>`,
+    )}
+    ${cfoPanel(
+      'Paid vs organic',
+      'growth-paid-organic',
+      'Retention and revenue from acquisitionDetail. Do not raise budget from ROAS that cannot be joined.',
+      `<div class="table-wrap">${table(
+        ['Group', 'Users', 'D1', 'D7', 'Revenue'],
+        [
+          ['paid', fmt(paid.users), cfoDisplayFigure(paid.d1, 'ratio', 'cohort_window_incomplete'), cfoDisplayFigure(paid.d7, 'ratio', 'cohort_window_incomplete'), fmtThb(paid.revenueThb)],
+          ['organic', fmt(organic.users), cfoDisplayFigure(organic.d1, 'ratio', 'cohort_window_incomplete'), cfoDisplayFigure(organic.d7, 'ratio', 'cohort_window_incomplete'), fmtThb(organic.revenueThb)],
+        ],
+      )}</div>`,
+    )}
+    ${cfoPanel(
+      'Funnel drop and ad-spend pace',
+      'growth-pace',
+      escapeHtml(pacing.note || 'Do not raise spend from ROAS. Meta spend is not joined to users.'),
+      `<div class="table-wrap">${table(
+        ['Signal', 'Value'],
+        [
+          [
+            'Largest funnel drop',
+            biggest
+              ? `${escapeHtml(biggest.from)} → ${escapeHtml(biggest.to)} · ${cfoFormatUnit(biggest.dropOff, 'ratio')}`
+              : cfoNaHtml('Funnel drop not available'),
+          ],
+          ['Ad spend to date', cfoDisplayFigure(pacing.spendToDateThb, 'thb', 'missing_ads_cost')],
+          ['Projected month spend', cfoDisplayFigure(pacing.projectedMonthSpendThb, 'thb', 'missing_ads_cost')],
+          ['Days elapsed', `${fmt(pacing.daysElapsed)} / ${fmt(pacing.daysInMonth)}`],
+        ],
+      )}</div>`,
+    )}
+    ${cfoPanel(
+      'Not available in Phase 1',
+      'unavailable',
+      'These cuts are not in the product yet, so the page does not invent them.',
+      `<div class="table-wrap">${table(
+        ['Item', 'Reason'],
+        cfoUnavailableRows(data).map(([item, reason]) => [escapeHtml(item), cfoNaHtml(reason)]),
+      )}</div>`,
+    )}
+  `;
+}
+
+async function renderCfo() {
+  state.cfoPayload = null;
+  const chrome = `${cfoToolbarHtml()}`;
+  let data;
+  try {
+    data = await apiGetCfo();
+  } catch (err) {
+    const m = String(err.message || err);
+    const detail = m.includes('404') ? `Need API deploy (admin/metrics/cfo). ${m}` : m;
+    return `${chrome}<section class="panel"><h2>CFO</h2><p class="error">Could not load CFO metrics.</p><p class="muted">${escapeHtml(detail.slice(0, 400))}</p><p class="muted">No figures are shown because the endpoint did not return data.</p></section>`;
+  }
+  if (!data || typeof data !== 'object' || !data.kpis) {
+    return `${chrome}<section class="panel"><h2>CFO</h2><p class="error">CFO metrics response was empty or did not match the API contract.</p></section>`;
+  }
+  state.cfoPayload = data;
+  return renderCfoBody(data);
+}
+
+function downloadCfoCsv(filename, headers, rows) {
+  const csv = `\uFEFF${[headers.map(csvCell).join(','), ...rows.map((row) => row.map(csvCell).join(','))].join('\n')}\n`;
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
+function exportCfoCsv(tableId) {
+  const data = state.cfoPayload;
+  if (!data) {
+    alert('Export failed: CFO metrics are not loaded.');
+    return;
+  }
+  const stamp = `${state.cfoPeriod}-${state.cfoCompare}`;
+  if (tableId === 'kpis') {
+    downloadCfoCsv(
+      `cfo-kpis-${stamp}.csv`,
+      ['kpi', 'current', 'previous', 'change_pct', 'unit', 'definition', 'current_reason', 'previous_reason', 'change_reason'],
+      CFO_KPI_ORDER.map(([key]) => {
+        const m = cfoCompared(data.kpis?.[key], `${key} missing`);
+        return [
+          key,
+          m.current.na ? '' : m.current.value,
+          m.previous.na ? '' : m.previous.value,
+          m.changePct.na ? '' : m.changePct.value,
+          m.unit,
+          m.definition,
+          m.current.na ? m.current.reason : '',
+          m.previous.na ? m.previous.reason : '',
+          m.changePct.na ? m.changePct.reason : '',
+        ];
+      }),
+    );
+    return;
+  }
+  if (tableId === 'target') {
+    const target = data.target || {};
+    downloadCfoCsv(
+      `cfo-target-${stamp}.csv`,
+      ['field', 'value', 'reason'],
+      [
+        ['month', target.month || '', ''],
+        ['days_elapsed', target.daysElapsed ?? '', ''],
+        ['days_in_month', target.daysInMonth ?? '', ''],
+        ['this_month_revenue_thb', cfoCsvFigure(target.thisMonthRevenueThb, 'missing_revenue'), cfoFigure(target.thisMonthRevenueThb).na ? cfoFigure(target.thisMonthRevenueThb).reason : ''],
+        ['previous_month_revenue_thb', cfoCsvFigure(target.previousMonthRevenueThb, 'missing_previous_month_revenue'), cfoFigure(target.previousMonthRevenueThb).na ? cfoFigure(target.previousMonthRevenueThb).reason : ''],
+        ['revenue_target_thb', cfoCsvFigure(target.revenueTargetThb, 'missing_previous_month_revenue'), cfoFigure(target.revenueTargetThb).na ? cfoFigure(target.revenueTargetThb).reason : ''],
+        ['progress', cfoCsvFigure(target.progress, 'zero_denominator'), cfoFigure(target.progress).na ? cfoFigure(target.progress).reason : ''],
+        ['month_over_month_change', cfoCsvFigure(target.monthOverMonthChange, 'zero_denominator'), cfoFigure(target.monthOverMonthChange).na ? cfoFigure(target.monthOverMonthChange).reason : ''],
+      ],
+    );
+    return;
+  }
+  if (tableId === 'scorecard') {
+    downloadCfoCsv(
+      `cfo-scorecard-${stamp}.csv`,
+      ['month', 'new_users', 'onboarded', 'revenue_thb', 'store_fee_thb', 'ads_thb', 'api_cost_thb', 'fixed_cost_thb', 'live_talk_thb', 'operating_profit_thb', 'revenue_change', 'revenue_target_thb'],
+      (data.scorecard || []).map((row) => [
+        row.month || '',
+        row.newUsers,
+        row.onboarded,
+        cfoCsvFigure(row.revenueThb, 'missing_revenue'),
+        cfoCsvFigure(row.storeFeeThb, 'missing_store_fee'),
+        cfoCsvFigure(row.adsThb, 'missing_ads_cost'),
+        cfoCsvFigure(row.apiCostThb, 'missing_api_cost'),
+        cfoCsvFigure(row.fixedCostThb, 'missing_fixed_cost'),
+        cfoCsvFigure(row.liveTalkThb, 'missing_live_talk_cost'),
+        cfoCsvFigure(row.operatingProfitThb, 'missing_operating_profit'),
+        cfoCsvFigure(row.revenueChange, 'missing_previous_month_revenue'),
+        cfoCsvFigure(row.revenueTargetThb, 'missing_previous_month_revenue'),
+      ]),
+    );
+    return;
+  }
+  if (tableId === 'funnel') {
+    const rows = (data.funnel?.steps || []).map((step) => [
+      step.key || '',
+      step.label || '',
+      cfoCsvFigure(step.count, 'Count missing'),
+      cfoCsvFigure(step.conversion, 'zero_denominator'),
+      cfoCsvFigure(step.dropOff, 'zero_denominator'),
+      cfoCsvFigure(step.costPerPersonThb, 'missing_ads_cost'),
+    ]);
+    rows.push([
+      'ga_first_open',
+      'GA first_open',
+      cfoCsvFigure(data.funnel?.gaFirstOpen?.users, 'ga_unavailable'),
+      '',
+      '',
+      'separate source',
+    ]);
+    downloadCfoCsv(`cfo-funnel-${stamp}.csv`, ['key', 'label', 'count', 'conversion', 'drop_off', 'cost_per_person_thb'], rows);
+    return;
+  }
+  if (tableId.startsWith('segment-')) {
+    const id = tableId.slice('segment-'.length);
+    const group = cfoSegmentTables(data).find(([key]) => key === id);
+    const rows = (group?.[2] || []).map((row) => [
+      row.value || '',
+      row.users,
+      row.onboarded,
+      row.payers,
+      row.revenueThb,
+      row.revenuePerUserThb,
+      cfoCsvFigure(row.d1, 'cohort_window_incomplete'),
+      cfoCsvFigure(row.d7, 'cohort_window_incomplete'),
+      cfoCsvFigure(row.spendThb, 'spend_not_joined_to_segment'),
+      row.spendLabel || '',
+      cfoCsvFigure(row.cpiThb, 'channel_spend_or_installs_incomplete'),
+      cfoCsvFigure(row.cacThb, 'channel_spend_or_installs_incomplete'),
+      cfoCsvFigure(row.roas, 'unattributed'),
+    ]);
+    downloadCfoCsv(
+      `cfo-${tableId}-${stamp}.csv`,
+      ['group', 'users', 'onboarded', 'payers', 'revenue_thb', 'revenue_per_user_thb', 'd1', 'd7', 'spend_thb', 'spend_label', 'cpi_thb', 'cac_thb', 'roas'],
+      rows,
+    );
+    return;
+  }
+  if (tableId === 'api-cost') {
+    const apiCost = data.apiCost || {};
+    const rows = [
+      ['gemini_bill_thb', cfoCsvFigure(apiCost.geminiBillThb, 'missing_api_cost')],
+      ...cfoLlmUsageRows(apiCost.llmUsage).map(([item, value]) => [item, String(value).replace(/<[^>]+>/g, ' ').trim()]),
+      ['tts', cfoCsvFigure(apiCost.unavailable?.tts, 'tts_cost_unavailable')],
+      ['stt', cfoCsvFigure(apiCost.unavailable?.stt, 'stt_cost_unavailable')],
+      ['live_talk_billed', cfoCsvFigure(apiCost.unavailable?.liveTalkBilled, 'live_talk_billed_cost_unavailable')],
+      ['per_item_estimate', cfoCsvFigure(apiCost.unavailable?.perItemEstimate, 'per_item_api_estimate_unavailable')],
+    ];
+    downloadCfoCsv(`cfo-api-cost-${stamp}.csv`, ['item', 'value'], rows);
+    return;
+  }
+  if (tableId === 'growth-groups') {
+    downloadCfoCsv(
+      `cfo-growth-groups-${stamp}.csv`,
+      ['group', 'users', 'revenue_per_user_thb', 'revenue_thb'],
+      (data.growth?.rankedByRevenuePerUser || []).map((row) => [row.value || '', row.users, row.revenuePerUserThb, row.revenueThb]),
+    );
+    return;
+  }
+  if (tableId === 'growth-paid-organic') {
+    const paid = data.growth?.paidVsOrganic?.paid || {};
+    const organic = data.growth?.paidVsOrganic?.organic || {};
+    downloadCfoCsv(
+      `cfo-paid-organic-${stamp}.csv`,
+      ['group', 'users', 'd1', 'd7', 'revenue_thb'],
+      [
+        ['paid', paid.users ?? '', cfoCsvFigure(paid.d1, 'cohort_window_incomplete'), cfoCsvFigure(paid.d7, 'cohort_window_incomplete'), paid.revenueThb ?? ''],
+        ['organic', organic.users ?? '', cfoCsvFigure(organic.d1, 'cohort_window_incomplete'), cfoCsvFigure(organic.d7, 'cohort_window_incomplete'), organic.revenueThb ?? ''],
+      ],
+    );
+    return;
+  }
+  if (tableId === 'growth-pace') {
+    const pacing = data.growth?.adSpendPacing || {};
+    const biggest = data.growth?.biggestFunnelDrop;
+    downloadCfoCsv(
+      `cfo-growth-pace-${stamp}.csv`,
+      ['signal', 'value'],
+      [
+        ['largest_funnel_drop', biggest ? `${biggest.from}->${biggest.to}:${biggest.dropOff}` : 'N/A: Funnel drop not available'],
+        ['spend_to_date_thb', cfoCsvFigure(pacing.spendToDateThb, 'missing_ads_cost')],
+        ['projected_month_spend_thb', cfoCsvFigure(pacing.projectedMonthSpendThb, 'missing_ads_cost')],
+        ['days_elapsed', pacing.daysElapsed ?? ''],
+        ['days_in_month', pacing.daysInMonth ?? ''],
+      ],
+    );
+    return;
+  }
+  if (tableId === 'unavailable') {
+    downloadCfoCsv(`cfo-unavailable-${stamp}.csv`, ['item', 'reason'], cfoUnavailableRows(data));
+  }
 }
