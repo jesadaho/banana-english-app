@@ -5522,6 +5522,10 @@ const CFO_REASON_TEXT = {
   missing_api_cost: 'Gemini bill unreadable',
   gemini_bill_unread: 'Gemini bill unreadable',
   gemini_bill_monthly_only: 'Gemini bill is monthly only',
+  together_bill_unavailable: 'Together bill unavailable',
+  groq_bill_unavailable: 'Groq bill unavailable',
+  paid_organic_split_unavailable: 'Paid versus organic split unavailable',
+  profit_incomplete: 'Profit is incomplete because not every cost is included',
   missing_facebook_ads: 'Facebook ad spend missing',
   missing_other_ads: 'Other-channel ad spend missing',
   missing_ads_cost: 'Ad cost missing',
@@ -5603,6 +5607,16 @@ function cfoFormatUnit(value, unit) {
   return fmt(value);
 }
 
+function cfoFormatThb2(value) {
+  return `฿${fmt(value, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function cfoDisplayThb2(raw, fallbackReason) {
+  const fig = cfoFigure(raw, fallbackReason);
+  if (fig.na) return cfoNaHtml(fig.reason);
+  return cfoFormatThb2(fig.value);
+}
+
 function cfoDisplayFigure(raw, unit, fallbackReason) {
   const fig = cfoFigure(raw, fallbackReason);
   if (fig.na) return cfoNaHtml(fig.reason);
@@ -5622,6 +5636,7 @@ function cfoKpiCard(label, compared) {
   if (m.definition) bits.push(escapeHtml(m.definition));
   if (m.label === 'utc_active_day') bits.push('utc_active_day');
   if (m.label === 'database_accounts') bits.push('database accounts, not store installs');
+  if (m.label === 'profit_incomplete') bits.push('incomplete — not every cost is included');
   if (!m.current.na) {
     bits.push(
       m.previous.na
@@ -5735,14 +5750,16 @@ const CFO_KPI_ORDER = [
   ['storeFeeThb', 'Store fee'],
   ['netRevenueThb', 'Net revenue'],
   ['adsCostThb', 'Ad spend'],
-  ['apiCostThb', 'API cost'],
+  ['geminiCostThb', 'Gemini'],
+  ['togetherCostThb', 'Together'],
+  ['groqCostThb', 'Groq'],
+  ['inAppAdRevenueThb', 'Rewarded-ad revenue'],
   ['fixedCostThb', 'Fixed cost'],
   ['liveTalkCostThb', 'Live Talk'],
   ['contributionThb', 'Contribution'],
-  ['operatingProfitThb', 'Operating profit'],
-  ['profitMargin', 'Margin'],
+  ['operatingProfitThb', 'Incomplete operating profit'],
+  ['profitMargin', 'Incomplete margin'],
   ['monthEndRevenueForecastThb', 'Month-end forecast'],
-  ['inAppAdRevenueThb', 'In-app ad revenue'],
 ];
 
 function cfoSegmentTables(data) {
@@ -5819,11 +5836,13 @@ function renderCfoBody(data) {
   const windowLabel = [period.from, period.to].filter(Boolean).join(' → ') || state.cfoPeriod;
   const compareLabel = [comparePeriod.from, comparePeriod.to].filter(Boolean).join(' → ') || state.cfoCompare;
 
-  const kpiCards = CFO_KPI_ORDER.map(([key, label]) => cfoKpiCard(label, kpis[key])).join('');
+  const cfoKpiValue = (key) =>
+    key === 'geminiCostThb' ? kpis.geminiCostThb || kpis.apiCostThb : kpis[key];
+  const kpiCards = CFO_KPI_ORDER.map(([key, label]) => cfoKpiCard(label, cfoKpiValue(key))).join('');
   const kpiTable = table(
     ['KPI', 'Current', 'Compare', 'Change %', 'Unit', 'Definition'],
     CFO_KPI_ORDER.map(([key, label]) => {
-      const m = cfoCompared(kpis[key], `${key} missing`);
+      const m = cfoCompared(cfoKpiValue(key), `${key} missing`);
       return [
         label,
         m.current.na ? cfoNaHtml(m.current.reason) : String(m.current.value),
@@ -5870,10 +5889,13 @@ function renderCfoBody(data) {
       'Revenue',
       'Store fee',
       'Ad spend',
-      'API cost',
+      'Gemini',
+      'Together',
+      'Groq',
+      'Rewarded-ad revenue',
       'Fixed cost',
       'Live Talk',
-      'Operating profit',
+      'Incomplete operating profit',
       'Revenue vs prior',
       '2× target',
     ],
@@ -5884,10 +5906,15 @@ function renderCfoBody(data) {
       cfoDisplayFigure(row.revenueThb, 'thb', 'missing_revenue'),
       cfoDisplayFigure(row.storeFeeThb, 'thb', 'missing_store_fee'),
       cfoDisplayFigure(row.adsThb, 'thb', 'missing_ads_cost'),
-      cfoDisplayFigure(row.apiCostThb, 'thb', 'missing_api_cost'),
+      cfoDisplayFigure(row.geminiCostThb || row.apiCostThb, 'thb', 'missing_api_cost'),
+      cfoDisplayFigure(row.togetherCostThb, 'thb', 'together_bill_unavailable'),
+      cfoDisplayFigure(row.groqCostThb, 'thb', 'groq_bill_unavailable'),
+      cfoDisplayFigure(row.rewardedAdRevenueThb, 'thb', 'in_app_ads_are_bananas'),
       cfoDisplayFigure(row.fixedCostThb, 'thb', 'missing_fixed_cost'),
       cfoDisplayFigure(row.liveTalkThb, 'thb', 'missing_live_talk_cost'),
-      cfoDisplayFigure(row.operatingProfitThb, 'thb', 'missing_operating_profit'),
+      `${cfoDisplayFigure(row.operatingProfitThb, 'thb', 'missing_operating_profit')}${
+        row.operatingProfitIncomplete ? '<div class="cfo-reason">profit_incomplete</div>' : ''
+      }`,
       cfoDisplayFigure(row.revenueChange, 'ratio', 'missing_previous_month_revenue'),
       cfoDisplayFigure(row.revenueTargetThb, 'thb', 'missing_previous_month_revenue'),
     ]),
@@ -5901,8 +5928,14 @@ function renderCfoBody(data) {
       (step.key === 'd1' && funnel.d1WindowIncomplete) || (step.key === 'd7' && funnel.d7WindowIncomplete)
         ? '<div class="cfo-reason">cohort_window_incomplete</div>'
         : '';
+    const basisNote =
+      step.rateBasis === 'eligible_cohort_window'
+        ? `<div class="cfo-reason">rate among ${fmt(step.eligible)} eligible</div>`
+        : step.key === 'paid'
+          ? '<div class="cfo-reason">among signup cohort; D7 is not required</div>'
+          : '';
     return [
-      `${highlight}${windowNote}`,
+      `${highlight}${windowNote}${basisNote}`,
       cfoDisplayFigure(step.count, 'count', 'Count missing'),
       cfoDisplayFigure(step.conversion, 'ratio', 'zero_denominator'),
       drop.na ? cfoNaHtml(drop.reason) : cfoFormatUnit(drop.value, 'ratio'),
@@ -5920,7 +5953,7 @@ function renderCfoBody(data) {
         title,
         `segment-${id}`,
         id === 'source'
-          ? 'Survey source spend is labeled self-reported. ROAS stays unattributed. CPI and CAC need complete daily spend and installs.'
+          ? 'Survey source spend is labeled self-reported. ROAS stays unattributed and is not computed from survey revenue. CPI and CAC show two decimal places. CAC uses paid-attributed payers only.'
           : 'Spend is not joined to this segment. ROAS stays unattributed.',
         `<div class="table-wrap">${table(
           ['Group', 'Users', 'Onboarded', 'Payers', 'Revenue', 'Revenue / user', 'D1', 'D7', 'Spend', 'CPI', 'CAC', 'ROAS'],
@@ -5940,8 +5973,8 @@ function renderCfoBody(data) {
             `${cfoDisplayFigure(row.spendThb, 'thb', 'spend_not_joined_to_segment')}${
               row.spendLabel ? `<div class="cfo-reason">${escapeHtml(row.spendLabel)}</div>` : ''
             }`,
-            cfoDisplayFigure(row.cpiThb, 'thb', 'channel_spend_or_installs_incomplete'),
-            cfoDisplayFigure(row.cacThb, 'thb', 'channel_spend_or_installs_incomplete'),
+            cfoDisplayThb2(row.cpiThb, 'channel_spend_or_installs_incomplete'),
+            cfoDisplayThb2(row.cacThb, 'channel_spend_or_installs_incomplete'),
             cfoDisplayFigure(row.roas, 'ratio', 'unattributed'),
           ]),
         )}</div>`,
@@ -5965,7 +5998,7 @@ function renderCfoBody(data) {
     ${cfoPanel(
       'KPI summary',
       'kpis',
-      `${escapeHtml(notes.activeUsers || '')} ${escapeHtml(notes.revenue || '')} ${escapeHtml(notes.inAppAds || '')}`,
+      `${escapeHtml(notes.activeUsers || '')} ${escapeHtml(notes.revenue || '')} ${escapeHtml(notes.inAppAds || '')} ${escapeHtml(notes.profit || 'Profit is incomplete because not every cost is included.')}`,
       `<div class="kpi-row">${kpiCards}</div><div class="table-wrap">${kpiTable}</div>`,
     )}
     ${cfoPanel(
@@ -5989,13 +6022,16 @@ function renderCfoBody(data) {
     ${cfoPanel(
       'Monthly scorecard',
       'scorecard',
-      'As far back as accounting has data. Missing Gemini or ads stay N/A, not zero.',
+      'As far back as accounting has data. Gemini, Together, Groq, and rewarded-ad revenue are separate lines. Missing bills stay N/A, not zero. Profit is incomplete.',
       `<div class="table-wrap">${scorecardTable}</div>`,
     )}
     ${cfoPanel(
       'Funnel',
       'funnel',
-      `${escapeHtml(funnel.cohort || 'Signup cohort in the selected Bangkok window')}. D1/D7 use learning activity after the Bangkok window. GA first_open is separate and is not added to database accounts.`,
+      `${escapeHtml(funnel.cohort || 'Signup cohort in the selected Bangkok window')}. ${escapeHtml(
+        notes.funnelRates ||
+          'D1 and D7 divide by people whose cohort day has reached that window, not by the previous funnel step. Payment does not require D7. Incomplete windows stay labeled.',
+      )} GA first_open is separate and is not added to database accounts.`,
       `<div class="table-wrap">${table(
         ['Step', 'Count', 'Conversion', 'Drop', 'Cost / person'],
         funnelRows,
@@ -6008,11 +6044,13 @@ function renderCfoBody(data) {
     ${cfoPanel(
       'API cost',
       'api-cost',
-      'Gemini bill when readable. TTS, STT, billed Live Talk, and per-item estimates stay N/A.',
+      'Gemini, Together, and Groq bills are separate. Unreadable Together or Groq bills stay N/A. TTS, STT, billed Live Talk, and per-item estimates stay N/A. Profit does not invent these costs.',
       `<div class="table-wrap">${table(
         ['Item', 'Value'],
         [
           ['Gemini bill', cfoDisplayFigure(apiCost.geminiBillThb, 'thb', 'missing_api_cost')],
+          ['Together bill', cfoDisplayFigure(apiCost.togetherBillThb, 'thb', 'together_bill_unavailable')],
+          ['Groq bill', cfoDisplayFigure(apiCost.groqBillThb, 'thb', 'groq_bill_unavailable')],
           ...cfoLlmUsageRows(apiCost.llmUsage),
           ['TTS billed', cfoDisplayFigure(apiCost.unavailable?.tts, 'thb', 'tts_cost_unavailable')],
           ['STT billed', cfoDisplayFigure(apiCost.unavailable?.stt, 'thb', 'stt_cost_unavailable')],
@@ -6118,7 +6156,9 @@ function exportCfoCsv(tableId) {
       `cfo-kpis-${stamp}.csv`,
       ['kpi', 'current', 'previous', 'change_pct', 'unit', 'definition', 'current_reason', 'previous_reason', 'change_reason'],
       CFO_KPI_ORDER.map(([key]) => {
-        const m = cfoCompared(data.kpis?.[key], `${key} missing`);
+        const source =
+          key === 'geminiCostThb' ? data.kpis?.geminiCostThb || data.kpis?.apiCostThb : data.kpis?.[key];
+        const m = cfoCompared(source, `${key} missing`);
         return [
           key,
           m.current.na ? '' : m.current.value,
@@ -6155,7 +6195,7 @@ function exportCfoCsv(tableId) {
   if (tableId === 'scorecard') {
     downloadCfoCsv(
       `cfo-scorecard-${stamp}.csv`,
-      ['month', 'new_users', 'onboarded', 'revenue_thb', 'store_fee_thb', 'ads_thb', 'api_cost_thb', 'fixed_cost_thb', 'live_talk_thb', 'operating_profit_thb', 'revenue_change', 'revenue_target_thb'],
+      ['month', 'new_users', 'onboarded', 'revenue_thb', 'store_fee_thb', 'ads_thb', 'gemini_cost_thb', 'together_cost_thb', 'groq_cost_thb', 'rewarded_ad_revenue_thb', 'fixed_cost_thb', 'live_talk_thb', 'incomplete_operating_profit_thb', 'revenue_change', 'revenue_target_thb'],
       (data.scorecard || []).map((row) => [
         row.month || '',
         row.newUsers,
@@ -6163,7 +6203,10 @@ function exportCfoCsv(tableId) {
         cfoCsvFigure(row.revenueThb, 'missing_revenue'),
         cfoCsvFigure(row.storeFeeThb, 'missing_store_fee'),
         cfoCsvFigure(row.adsThb, 'missing_ads_cost'),
-        cfoCsvFigure(row.apiCostThb, 'missing_api_cost'),
+        cfoCsvFigure(row.geminiCostThb || row.apiCostThb, 'missing_api_cost'),
+        cfoCsvFigure(row.togetherCostThb, 'together_bill_unavailable'),
+        cfoCsvFigure(row.groqCostThb, 'groq_bill_unavailable'),
+        cfoCsvFigure(row.rewardedAdRevenueThb, 'in_app_ads_are_bananas'),
         cfoCsvFigure(row.fixedCostThb, 'missing_fixed_cost'),
         cfoCsvFigure(row.liveTalkThb, 'missing_live_talk_cost'),
         cfoCsvFigure(row.operatingProfitThb, 'missing_operating_profit'),
@@ -6222,6 +6265,8 @@ function exportCfoCsv(tableId) {
     const apiCost = data.apiCost || {};
     const rows = [
       ['gemini_bill_thb', cfoCsvFigure(apiCost.geminiBillThb, 'missing_api_cost')],
+      ['together_bill_thb', cfoCsvFigure(apiCost.togetherBillThb, 'together_bill_unavailable')],
+      ['groq_bill_thb', cfoCsvFigure(apiCost.groqBillThb, 'groq_bill_unavailable')],
       ...cfoLlmUsageRows(apiCost.llmUsage).map(([item, value]) => [item, String(value).replace(/<[^>]+>/g, ' ').trim()]),
       ['tts', cfoCsvFigure(apiCost.unavailable?.tts, 'tts_cost_unavailable')],
       ['stt', cfoCsvFigure(apiCost.unavailable?.stt, 'stt_cost_unavailable')],
