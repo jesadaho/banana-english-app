@@ -106,6 +106,8 @@ const state = {
   user: null,
   cache: new Map(),
   acqView: localStorage.getItem('banana_admin_acq_view') || 'total',
+  placementPlatform:
+    localStorage.getItem('banana_admin_placement_platform') || 'ios',
   videosMode: localStorage.getItem('banana_admin_videos_mode') || 'all',
   contentCourse: (() => {
     const saved = localStorage.getItem('banana_admin_content_course') || 'all';
@@ -315,6 +317,16 @@ els.page.addEventListener('click', (e) => {
   if (acqBtn) {
     state.acqView = acqBtn.dataset.acqView;
     localStorage.setItem('banana_admin_acq_view', state.acqView);
+    loadPage();
+    return;
+  }
+  const placementPlatformBtn = e.target.closest('[data-placement-platform]');
+  if (placementPlatformBtn) {
+    state.placementPlatform = placementPlatformBtn.dataset.placementPlatform;
+    localStorage.setItem(
+      'banana_admin_placement_platform',
+      state.placementPlatform,
+    );
     loadPage();
     return;
   }
@@ -3255,6 +3267,14 @@ async function renderPlacement() {
       <p class="chart-note dim">คนที่ทำ Level Test จบในช่วงนี้ แยกตามช่องทางที่ตอบตอนสมัคร Instagram กับ Threads แยกกัน คนที่ไม่ได้ตอบช่องทางอยู่แถว (none)</p>
       ${placementSourceTable(data.sourceByBand)}
     </section>
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Platform × source detail × level</h2>
+        ${placementPlatformSeg(state.placementPlatform)}
+      </div>
+      <p class="chart-note dim">คนที่ทำ Level Test จบในช่วงนี้ แยกตามแพลตฟอร์ม ช่องทาง และคำตอบย่อยตอนสมัคร ใช้เลือกกลุ่มเป้าหมาย โดยเฉพาะ iOS · iOS / Android จาก header ตอนเปิดแอปล่าสุด ถ้ายังไม่มี ใช้ FCM token ล่าสุด · Not answered = เลือกช่องทางแล้วแต่ไม่ได้ตอบข้อย่อย</p>
+      ${placementPlatformDetailTable(data.platformDetailByBand, state.placementPlatform)}
+    </section>
     <div class="grid-2">
       <section class="panel">
         <h2>Public band</h2>
@@ -3298,6 +3318,81 @@ async function renderPlacement() {
       )}
     </section>
   `;
+}
+
+const PLACEMENT_PLATFORM_LABELS = {
+  ios: 'iOS',
+  android: 'Android',
+  unknown: 'Unknown',
+};
+
+function placementPlatformSeg(view) {
+  const current = ['all', 'ios', 'android', 'unknown'].includes(view)
+    ? view
+    : 'ios';
+  return `<div class="seg">
+    ${[
+      ['ios', 'iOS'],
+      ['android', 'Android'],
+      ['unknown', 'Unknown'],
+      ['all', 'All'],
+    ]
+      .map(
+        ([key, label]) =>
+          `<button type="button" class="seg-btn ${current === key ? 'active' : ''}" data-placement-platform="${key}">${label}</button>`,
+      )
+      .join('')}
+  </div>`;
+}
+
+function placementDetailLabel(detail) {
+  if (!detail || detail === 'none') return 'Not answered';
+  return DETAIL_LABELS[detail] || detail;
+}
+
+function placementPlatformDetailTable(mix, platformView) {
+  if (!mix) return '<p class="empty">Need API deploy</p>';
+  const cols = mix.bands || [];
+  const view = ['all', 'ios', 'android', 'unknown'].includes(platformView)
+    ? platformView
+    : 'ios';
+  const rows = (mix.rows || []).filter(
+    (row) => view === 'all' || row.platform === view,
+  );
+  if (!rows.length || !cols.length) {
+    return '<p class="empty">No completed tests in this range</p>';
+  }
+  const body = rows
+    .map((row) => {
+      const cells = cols
+        .map((band) => {
+          const n = row.bands?.[band] ?? 0;
+          const pct =
+            row.total > 0 ? Math.round((n / row.total) * 1000) / 10 : 0;
+          return `<td title="${pct}% of this row">${fmt(n)}</td>`;
+        })
+        .join('');
+      return `<tr>
+        <td>${escapeHtml(PLACEMENT_PLATFORM_LABELS[row.platform] || row.platform || 'Unknown')}</td>
+        <td><strong>${escapeHtml(SOURCE_LABELS[row.source] || row.source)}</strong></td>
+        <td>${escapeHtml(placementDetailLabel(row.detail))}</td>
+        ${cells}
+        <td><strong>${fmt(row.total)}</strong></td>
+      </tr>`;
+    })
+    .join('');
+  const totals = cols.map((band) =>
+    rows.reduce((sum, row) => sum + (row.bands?.[band] ?? 0), 0),
+  );
+  const grand = rows.reduce((sum, row) => sum + (row.total || 0), 0);
+  return `<div class="table-scroll"><table class="data">
+    <thead><tr><th>Platform</th><th>Source</th><th>Detail</th>${cols
+      .map((band) => `<th>${escapeHtml(band)}</th>`)
+      .join('')}<th>Total</th></tr></thead>
+    <tbody>${body}<tr class="total-row"><td colspan="3"><strong>Total</strong></td>${totals
+      .map((n) => `<td><strong>${fmt(n)}</strong></td>`)
+      .join('')}<td><strong>${fmt(grand)}</strong></td></tr></tbody>
+  </table></div>`;
 }
 
 function placementSourceTable(mix) {
