@@ -1821,6 +1821,7 @@ async function renderMonthlyCosts() {
   const rows = data.months || [];
   const tokenCurrency = data.tokenCurrency || 'USD';
   const tokenComplete = rows.length > 0 && rows.every((row) => row.tokenUsd != null);
+  const togetherComplete = rows.length > 0 && rows.every((row) => row.togetherUsd != null);
   const profitComplete = rows.length > 0 && rows.every((row) => monthProfitThb(row) != null);
   const adsComplete = rows.length > 0 && rows.every((row) => monthAdsThb(row) != null);
   const adRevenueComplete = rows.length > 0 && rows.every((row) => monthAdRevenueThb(row) != null);
@@ -1835,11 +1836,12 @@ async function renderMonthlyCosts() {
       sessions: sum.sessions + (Number(row.sessions) || 0),
       liveTalkThb: sum.liveTalkThb + (Number(row.liveTalkThb) || 0),
       tokenUsd: sum.tokenUsd + (Number(row.tokenUsd) || 0),
+      togetherUsd: sum.togetherUsd + (Number(row.togetherUsd) || 0),
       adsThb: sum.adsThb + (monthAdsThb(row) || 0),
       adRevenueThb: sum.adRevenueThb + (monthAdRevenueThb(row) || 0),
       netThb: sum.netThb + (monthProfitThb(row) || 0),
     }),
-    { revenueThb: 0, storeFeeThb: 0, railwayUsd: 0, railwayThb: 0, devAiUsd: 0, devAiThb: 0, sessions: 0, liveTalkThb: 0, tokenUsd: 0, adsThb: 0, adRevenueThb: 0, netThb: 0 },
+    { revenueThb: 0, storeFeeThb: 0, railwayUsd: 0, railwayThb: 0, devAiUsd: 0, devAiThb: 0, sessions: 0, liveTalkThb: 0, tokenUsd: 0, togetherUsd: 0, adsThb: 0, adRevenueThb: 0, netThb: 0 },
   );
   const body = rows.map((row) => [
     escapeHtml(row.label || row.month),
@@ -1850,6 +1852,7 @@ async function renderMonthlyCosts() {
     `${fmt(row.sessions)} ครั้ง`,
     baht(row.liveTalkThb),
     row.tokenUsd == null ? '—' : fmtUsd(row.tokenUsd, tokenCurrency),
+    row.togetherUsd == null ? '—' : fmtUsd(row.togetherUsd, 'USD'),
     monthAdsThb(row) == null ? '' : baht(monthAdsThb(row)),
     monthAdRevenueThb(row) == null ? '' : baht(monthAdRevenueThb(row)),
     monthProfitThb(row) == null ? '—' : baht(monthProfitThb(row)),
@@ -1864,6 +1867,7 @@ async function renderMonthlyCosts() {
       `<strong>${fmt(total.sessions)} ครั้ง</strong>`,
       `<strong>${baht(total.liveTalkThb)}</strong>`,
       `<strong>${tokenComplete ? fmtUsd(total.tokenUsd, tokenCurrency) : '—'}</strong>`,
+      `<strong>${togetherComplete ? fmtUsd(total.togetherUsd, 'USD') : '—'}</strong>`,
       adsComplete ? `<strong>${baht(total.adsThb)}</strong>` : '',
       adRevenueComplete ? `<strong>${baht(total.adRevenueThb)}</strong>` : '',
       `<strong>${profitComplete ? baht(total.netThb) : '—'}</strong>`,
@@ -1876,15 +1880,17 @@ async function renderMonthlyCosts() {
     : `Railway เดือนละ ${fmtUsd(data.railwayUsdPerMonth, 'USD')} และค่า AI ของ dev ประมาณเดือนละ ${fmtUsd(data.devAiUsdPerMonth ?? 70, 'USD')} ยังเป็นดอลลาร์ จึงไม่ถูกหักในกำไรสุทธิ`;
   const adsProfit = adsComplete ? ' − ค่าแอด Facebook' : '';
   const adRevenueProfit = adRevenueComplete ? ' + รายได้โฆษณา' : '';
+  const togetherShown = rows.some((row) => row.togetherUsd != null);
+  const togetherProfit = togetherShown ? ' − ค่า Together' : '';
   const profitNote = converted
-    ? `กำไรสุทธิ = รายรับ − ค่าสโตร์ − Railway − AI dev − ค่า Live Talk − ค่า token${adsProfit}${adRevenueProfit}`
-    : `กำไรสุทธิ = รายรับ − ค่าสโตร์ − ค่า Live Talk − ค่า token${adsProfit}${adRevenueProfit}`;
+    ? `กำไรสุทธิ = รายรับ − ค่าสโตร์ − Railway − AI dev − ค่า Live Talk − ค่า token${togetherProfit}${adsProfit}${adRevenueProfit}`
+    : `กำไรสุทธิ = รายรับ − ค่าสโตร์ − ค่า Live Talk − ค่า token${togetherProfit}${adsProfit}${adRevenueProfit}`;
   const facebookNote = facebookAdsNote(data.adsNote, adsComplete);
   const admobNote = admobRevenueNote(data.adRevenueNote, adRevenueComplete);
   return `<section class="panel"><h2>บัญชีรายเดือน</h2>
-    <p class="dim">รายรับเป็นราคาป้าย รวมสมาชิก แพ็กกล้วย และพรีเซลที่จ่ายแล้ว · รายได้โฆษณาเป็นยอดประมาณการจาก AdMob ไม่หักค่าสโตร์ · ค่าสโตร์ ${Math.round((data.storeFeeRate ?? 0.15) * 100)}% ของราคาป้ายที่ขายผ่าน App Store และ Play พรีเซลไม่ผ่านสโตร์ · ${fxNote} · Live Talk ครั้งละ ${baht(data.liveTalkThbPerSession)} นับรอบที่จองและเปิดห้องแล้ว · ค่า token คือบิล Gemini ของแอปหลังหักเครดิต · ${profitNote} เดือนตามเวลาไทย Groq ไม่อยู่ในบิลนี้${facebookNote}${admobNote}${data.tokenNote ? ` · บิล token ยังโหลดไม่ได้ (${escapeHtml(data.tokenNote)})` : ''}</p>
+    <p class="dim">รายรับเป็นราคาป้าย รวมสมาชิก แพ็กกล้วย และพรีเซลที่จ่ายแล้ว · รายได้โฆษณาเป็นยอดประมาณการจาก AdMob ไม่หักค่าสโตร์ · ค่าสโตร์ ${Math.round((data.storeFeeRate ?? 0.15) * 100)}% ของราคาป้ายที่ขายผ่าน App Store และ Play พรีเซลไม่ผ่านสโตร์ · ${fxNote} · Live Talk ครั้งละ ${baht(data.liveTalkThbPerSession)} นับรอบที่จองและเปิดห้องแล้ว · ค่า token คือบิล Gemini ของแอปหลังหักเครดิต · ค่า Together คือยอดใช้ของโปรเจกต์แอป รวมถอดเสียงและโมเดล แม้จะหักจากเครดิตที่เติมไว้ · ${profitNote} เดือนตามเวลาไทย ยอด Together ของเดือนนี้อาจช้าประมาณ 1 ชั่วโมง Groq ไม่อยู่ในบิลนี้${facebookNote}${admobNote}${data.tokenNote ? ` · บิล token ยังโหลดไม่ได้ (${escapeHtml(data.tokenNote)})` : ''}${data.togetherNote === 'together_billing_loading' ? ' · ยอด Together ของเดือนก่อนกำลังโหลด' : data.togetherNote ? ` · บิล Together ยังโหลดไม่ได้ (${escapeHtml(data.togetherNote)})` : ''}</p>
     <div class="table-wrap">${table(
-      ['เดือน', 'รายรับ', 'ค่าสโตร์', 'Railway', 'AI Dev', 'Live Talk', 'ค่า Live Talk', 'ค่า Token', 'ค่าแอด Facebook', 'รายได้โฆษณา', 'กำไรสุทธิ'],
+      ['เดือน', 'รายรับ', 'ค่าสโตร์', 'Railway', 'AI Dev', 'Live Talk', 'ค่า Live Talk', 'ค่า Token', 'ค่า Together', 'ค่าแอด Facebook', 'รายได้โฆษณา', 'กำไรสุทธิ'],
       body,
     )}</div>
   </section>${hostLivePayHtml(data)}${hostLiveSessionHtml(data)}`;
