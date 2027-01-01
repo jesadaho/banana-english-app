@@ -15,6 +15,7 @@ import '../../../core/reveal_hold.dart';
 import '../../../core/spoken_count.dart';
 import '../../../core/stt_word_log.dart';
 import '../../../core/services/groq_stt_service.dart';
+import '../../../core/services/ios_speech_stt.dart';
 import '../../../core/services/mic_session_flow.dart';
 import '../../../core/services/mini_game_mic.dart';
 import '../../../core/theme/app_colors.dart';
@@ -396,6 +397,9 @@ class _NewWordsScreenState extends ConsumerState<NewWordsScreen>
       return;
     }
     logMicPressed(ref, 'new_words');
+    if (IosSpeechStt.isSupported) {
+      unawaited(IosSpeechStt.prepare());
+    }
 
     _ttsGen++;
     unawaited(ref.read(ttsServiceProvider).stop());
@@ -445,6 +449,11 @@ class _NewWordsScreenState extends ConsumerState<NewWordsScreen>
     try {
       final transcript =
           await ref.read(groqSttServiceProvider).stopAndTranscribe(
+        iosSpeechFirst: true,
+        iosSpeechHints: {
+          _current.answer,
+          ..._current.acceptedAnswers,
+        },
         expectedWords: {
           _current.answer,
           ..._recallChoices.map((item) => item.answer),

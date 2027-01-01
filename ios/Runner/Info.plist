@@ -134,6 +134,8 @@
 	<string>แอปใช้กล้องตอน Live Talk เมื่อคุณเปิดวิดีโอ เพื่อคุยกับเพื่อนหรือครูแบบเห็นหน้า</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>แอปต้องใช้ไมโครโฟนเพื่อบันทึกเสียงพูดภาษาอังกฤษของคุณและให้ครูบีช่วยฝึกฝน</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>แอปใช้ระบบถอดเสียงของ iPhone เพื่อฟังคำที่คุณพูดในแบบฝึก New Words</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>แอปจะบันทึกรูปสถิติวันต่อเนื่องลงในคลังรูปของคุณเมื่อคุณเลือกบันทึกรูป</string>
 	<key>NSPhotoLibraryUsageDescription</key>

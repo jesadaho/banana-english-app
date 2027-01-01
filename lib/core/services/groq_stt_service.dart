@@ -9,6 +9,7 @@ import '../analytics/analytics_service.dart';
 import '../config/api_config.dart';
 import '../config/runtime_keys.dart';
 import 'audio_recording_service.dart';
+import 'ios_speech_stt.dart';
 
 /// Hybrid STT: records locally, transcribes via Groq Whisper API.
 /// One Groq failure goes straight to GCP. The take is not sent to Groq again.
@@ -33,7 +34,7 @@ class GroqSttService {
   DateTime? _gcpTokenExpiry;
   String? _gcpProjectId;
 
-  /// `groq`, `together`, `deepinfra`, `openrouter`, or `gcp` for the last successful transcript.
+  /// `groq`, `together`, `deepinfra`, `openrouter`, `gcp`, or `apple`.
   String? lastProvider;
 
   static const _groqBaseUrl = 'https://api.groq.com/openai/v1';
@@ -508,12 +509,16 @@ class GroqSttService {
     Iterable<String> expectedWords = const [],
     String? likelyPhrase,
     String? language = 'en',
+    bool iosSpeechFirst = false,
+    Iterable<String> iosSpeechHints = const [],
   }) async {
     final result = await stopAndTranscribeVerbose(
       prompt: prompt,
       expectedWords: expectedWords,
       likelyPhrase: likelyPhrase,
       language: language,
+      iosSpeechFirst: iosSpeechFirst,
+      iosSpeechHints: iosSpeechHints,
     );
     return result.text;
   }
@@ -526,6 +531,8 @@ class GroqSttService {
     String? likelyPhrase,
     String? language = 'en',
     String sttSource = 'app',
+    bool iosSpeechFirst = false,
+    Iterable<String> iosSpeechHints = const [],
   }) async {
     final result = await _stopAndTranscribeVerbose(
       prompt: prompt,
@@ -533,6 +540,8 @@ class GroqSttService {
       likelyPhrase: likelyPhrase,
       language: language,
       sttSource: sttSource,
+      iosSpeechFirst: iosSpeechFirst,
+      iosSpeechHints: iosSpeechHints,
     );
     // Denominator for the STT error rate (ok + stt_error + stt_skipped).
     unawaited(
@@ -560,6 +569,8 @@ class GroqSttService {
     String? likelyPhrase,
     String? language = 'en',
     String sttSource = 'app',
+    bool iosSpeechFirst = false,
+    Iterable<String> iosSpeechHints = const [],
   }) async {
     final audioBytes = await _recordingService.stop();
     final filename = _recordingService.lastRecordingFilename;
@@ -609,6 +620,21 @@ class GroqSttService {
         keyId: keys.groqKeyId,
         log: false,
       );
+    }
+
+    if (iosSpeechFirst && IosSpeechStt.isSupported) {
+      final hints = iosSpeechHints.isNotEmpty ? iosSpeechHints : expectedWords;
+      final apple = await IosSpeechStt.transcribe(
+        audioBytes,
+        hints: [
+          for (final h in hints)
+            if (h.trim().isNotEmpty) h.trim(),
+        ],
+      );
+      if (apple != null && apple.isNotEmpty) {
+        lastProvider = 'apple';
+        return SttVerboseResult(text: apple);
+      }
     }
 
     if (!forceGcp && _hasTogether(keys)) {
